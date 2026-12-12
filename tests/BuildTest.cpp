@@ -129,11 +129,11 @@ TEST_F(Build, GivenCcacheWhenBuiltThenReportsThisBuildOnly)
 	EXPECT_EQ(statistics.hits + statistics.misses, 1);
 }
 
-TEST_F(Build, GivenAFailingStatisticsQueryWhenBuiltThenReportsNoStatistics)
+TEST_F(Build, GivenACacheThatLogsNothingWhenBuiltThenReportsNoStatistics)
 {
 	// Given
 	CMakeApp();
-	Tool("ccache", "[ \"$1\" = --print-log-stats ] && exit 1\necho x >> \"$CCACHE_STATSLOG\"\nexec \"$@\"\n");
+	Tool("ccache", "exec \"$@\"\n");
 
 	// When
 	const auto report = Run();
@@ -141,6 +141,22 @@ TEST_F(Build, GivenAFailingStatisticsQueryWhenBuiltThenReportsNoStatistics)
 	// Then
 	ASSERT_TRUE(report.has_value()) << report.error().message;
 	EXPECT_FALSE(report->statistics.has_value());
+}
+
+TEST_F(Build, GivenAStatisticsLogWhenBuiltThenCountsHitsAndMisses)
+{
+	// Given
+	CMakeApp();
+	Tool("ccache", "printf '# a\\ndirect_cache_hit\\npreprocessed_cache_hit\\ncache_miss\\nlocal_storage_miss\\n' >> \"$CCACHE_STATSLOG\"\nexec \"$@\"\n");
+
+	// When
+	const auto report = Run();
+
+	// Then
+	ASSERT_TRUE(report.has_value()) << report.error().message;
+	const auto statistics = report->statistics.value_or(anpcx::CacheStatistics{});
+	EXPECT_GT(statistics.hits, 0);
+	EXPECT_EQ(statistics.hits, 2 * statistics.misses);
 }
 
 TEST_F(Build, GivenAUserBuildDirectoryWhenBuiltThenItIsNotReconfiguredUnlessAsked)

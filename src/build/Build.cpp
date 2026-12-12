@@ -1,11 +1,11 @@
 #include <anpcx/build/Build.h>
 
 #include <anpcx/core/Sha256.h>
+#include <anpcx/core/Text.h>
 #include <anpcx/system/FileSystem.h>
 #include <anpcx/system/Process.h>
 
 #include <chrono>
-#include <cstdlib>
 #include <thread>
 
 namespace anpcx
@@ -310,23 +310,17 @@ namespace anpcx
 			return command;
 		}
 
-		Result<std::optional<CacheStatistics>> ReadStatistics(const std::string& launcher, const Environment& environment)
+		// The stats log names one counter per line. Reading it works with every ccache that writes
+		// one (`--print-log-stats` needs 4.10) and costs no process.
+		CacheStatistics ReadStatistics(const std::string& log)
 		{
-			std::string output;
-			ANPCX_TRY(code, Run({ .arguments = { launcher, "--print-log-stats" }, .environment = environment, .capture = &output }));
-			if (code != 0)
+			CacheStatistics statistics;
+			for (const auto line : SplitLines(log))
 			{
-				return std::nullopt;
+				statistics.hits += ((line == "direct_cache_hit") || (line == "preprocessed_cache_hit")) ? 1 : 0;
+				statistics.misses += (line == "cache_miss") ? 1 : 0;
 			}
-			const auto lines = "\n" + output;
-			const auto counter = [&](const std::string_view name) {
-				const auto key = "\n" + std::string{ name } + '\t';
-				const auto at = lines.find(key);
-				// NOLINTNEXTLINE(cert-err34-c): a missing counter means zero
-				return (at == std::string::npos) ? 0L : std::atol(lines.substr(at + key.size()).c_str());
-			};
-			return CacheStatistics{ .hits = counter("direct_cache_hit") + counter("preprocessed_cache_hit"),
-				                    .misses = counter("cache_miss") };
+			return statistics;
 		}
 
 		Result<> Compile(const Session& session, Report& report)
@@ -364,10 +358,12 @@ namespace anpcx
 			{
 				report.steps = NewNinjaSteps(before, ReadFile(ninjaLog).value_or(""));
 			}
-			if ((report.compilerCache == "ccache") && fs::exists(statisticsLog))
+			if (report.compilerCache == "ccache")
 			{
-				ANPCX_TRY(statistics, ReadStatistics(launcher, environment));
-				report.statistics = statistics;
+				if (const auto log = ReadFile(statisticsLog))
+				{
+					report.statistics = ReadStatistics(*log);
+				}
 			}
 			return {};
 		}
