@@ -208,33 +208,48 @@ namespace anpcx
 			});
 		}
 
+		// Publishes what the compiler left in `staging`: the binary and, from Apple's -g, its debug bundle.
+		Result<> Publish(const fs::path& staging, const fs::path& binary)
+		{
+			std::error_code error;
+			auto symbols = binary.filename();
+			symbols += ".dSYM";
+			if (fs::exists(staging / symbols))
+			{
+				fs::remove_all(binary.parent_path() / symbols, error);
+				fs::rename(staging / symbols, binary.parent_path() / symbols, error);
+			}
+			fs::rename(staging / binary.filename(), binary, error);
+			if (error)
+			{
+				return Fail("cannot write " + binary.string() + ": " + error.message());
+			}
+			return {};
+		}
+
 		Result<> Compile(const Arguments& command, const fs::path& binary, const fs::path& stampFile)
 		{
-			// Compile to private names, then publish: a concurrent run never sees a partial binary.
-			auto temporary = binary;
-			temporary += ".tmp" + std::to_string(getpid());
-			auto dependencyFile = temporary;
-			dependencyFile += ".d";
-			auto full = command;
-			full.insert(full.end(), { "-o", temporary.string(), "-MD", "-MF", dependencyFile.string() });
-			ANPCX_TRY(code, Run({ .arguments = full, .isStdoutToStderr = true }));
+			// Compile in a private directory, then publish: a concurrent run never sees a partial binary.
+			auto staging = binary;
+			staging += ".tmp" + std::to_string(getpid());
 			std::error_code error;
-			if (code != 0)
+			fs::create_directories(staging, error);
+			if (error)
 			{
-				fs::remove(dependencyFile, error);
-				return Fail("compilation failed", ErrorKind::Failed);
+				return Fail("cannot create " + staging.string() + ": " + error.message());
 			}
+			const auto dependencyFile = staging / "headers.d";
+			auto full = command;
+			full.insert(full.end(), { "-o", (staging / binary.filename()).string(), "-MD", "-MF", dependencyFile.string() });
+			ANPCX_TRY(code, Run({ .arguments = full, .isStdoutToStderr = true }));
 			Json headers = Json::object();
 			for (const auto& header : ParseDependencyFile(ReadFile(dependencyFile).value_or("")))
 			{
 				headers[header] = FileStamp(header);
 			}
-			fs::remove(dependencyFile, error);
-			fs::rename(temporary, binary, error);
-			if (error)
-			{
-				return Fail("cannot write " + binary.string() + ": " + error.message());
-			}
+			const auto published = (code == 0) ? Publish(staging, binary) : Fail("compilation failed", ErrorKind::Failed);
+			fs::remove_all(staging, error);
+			ANPCX_CHECK(published);
 			return WriteFile(stampFile, headers.dump());
 		}
 	}

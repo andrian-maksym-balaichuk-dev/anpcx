@@ -193,3 +193,44 @@ TEST_F(Script, GivenADeletedBinaryWhenBuiltAgainThenItIsRebuilt)
 	EXPECT_TRUE(second->isCompiled);
 	EXPECT_TRUE(fs::exists(second->binary));
 }
+
+TEST_F(Script, GivenDebugInformationWhenBuiltThenNoTemporaryFilesAreLeft)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("return 0;");
+
+	// When
+	const auto script = anpcx::BuildScript(source, {}, {});
+
+	// Then
+	ASSERT_TRUE(script.has_value()) << script.error().message;
+	for (const auto& entry : std::filesystem::directory_iterator{ script->binary.parent_path() })
+	{
+		EXPECT_FALSE(entry.path().filename().string().contains(".tmp")) << entry.path();
+	}
+}
+
+TEST_F(Script, GivenAReadOnlyOutputDirectoryWhenRebuiltThenFails)
+{
+	// Given
+	if (geteuid() == 0)
+	{
+		GTEST_SKIP() << "root ignores file permissions";
+	}
+	File("value.h", "");
+	const auto source = Program("return 0;");
+	const auto first = anpcx::BuildScript(source, {}, {});
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+	const auto directory = first->binary.parent_path();
+	std::filesystem::permissions(directory, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+	File("value.h", "#define CHANGED 1\n");
+
+	// When
+	const auto rebuilt = anpcx::BuildScript(source, {}, {});
+	std::filesystem::permissions(directory, std::filesystem::perms::owner_all);
+
+	// Then
+	ASSERT_FALSE(rebuilt.has_value());
+	EXPECT_TRUE(rebuilt.error().message.contains("cannot create"));
+}
