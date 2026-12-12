@@ -138,7 +138,18 @@ namespace anpcx
 			std::string lock; // the lockfile the install resolved to
 		};
 
-		// A finished environment, if all of it still exists.
+		// What an environment is checked against: its generated files and each package's manifest.
+		Json Stamps(const Dependencies& dependencies, const Json& folders)
+		{
+			Json stamps = Json::object();
+			const auto add = [&](const fs::path& file) { stamps[file.string()] = FileStamp(file); };
+			add(dependencies.toolchain);
+			add(dependencies.makeDependencies);
+			for (const auto& folder : folders) { add(fs::path{ folder.get<std::string>() } / "conanmanifest.txt"); }
+			return stamps;
+		}
+
+		// A finished environment, if all of it is still as it was installed.
 		std::optional<Installed> Load(const fs::path& stampFile)
 		try
 		{
@@ -149,7 +160,8 @@ namespace anpcx
 				return std::nullopt;
 			}
 			const auto isPresent = [](const Json& folder) { return fs::exists(folder.get<std::string>()); };
-			if (!std::ranges::all_of(stamp.at("folders"), isPresent))
+			const auto isUnchanged = [](const auto& file) { return file.value() == Json(FileStamp(file.key())); };
+			if (!std::ranges::all_of(stamp.at("folders"), isPresent) || !std::ranges::all_of(stamp.at("stamps").items(), isUnchanged))
 			{
 				return std::nullopt;
 			}
@@ -278,6 +290,7 @@ namespace anpcx
 			const Json description{ { "toolchain", dependencies.toolchain.string() },
 				                    { "makeDependencies", dependencies.makeDependencies.string() },
 				                    { "folders", folders },
+				                    { "stamps", Stamps(dependencies, folders) },
 				                    { "direct", direct },
 				                    { "lock", installed.lock } };
 			// Written last and atomically: its presence marks a finished environment.

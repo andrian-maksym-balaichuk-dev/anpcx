@@ -388,3 +388,17 @@ TEST_F(Conan, GivenAReplacedCompilerWhenInstalledAgainThenConanRunsAgain)
 	EXPECT_EQ(CallCount(), 2);
 }
 
+TEST_F(Conan, GivenAModifiedGeneratorFileWhenInstalledAgainThenConanRunsAgain)
+{
+	// Given
+	const auto request = Request();
+	const auto first = anpcx::InstallDependencies(request);
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+
+	// When
+	File(fs::relative(first->makeDependencies, Root()).string(), "tampered");
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+
+	// Then
+	EXPECT_EQ(CallCount(), 2);
+}
