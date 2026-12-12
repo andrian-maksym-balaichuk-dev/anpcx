@@ -3,27 +3,25 @@
 ## Orchestration and dependency overhead
 
 fmt 12.1.0 from Conan, warm caches, Apple M4, macOS 27, `dist-macos` binary, Conan 2.26.2,
-Built from uncommitted changes on top of commit 3a21063.
+Source commit and samples are in the raw file.
 30 runs per scenario in one random order. 2026-12-12, one desktop machine **with other applications
-running** (load average 5 to 8), so treat small differences as noise.
-[Raw samples](benchmarks/results/macos/2026-12-12T145806+0000.json).
+running** (load average 3 to 4), so treat small differences as noise.
+[Raw samples](benchmarks/results/macos/2026-12-12T164349+0000.json).
 
 | Scenario | median ms | p90 ms | p95 ms | peak RSS MiB |
 |---|---|---|---|---|
-| anpcx --version | 3.1 | 4.6 | 5.0 | 2 |
-| no-op build, ninja | 4.9 | 6.6 | 6.7 | 3 |
-| no-op build, cmake --build | 11.3 | 15.3 | 15.7 | 10 |
-| no-op build, anpcx build | 8.4 | 10.3 | 10.3 | 3 |
-| unchanged dependencies, conan install | 260.7 | 296.9 | 309.6 | 53 |
-| unchanged dependencies, anpcx sync | 3.8 | 5.3 | 7.2 | 2 |
-| new project with cached dependencies, conan install | 265.1 | 307.1 | 308.4 | 53 |
-| new project with cached dependencies, anpcx sync | 4.8 | 6.5 | 7.2 | 2 |
-| cached single file, anpcx run | 6.1 | 7.9 | 9.4 | 2 |
-| cached single file with fmt, anpcx run | 12.9 | 16.8 | 21.6 | 3 |
+| anpcx --version | 2.8 | 3.2 | 3.3 | 2 |
+| no-op build, ninja | 4.3 | 4.8 | 4.9 | 3 |
+| no-op build, cmake --build | 10.1 | 10.7 | 10.7 | 10 |
+| no-op build, anpcx build | 7.0 | 7.8 | 8.1 | 3 |
+| unchanged dependencies, conan install | 232.3 | 248.4 | 258.2 | 53 |
+| unchanged dependencies, anpcx sync | 3.5 | 4.0 | 4.0 | 2 |
+| new project with cached dependencies, conan install | 235.4 | 266.8 | 274.1 | 53 |
+| new project with cached dependencies, anpcx sync | 4.1 | 4.4 | 4.5 | 2 |
+| cached single file, anpcx run | 5.2 | 5.8 | 5.9 | 2 |
+| cached single file with fmt, anpcx run | 11.6 | 12.6 | 13.7 | 3 |
 
-- The `conan install` rows above used a Debug build with C++20 while anpcx resolved Release, so they
-  are not a like-for-like comparison. `benchmarks/run.py` now passes the same settings; the table has
-  not been re-recorded yet.
+- `conan install` runs with the arguments anpcx itself passes for the same project.
 - The `sync` gain is anpcx's own: when its recorded inputs are unchanged it does not start Conan.
   It is not a faster Conan, and Conan re-checks things on each run that anpcx takes from its record
   ([known limits](STATUS.md)).
