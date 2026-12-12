@@ -28,8 +28,12 @@ foreach(test_source IN LISTS test_sources)
     list(APPEND test_targets ${test_name})
 endforeach()
 
-add_test(NAME anpcx.EndToEnd COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/e2e.sh $<TARGET_FILE:anpcx_app>)
-set_tests_properties(anpcx.EndToEnd PROPERTIES TIMEOUT 600)
+# Black-box tests in Python, the same on every system. They need `python3 -m pip install pytest`.
+find_program(ANPCX_PYTHON NAMES python3 python REQUIRED) # the one on PATH, where pytest was installed
+add_test(NAME anpcx.EndToEnd COMMAND ${ANPCX_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/end_to_end)
+add_test(NAME anpcx.Integration COMMAND ${ANPCX_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/integration)
+set_tests_properties(anpcx.EndToEnd anpcx.Integration PROPERTIES
+    TIMEOUT 600 ENVIRONMENT "ANPCX_BIN=$<TARGET_FILE:anpcx_app>;PYTHONDONTWRITEBYTECODE=1")
 
 if(ANPCX_ENABLE_COVERAGE)
     find_program(ANPCX_LLVM_PROFDATA llvm-profdata HINTS /opt/homebrew/opt/llvm/bin REQUIRED)

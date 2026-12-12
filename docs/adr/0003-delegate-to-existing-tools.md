@@ -5,4 +5,5 @@
 **Alternatives.** A native content-addressable store.
 **Trade-offs.** Behaviour and limits are those of the tools, e.g. ccache misses across different checkout paths by default.
 **Consequences.** `anpcx cache clean` leaves ccache and Conan caches alone.
-**Validation.** `tests/e2e.sh` checks ccache hits after a clean; `e2e_conan.sh` checks install reuse.
+**Validation.** `tests/end_to_end/test_project.py` checks ccache hits after a clean; `test_conan.py` checks
+install reuse.
