@@ -14,7 +14,10 @@
 | Competitor research | PARTIAL | `docs/research/`; not all claims verified |
 | License audit, notices, SBOM, branding documents | BLOCKED | the write was denied by the permission mode |
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
-| vcpkg, Xmake, Meson, Make, MSBuild, Bazel | NOT STARTED | detected only |
+| vcpkg with CMake | PARTIAL | `vcpkg.json` projects only; no `sync`, lock or offline; macOS |
+| Meson with Conan or no dependencies | PARTIAL | build, run, test; macOS only so far |
+| `--provider`, `--system`, `--generator` | DONE | command line only; no configuration file settings yet |
+| Xmake, Make, MSBuild, Bazel | NOT STARTED | detected only |
 | `tree`, `why`, `bench`, `optimize`, `toolchain`, `self update`, shell completions | NOT STARTED | |
 | Release packaging | NOT STARTED | |
 

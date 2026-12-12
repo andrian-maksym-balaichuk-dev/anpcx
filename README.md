@@ -2,7 +2,7 @@
 
 Less configuring. Less compiling. More C++.
 
-anpcx is a small driver on top of the tools you already use: CMake, Ninja, ccache and Conan.
+anpcx is a small driver on top of the tools you already use: CMake, Meson, Ninja, ccache, Conan and vcpkg.
 It does not replace your build system and needs no changes to an existing repository.
 
 > Status: early, unreleased. Tested on macOS arm64 and in Linux arm64 containers; no Windows support.
@@ -18,6 +18,12 @@ anpcx run / anpcx test
 ```
 
 ```bash
+anpcx build --provider conan --system cmake --generator Ninja
+anpcx build --provider vcpkg --system cmake            # needs a vcpkg.json and VCPKG_ROOT
+anpcx build --provider conan --system meson
+```
+
+```bash
 anpcx run main.cpp --with fmt --with nlohmann_json   # a single file, nothing written next to it
 anpcx init hello && cd hello && anpcx add fmt && anpcx run # a new project
 ```
@@ -28,7 +34,8 @@ against 260 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](BENC
 
 ## Requirements
 
-- CMake 3.25+ and a C++ compiler
+- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects
+- Optional: vcpkg, found through `VCPKG_ROOT` or `PATH`
 - Optional: Ninja (faster builds, step timings), ccache or sccache, Conan 2 with a default
   profile (`conan profile detect`) for dependencies
 
@@ -67,8 +74,9 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
 | CMake projects (incl. nested, presets, own build directory) | yes |
 | `anpcx.toml` projects, single C and C++ files | yes (executables only, no tests yet) |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; `conanfile.py` not covered by tests |
-| vcpkg | detected only; pass its toolchain with `-DCMAKE_TOOLCHAIN_FILE` |
-| Meson, Make, MSBuild, Bazel, Xmake, Autotools | detected only |
+| vcpkg (`vcpkg.json`) | with CMake only; installs while configuring, so no `sync`, `lock` or `update` |
+| Meson (`meson.build`) | with Conan or no dependencies; build, run, test |
+| Make, MSBuild, Bazel, Xmake, Autotools | detected only |
 | Cross-compilation | only through your own toolchain file or preset; untested |
 | macOS arm64 | tested |
 | Linux arm64 (Ubuntu 24.04, Debian 13, Fedora 42, Alpine 3.22) | tested in containers; needs GCC 14+ or Clang 19+ to build |
@@ -85,6 +93,8 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
   `CMakeLists.txt` are picked up by the generated build itself. Because CMake ignores a new
   compiler or flags in an old cache, anpcx reconfigures its own directory with `--fresh`.
 - **`--build-dir`:** your directory is built as it is and never wiped.
+- **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build` and a conanfile over
+  `vcpkg.json`. A vcpkg toolchain you pass yourself, by `-D`, environment or preset, is left as it is.
 - **Lock modes:** `--locked` fails rather than change `anpcx.lock`; `--offline` contacts no Conan
   remote; `--frozen` is both.
 - **Trust:** `build`, `run`, `test`, `sync` and `lock` execute code from the project and from Conan
