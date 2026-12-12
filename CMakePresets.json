@@ -10,7 +10,7 @@
       "name": "dist-macos",
       "inherits": "base",
       "description": "A binary that runs without Homebrew: Apple Clang and the system libc++",
-      "binaryDir": "${sourceDir}/cmake-build-dist",
+      "binaryDir": "${sourceDir}/out/dist",
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",
@@ -36,7 +36,7 @@
     {
       "name": "debug",
       "inherits": "base",
-      "binaryDir": "${sourceDir}/cmake-build-debug",
+      "binaryDir": "${sourceDir}/out/debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ANPCX_BUILD_TESTS": "ON"
@@ -45,7 +45,7 @@
     {
       "name": "release",
       "inherits": "base",
-      "binaryDir": "${sourceDir}/cmake-build-release",
+      "binaryDir": "${sourceDir}/out/release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "ANPCX_BUILD_TESTS": "OFF"
@@ -54,7 +54,7 @@
     {
       "name": "asan",
       "inherits": "base",
-      "binaryDir": "${sourceDir}/cmake-build-asan",
+      "binaryDir": "${sourceDir}/out/asan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ANPCX_BUILD_TESTS": "ON",
@@ -64,7 +64,7 @@
     {
       "name": "tidy",
       "inherits": "base",
-      "binaryDir": "${sourceDir}/cmake-build-tidy",
+      "binaryDir": "${sourceDir}/out/tidy",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ANPCX_BUILD_TESTS": "ON",
@@ -74,7 +74,7 @@
     {
       "name": "coverage",
       "inherits": "base",
-      "binaryDir": "${sourceDir}/cmake-build-coverage",
+      "binaryDir": "${sourceDir}/out/coverage",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ANPCX_BUILD_TESTS": "ON",

@@ -13,7 +13,7 @@ class AnpcxConan(ConanFile):
 
     settings = "os", "arch", "compiler", "build_type"
 
-    exports_sources = ("CMakeLists.txt", "CMakePresets.json", "cmake/*", "include/*", "src/*", "apps/*")
+    exports_sources = ("CMakeLists.txt", "CMakePresets.json", "cmake/*", "src/*")
 
     def layout(self):
         cmake_layout(self)

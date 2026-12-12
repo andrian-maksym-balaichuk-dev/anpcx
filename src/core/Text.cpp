@@ -1,4 +1,4 @@
-#include <anpcx/core/Text.h>
+#include <core/Text.h>
 
 namespace anpcx
 {

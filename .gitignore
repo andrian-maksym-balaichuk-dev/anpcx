@@ -3,6 +3,7 @@
 /build/
 build-coverage/
 cmake-build-*/
+out/
 CMakeUserPresets.json
 .claude/settings.local.json
 .anpcx/

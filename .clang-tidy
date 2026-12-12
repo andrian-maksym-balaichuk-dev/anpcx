@@ -15,7 +15,7 @@ Checks: >
   -readability-magic-numbers,
   -readability-identifier-length
 WarningsAsErrors: '*'
-HeaderFilterRegex: 'include/anpcx/.*'
+HeaderFilterRegex: '/src/(build|cli|config|core|diagnostics|package|platform|workspace)/'
 CheckOptions:
   readability-identifier-naming.NamespaceCase: lower_case
   readability-identifier-naming.ClassCase: CamelCase

@@ -1,6 +1,6 @@
-#include <anpcx/core/Makefile.h>
+#include <core/Makefile.h>
 
-#include <anpcx/core/Text.h>
+#include <core/Text.h>
 
 namespace anpcx
 {

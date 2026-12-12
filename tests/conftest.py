@@ -14,7 +14,7 @@ INHERITED = ("CMAKE_GENERATOR", "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER
 
 @pytest.fixture(scope="session")
 def executable():
-    path = pathlib.Path(os.environ.get("ANPCX_BIN", ROOT / "cmake-build-debug/apps/anpcx"))
+    path = pathlib.Path(os.environ.get("ANPCX_BIN", ROOT / "out/debug/bin/anpcx"))
     found = shutil.which(str(path.resolve()))  # adds .exe where the system needs it
     if not found:
         pytest.fail(f"no anpcx executable at {path}; build it or set ANPCX_BIN")

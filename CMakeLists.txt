@@ -8,7 +8,7 @@ project(
 )
 
 if(WIN32)
-    message(FATAL_ERROR "Anpcx does not support Windows yet: src/system is POSIX only.")
+    message(FATAL_ERROR "Anpcx does not support Windows yet: src/platform has POSIX sources only.")
 endif()
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
@@ -30,7 +30,6 @@ include(ProjectOptions)
 include(Dependencies)
 
 add_subdirectory(src)
-add_subdirectory(apps)
 
 if(ANPCX_BUILD_TESTS AND BUILD_TESTING)
     enable_testing()
