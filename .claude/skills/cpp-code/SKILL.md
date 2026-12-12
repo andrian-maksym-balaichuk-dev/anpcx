@@ -8,8 +8,8 @@ description: Use when writing, refactoring or reviewing C++ in this repo - namin
 `.clang-format` and `.clang-tidy` enforce much of this. Follow the rest by hand. Existing code wins over a general habit.
 
 ## Files
-- Declarations in `include/anpcx/`, definitions in `src/`. Only templates and `constexpr` bodies stay in headers.
-- PascalCase names: `include/anpcx/Turns.h`, `src/Turns.cpp`, `tests/TurnsTest.cpp`.
+- Headers and sources together in `src/<module>/`. Only templates and `constexpr` bodies stay in headers.
+- PascalCase names: `src/<module>/Turns.h`, `Turns.cpp`, `tests/unit/<module>/TurnsTest.cpp`.
 - `#pragma once` in every header.
 - Angle-bracket includes, in blocks separated by one blank line:
   1. `<pch.h>` (only if the project has one), then the file's own header.

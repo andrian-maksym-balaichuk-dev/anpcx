@@ -31,3 +31,18 @@ Why the code exists or looks the way it does, never what it does.
 - Patterns used across the whole module.
 - Who calls the code.
 - Comments about how readable the code is.
+
+## Headers
+Every type and function in a header has a Doxygen block. Fields use a trailing `/**< */` where the name is not enough.
+A function that implements a documented contract uses `@copydoc Type::member`.
+Add `@throws` only for something that really throws.
+
+```cpp
+/**
+ * @brief Executes an external process.
+ *
+ * @param command Command to execute.
+ * @return Process execution result.
+ * @throws ProcessError If execution cannot start.
+ */
+```

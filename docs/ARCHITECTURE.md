@@ -1,23 +1,59 @@
 # Architecture
 
+anpcx is composed at compile time and selects at run time ([ADR 8](adr/0008-compile-time-composition.md)).
+
 ```text
-apps/anpcx  ->  build  ->  package  ->  system  ->  core
+cli -> application -> contracts (build, package, generator, acceleration) -> model, integration -> platform, core
+composition (generated) -> application + every concrete component
 ```
 
 | Module | Responsibility |
 |---|---|
-| `core` | manifest, package specs, SHA-256, `.ninja_log` diff. Pure functions. |
-| `system` | process spawning (no shell), atomic writes, file lock, cache location. |
-| `package` | Conan: install, lock, skip when inputs are unchanged. vcpkg: find its toolchain. |
-| `build` | project discovery, CMake and Meson configure and build, File API, ccache statistics. |
-| `apps/anpcx` | options, commands, output. |
+| `core` | errors, `Result`, SHA-256, text. No I/O. |
+| `model` | value types every layer shares: configuration, build step, cache statistics. |
+| `integration` | what a provider hands a build system: toolchain file, machine file, compiler flags. |
+| `platform` | processes (no shell), files, locks, environment, the host. |
+| `artifact`, `config`, `workspace`, `toolchain` | shared cache, anpcx.toml, project discovery, compiler output parsing. |
+| `registry` | identifiers and descriptors. |
+| `package`, `build`, `generator`, `acceleration` | one contract each; concrete components below them. |
+| `application` | planning and the build, sync, lock, inspect and support services. |
+| `cli` | options, commands, output. |
 
-`build` flow: find project → lock `.anpcx/lock` → Conan (skipped if unchanged) → generate
-CMakeLists for `anpcx.toml` projects and single files → configure if the fingerprint changed →
-run Ninja (or `cmake --build`) → read ccache statistics.
+Concrete components live in `package/providers/`, `build/systems/`, `generator/generators/` and
+`acceleration/caches/`. None includes another. `tests/architecture.py` (run by CTest) enforces the
+include rules.
 
-A Meson project takes the same locks, asks Conan for a machine file and pkg-config files, then runs
-`meson setup` (skipped the same way) and Ninja.
+## Components
+
+A component is a type with a `consteval` descriptor and static functions. The operations it implements
+are what it supports; traits declare what a function cannot show. CMake declares it once:
+
+```cmake
+anpcx_register_component(CATEGORY provider TYPE ConanProvider
+    HEADER package/providers/conan/Conan.h TARGET anpcx_conan)
+```
+
+The registry is generated from these declarations into constant arrays. Duplicate or empty
+identifiers and unregistered generator bindings fail the build. Declaration order is precedence
+order. A new component needs its own directory, this declaration and one `add_subdirectory` line in its
+family. A new build system also needs a fixture project in `tests/contract/`.
+
+Generators know how to run their tool and read its log. What a build system calls them
+(`Ninja`, `Unix Makefiles`) is in that system's descriptor.
+
+## Planning
+
+`Resolve` selects the system and provider and rejects combinations that cannot work; `build`, `run`,
+`test`, `plan`, `sync`, `lock` and `update` all start there, before anything is written.
+`MakePlan` then finds the generator and compiler cache. Execution uses the plan and does not select again.
+
+The generator is one of: a registered one that is installed, a name the user gave, or delegated to the
+build system (a preset, `CMAKE_GENERATOR`). CMake and Meson choose their own compiler; anpcx resolves one
+only for single files. An already configured `--build-dir` keeps its own generator. `anpcx plan` shows
+the result.
+
+`build` flow: plan → lock `.anpcx/lock` → prepare dependencies (skipped if unchanged) → configure if the
+fingerprint changed → build → read statistics.
 
 ## Sharing between processes
 
@@ -38,7 +74,9 @@ cannot be opened, `cache clean` cannot take it either.
 
 A published environment is never rewritten: a forced or repaired install goes into a new directory.
 anpcx starts no threads; Ninja and Conan own the parallel work
-([analysis](docs/research/concurrency-analysis.md)).
+([analysis](research/concurrency-analysis.md)).
 
-There are no abstract provider or adapter interfaces: vcpkg is only a toolchain path and Meson a
-second build function. An interface is extracted when two implementations share a shape ([ADR 2](docs/adr/0002-architecture.md)).
+## Hosts
+
+Linux and macOS. `platform/` keeps POSIX code apart from per-system code, which is where another host
+would be added.

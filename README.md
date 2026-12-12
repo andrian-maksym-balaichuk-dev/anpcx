@@ -43,11 +43,11 @@ against 260 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](BENC
 
 ```bash
 cmake --workflow --preset release          # needs a C++23 compiler (tests also need Python and pytest)
-cmake --install cmake-build-release --prefix ~/.local
+cmake --install out/release --prefix ~/.local
 ```
 
 On macOS, `cmake --workflow --preset dist-macos` builds with Apple Clang a binary that runs on
-macOS 13.3 or later without Homebrew libraries (in `cmake-build-dist/`).
+macOS 13.3 or later without Homebrew libraries (in `out/dist/`).
 
 The first configure downloads nlohmann/json (and GoogleTest for test presets) if not installed.
 
@@ -57,6 +57,8 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
 |---|---|
 | `init [name]` | new project: `anpcx.toml` and `src/main.cpp` |
 | `inspect` | describe the project without running any of its code |
+| `plan` | show what `build` would use, without building |
+| `support` | list providers, build systems, generators and caches |
 | `add` / `remove` | edit dependencies in `anpcx.toml` |
 | `sync`, `lock`, `update` | install, lock (keeping versions), re-resolve |
 | `build`, `run`, `test`, `clean` | the usual |

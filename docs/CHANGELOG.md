@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.1.0 (unreleased)
+- Added `anpcx plan` and `anpcx support`.
+- Changed: providers, build systems, generators and compiler caches are registered components; the
+  planner selects them once and the build follows that plan.
+- Fixed: a vcpkg manifest beside a Meson project is reported as ignored instead of dropped silently.
+- Fixed: `sync`, `lock` and `update` reject an impossible request before writing anything.
 - First working version: see the support matrix in the README.
 - Linux: builds and passes the tests with GCC and Clang on Ubuntu, Debian, Fedora and Alpine (arm64).
 - macOS: the `dist-macos` preset builds a binary that needs no Homebrew libraries.

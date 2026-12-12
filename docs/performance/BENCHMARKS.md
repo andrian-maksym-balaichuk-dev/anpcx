@@ -31,7 +31,7 @@ Reproduce (downloads fmt into a throwaway Conan home):
 
 ```bash
 cmake --workflow --preset dist-macos
-benchmarks/run.py cmake-build-dist/apps/anpcx
+benchmarks/run.py out/dist/bin/anpcx
 ```
 
 ## Cold and warm builds
@@ -68,5 +68,5 @@ Not measured: dependency install times, memory, disk use, other projects, other 
 ```bash
 git clone --depth 1 --branch 12.1.0 https://github.com/fmtlib/fmt.git /tmp/fmt
 cmake --workflow --preset release
-cmake-build-release/benchmarks/anpcx_benchmarks cmake-build-release/apps/anpcx /tmp/fmt 9
+out/release/benchmarks/anpcx_benchmarks out/release/bin/anpcx /tmp/fmt 9
 ```
