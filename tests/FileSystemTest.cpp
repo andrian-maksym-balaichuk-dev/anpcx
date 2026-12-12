@@ -100,6 +100,19 @@ TEST_F(FileSystem, GivenASharedLockWhenSharedAgainThenBothHoldIt)
 	EXPECT_TRUE(second.has_value());
 }
 
+TEST_F(FileSystem, GivenALeftoverTemporaryOfTheSameProcessWhenWrittenThenStillSucceeds)
+{
+	// Given
+	const auto path = Root() / "file";
+	fs::create_directories(path.string() + ".tmp" + std::to_string(getpid()));
+
+	// When
+	const auto written = anpcx::WriteFile(path, "content");
+
+	// Then
+	EXPECT_TRUE(written.has_value());
+}
+
 TEST_F(FileSystem, GivenTwoLocksWhenOneIsMovedIntoTheOtherThenItStaysHeldOnce)
 {
 	// Given

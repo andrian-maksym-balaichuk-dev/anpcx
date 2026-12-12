@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <sstream>
-#include <unistd.h>
 
 namespace anpcx
 {
@@ -230,8 +229,7 @@ namespace anpcx
 		Result<> Compile(const Arguments& command, const fs::path& binary, const fs::path& stampFile)
 		{
 			// Compile in a private directory, then publish: a concurrent run never sees a partial binary.
-			auto staging = binary;
-			staging += ".tmp" + std::to_string(getpid());
+			const auto staging = TemporarySibling(binary);
 			std::error_code error;
 			fs::create_directories(staging, error);
 			if (error)

@@ -3,6 +3,7 @@
 #include <anpcx/system/Process.h>
 
 #include <cerrno>
+#include <chrono>
 #include <fcntl.h>
 #include <fstream>
 #include <iterator>
@@ -36,8 +37,7 @@ namespace anpcx
 		{
 			fs::create_directories(path.parent_path(), error);
 		}
-		auto temporary = path;
-		temporary += ".tmp" + std::to_string(getpid());
+		const auto temporary = TemporarySibling(path);
 		{
 			std::ofstream output{ temporary, std::ios::binary };
 			output << content;
@@ -50,9 +50,20 @@ namespace anpcx
 		fs::rename(temporary, path, error);
 		if (error)
 		{
-			return Fail("cannot write " + path.string() + ": " + error.message());
+			const auto message = error.message();
+			fs::remove(temporary, error);
+			return Fail("cannot write " + path.string() + ": " + message);
 		}
 		return {};
+	}
+
+	fs::path TemporarySibling(const fs::path& path)
+	{
+		// Not the process id alone: containers sharing a cache reuse process ids.
+		auto temporary = path;
+		temporary += ".tmp" + std::to_string(getpid()) + "-" +
+		    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+		return temporary;
 	}
 
 	std::string FileStamp(const fs::path& path)
