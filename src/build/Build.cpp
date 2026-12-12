@@ -76,6 +76,51 @@ namespace anpcx
 			return {};
 		}
 
+		constexpr std::string_view ToolchainDefinition{ "CMAKE_TOOLCHAIN_FILE" };
+
+		bool IsToolchainDefinition(const std::string_view definition)
+		{
+			return definition.starts_with(ToolchainDefinition) && (definition.size() > ToolchainDefinition.size()) &&
+			    ((definition[ToolchainDefinition.size()] == '=') || (definition[ToolchainDefinition.size()] == ':'));
+		}
+
+		// The toolchain the user chose with -D or the environment, as CMake would pick it.
+		fs::path UserToolchain(const Session& session)
+		{
+			auto chosen = GetEnvironment(std::string{ ToolchainDefinition });
+			for (const auto& definition : session.options.definitions)
+			{
+				if (IsToolchainDefinition(definition))
+				{
+					chosen = definition.substr(definition.find('=') + 1);
+				}
+			}
+			return chosen.empty() ? fs::path{} : session.project.root / chosen;
+		}
+
+		// A preset's toolchain cannot be composed with Conan's, and replacing it silently would be wrong.
+		// shortcut: any toolchain in the preset files counts, not only the chosen preset's.
+		Result<> CheckPresetToolchain(const Session& session)
+		{
+			if (session.options.preset.empty() || !UserToolchain(session).empty())
+			{
+				return {};
+			}
+			for (const auto* const file : { "CMakePresets.json", "CMakeUserPresets.json" })
+			{
+				const auto text = ReadFile(session.project.root / file).value_or("");
+				const auto isOwn = text.contains("toolchainFile") || text.contains(ToolchainDefinition);
+				if (isOwn && !text.contains("conan_toolchain.cmake"))
+				{
+					return Fail(
+					    std::string{ file } +
+					    " sets a toolchain and the conanfile needs Conan's; pass yours with "
+					    "-DCMAKE_TOOLCHAIN_FILE=<file> so that both apply");
+				}
+			}
+			return {};
+		}
+
 		Result<Dependencies> PrepareDependencies(const Session& session, Report& report)
 		{
 			if (session.isUserConfigured)
@@ -87,6 +132,8 @@ namespace anpcx
 			{
 				return Dependencies{};
 			}
+			ANPCX_CHECK(CheckPresetToolchain(session));
+			request.userToolchain = UserToolchain(session);
 			const auto start = Clock::now();
 			ANPCX_TRY(dependencies, InstallDependencies(request));
 			report.dependencySeconds = SecondsSince(start);
@@ -117,7 +164,14 @@ namespace anpcx
 			{
 				arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + dependencies.toolchain.string());
 			}
-			for (const auto& definition : options.definitions) { arguments.push_back("-D" + definition); }
+			for (const auto& definition : options.definitions)
+			{
+				// Conan's toolchain includes the user's, so passing it again would drop Conan's.
+				if (dependencies.toolchain.empty() || !IsToolchainDefinition(definition))
+				{
+					arguments.push_back("-D" + definition);
+				}
+			}
 			return arguments;
 		}
 

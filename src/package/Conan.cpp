@@ -123,6 +123,7 @@ namespace anpcx
 					add(CompilerStamp(*compiler));
 				}
 			}
+			add(request.userToolchain.string());
 			for (const auto& [name, value] : EnvironmentWithPrefix("CONAN_"))
 			{
 				add(name);
@@ -193,6 +194,13 @@ namespace anpcx
 				}
 			}
 			AppendSettings(arguments, request);
+			if (!request.userToolchain.empty())
+			{
+				// "&:" limits it to the consumer; dependencies are built as their profile says.
+				arguments.insert(
+				    arguments.end(),
+				    { "-c", "&:tools.cmake.cmaketoolchain:user_toolchain=[" + Json(request.userToolchain.string()).dump() + "]" });
+			}
 			if (fs::exists(request.lockfile))
 			{
 				arguments.push_back("--lockfile=" + request.lockfile.string());

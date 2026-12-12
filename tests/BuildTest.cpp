@@ -378,3 +378,65 @@ TEST_F(Build, GivenAnUnusableProjectLockWhenBuiltThenFails)
 	ASSERT_FALSE(report.has_value());
 	EXPECT_TRUE(report.error().message.contains("cannot lock"));
 }
+
+TEST_F(Build, GivenAUserToolchainWhenDependenciesAlsoNeedOneThenConanIsAskedToIncludeIt)
+{
+	// Given
+	CMakeApp();
+	File("mine.cmake", "set(FROM_USER 1)\n");
+	File("conanfile.txt", "[requires]\ndemo/1.0\n");
+	File("home/profiles/default", "");
+	SetEnvironment("CONAN_HOME", (Root() / "home").string());
+	const auto calls = Root() / "calls";
+	Tool(
+	    "conan",
+	    "echo \"$@\" >> '" + calls.string() +
+	        "'; for a in \"$@\"; do case $a in --output-folder=*) o=${a#*=};; esac; done\nmkdir -p \"$o\"; "
+	        ": > \"$o/conan_toolchain.cmake\"; : > \"$o/conandeps.mk\"\necho "
+	        "'{\"graph\":{\"nodes\":{\"0\":{\"dependencies\":{}}}}}'\n");
+
+	// When
+	const auto report = Run({ .definitions = { "CMAKE_TOOLCHAIN_FILE=mine.cmake" }, .isLoggingToStderr = true });
+
+	// Then
+	ASSERT_TRUE(report.has_value()) << report.error().message;
+	EXPECT_TRUE(
+	    anpcx::ReadFile(calls).value_or("").contains(
+	        "&:tools.cmake.cmaketoolchain:user_toolchain=[\"" + (Root() / "mine.cmake").string() + "\"]"));
+}
+
+TEST_F(Build, GivenAPresetWithItsOwnToolchainWhenDependenciesNeedOneThenReportsTheConflict)
+{
+	// Given
+	CMakeApp();
+	File("conanfile.txt", "[requires]\ndemo/1.0\n");
+	File("CMakePresets.json", R"({"version":6,"configurePresets":[{"name":"own","toolchainFile":"mine.cmake"}]})");
+
+	// When
+	const auto report = Run({ .preset = "own", .isLoggingToStderr = true });
+
+	// Then
+	ASSERT_FALSE(report.has_value());
+	EXPECT_TRUE(report.error().message.contains("toolchain"));
+}
+
+TEST_F(Build, GivenAPresetWithoutAToolchainWhenDependenciesNeedOneThenBuilds)
+{
+	// Given
+	CMakeApp();
+	File("conanfile.txt", "[requires]\ndemo/1.0\n");
+	File("CMakePresets.json", R"({"version":6,"configurePresets":[{"name":"own","generator":"Ninja"}]})");
+	File("home/profiles/default", "");
+	SetEnvironment("CONAN_HOME", (Root() / "home").string());
+	Tool(
+	    "conan",
+	    "for a in \"$@\"; do case $a in --output-folder=*) o=${a#*=};; esac; done\nmkdir -p \"$o\"; "
+	    ": > \"$o/conan_toolchain.cmake\"; : > \"$o/conandeps.mk\"\necho "
+	    "'{\"graph\":{\"nodes\":{\"0\":{\"dependencies\":{}}}}}'\n");
+
+	// When
+	const auto report = Run({ .preset = "own", .isLoggingToStderr = true });
+
+	// Then
+	ASSERT_TRUE(report.has_value()) << report.error().message;
+}

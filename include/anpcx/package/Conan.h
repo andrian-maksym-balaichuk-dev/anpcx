@@ -11,9 +11,10 @@ namespace anpcx
 {
 	struct DependencyRequest
 	{
-		std::filesystem::path conanfile; // the project's own, or one generated from anpcx.toml
-		std::filesystem::path output;    // generators, when the environment cannot be shared
-		std::filesystem::path lockfile;  // anpcx.lock
+		std::filesystem::path conanfile;     // the project's own, or one generated from anpcx.toml
+		std::filesystem::path output;        // generators, when the environment cannot be shared
+		std::filesystem::path lockfile;      // anpcx.lock
+		std::filesystem::path userToolchain; // the project's own, included by Conan's
 		std::string buildType;
 		int standard{ 0 }; // 0 = leave to the Conan profile
 		bool isWritingLock{ false };
