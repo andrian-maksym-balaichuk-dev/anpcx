@@ -223,11 +223,15 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("this project declares dependencies itself (conanfile.txt/py); edit that file instead");
 			}
+			// Reading and rewriting under one lock, or parallel edits lose each other's packages.
+			ANPCX_CHECK(PrepareState(project));
+			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
+			static_cast<void>(lock); // held to the end of the scope
 			auto text = ReadFile(project.root / "anpcx.toml").value_or("");
 			for (const auto& spec : operands)
 			{
 				ANPCX_TRY(package, ParsePackageSpec(spec));
-				if (!isAdding && !project.manifest.value_or(Manifest{}).dependencies.contains(package.name))
+				if (!isAdding && !ParseManifest(text).value_or(Manifest{}).dependencies.contains(package.name))
 				{
 					return Fail(package.name + " is not a dependency");
 				}

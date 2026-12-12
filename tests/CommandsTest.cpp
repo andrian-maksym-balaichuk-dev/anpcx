@@ -339,6 +339,7 @@ TEST_F(Commands, GivenALockThatCannotBeTakenWhenCleaningOrSyncingThenNothingIsTo
 	fs::current_path(Root() / "app");
 	Fails({ "clean" }, anpcx::ErrorKind::Environment);
 	Fails({ "sync" }, anpcx::ErrorKind::Environment);
+	Fails({ "add", "fmt" }, anpcx::ErrorKind::Environment);
 	EXPECT_TRUE(fs::exists(Root() / "cache/scripts/kept"));
 	EXPECT_TRUE(fs::exists(Root() / "app/.anpcx/build/kept"));
 }

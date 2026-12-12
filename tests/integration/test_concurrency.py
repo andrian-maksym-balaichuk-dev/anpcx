@@ -111,3 +111,11 @@ def test_cache_clean_waits_for_a_running_script(executable, environment, tmp_pat
             running.kill()
 
 
+def test_parallel_adds_keep_every_dependency(anpcx, tmp_path):
+    assert anpcx("init", "app").returncode == 0
+    names = [f"package{i}" for i in range(16)]
+    with concurrent.futures.ThreadPoolExecutor(len(names)) as pool:
+        results = list(pool.map(lambda name: anpcx("add", name, cwd=tmp_path / "app"), names))
+    assert all(r.returncode == 0 for r in results), [r.stderr for r in results]
+    manifest = (tmp_path / "app/anpcx.toml").read_text()
+    assert [name for name in names if f"{name} = " not in manifest] == []
