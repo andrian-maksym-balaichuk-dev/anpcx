@@ -7,6 +7,25 @@
   },
   "configurePresets": [
     {
+      "name": "dist-macos",
+      "inherits": "base",
+      "description": "A binary that runs without Homebrew: Apple Clang and the system libc++",
+      "binaryDir": "${sourceDir}/cmake-build-dist",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+        "CMAKE_CXX_FLAGS": "",
+        "CMAKE_EXE_LINKER_FLAGS": "",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3",
+        "ANPCX_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "base",
       "hidden": true,
       "cacheVariables": {
@@ -65,6 +84,10 @@
   ],
   "buildPresets": [
     {
+      "name": "dist-macos",
+      "configurePreset": "dist-macos"
+    },
+    {
       "name": "debug",
       "configurePreset": "debug",
       "configuration": "Debug"
@@ -120,6 +143,19 @@
     }
   ],
   "workflowPresets": [
+    {
+      "name": "dist-macos",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "dist-macos"
+        },
+        {
+          "type": "build",
+          "name": "dist-macos"
+        }
+      ]
+    },
     {
       "name": "debug",
       "steps": [
