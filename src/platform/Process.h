@@ -1,9 +1,10 @@
 #pragma once
 
-#include <core/Error.h>
+#include <core/Result.h>
+#include <platform/Environment.h>
 
+#include <cstdint>
 #include <filesystem>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,27 +12,46 @@
 
 namespace anpcx
 {
-	using Environment = std::map<std::string, std::string>;
+	/**
+	 * @brief Where a child's stdout goes.
+	 */
+	enum class OutputRouting : std::uint8_t
+	{
+		Inherit,
+		Stderr
+	};
 
+	/**
+	 * @brief A program to run; no shell takes part.
+	 */
 	struct Command
 	{
 		std::vector<std::string> arguments;
-		Environment environment;         // added to the inherited environment
-		std::string* capture{ nullptr }; // receives stdout; must outlive Run
-		bool isStdoutToStderr{ false };
+		Environment environment;         /**< added to the inherited environment */
+		std::string* capture{ nullptr }; /**< receives stdout; must outlive Run */
+		OutputRouting output{ OutputRouting::Inherit };
 	};
 
-	// Runs without a shell. Returns the exit code, or 128+N when signal N killed the process.
+	/**
+	 * @brief Executes an external process and waits for it.
+	 *
+	 * @param command Command to execute.
+	 * @return The exit code, or 128+N when signal N killed the process; an error if execution cannot start.
+	 */
 	[[nodiscard]] Result<int> Run(const Command& command);
 
+	/**
+	 * @brief Finds an executable, searching PATH unless the name has a slash.
+	 *
+	 * @param program Name or path.
+	 * @return The path, or empty.
+	 */
 	[[nodiscard]] std::optional<std::filesystem::path> Which(std::string_view program);
 
-	// Empty when unset.
-	[[nodiscard]] std::string GetEnvironment(const std::string& name);
-
-	// Inherited variables whose name starts with `prefix`.
-	[[nodiscard]] Environment EnvironmentWithPrefix(std::string_view prefix);
-
-	// Peak resident set of the largest child process waited for so far.
+	/**
+	 * @brief Peak resident set of the largest child process waited for so far.
+	 *
+	 * @return Kibibytes.
+	 */
 	[[nodiscard]] long PeakChildMemoryKib();
 }

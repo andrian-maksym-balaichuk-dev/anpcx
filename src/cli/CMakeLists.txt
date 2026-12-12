@@ -2,7 +2,9 @@
 add_library(anpcx_cli Options.cpp Commands.cpp Report.cpp)
 target_include_directories(anpcx_cli PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(anpcx_cli PRIVATE ANPCX_VERSION="${PROJECT_VERSION}")
-target_link_libraries(anpcx_cli PUBLIC anpcx::build PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(anpcx_cli
+    PUBLIC anpcx::application
+    PRIVATE anpcx::composition anpcx::artifact nlohmann_json::nlohmann_json)
 anpcx_configure_target(anpcx_cli)
 
 add_executable(anpcx_app Main.cpp)

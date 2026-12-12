@@ -1,0 +1,91 @@
+#pragma once
+
+#include <application/BuildPlan.h>
+#include <application/Components.h>
+#include <model/Configuration.h>
+
+namespace anpcx
+{
+	/**
+	 * @brief Finds the project around a directory, recognised by the registered systems' build files.
+	 *
+	 * @param components The registry.
+	 * @param from Directory to search from.
+	 * @return The project, or why there is none.
+	 */
+	[[nodiscard]] Result<Project> FindProject(const Components& components, const std::filesystem::path& from);
+
+	/**
+	 * @brief Chooses the build system of a project.
+	 *
+	 * @param components The registry.
+	 * @param project The project to build.
+	 * @param system Identifier the user asked for, or empty to detect.
+	 * @return The system; a usage error for an unknown identifier.
+	 */
+	[[nodiscard]] Result<const SystemEntry*>
+	SelectSystem(const Components& components, const Project& project, const std::string& system);
+
+	/**
+	 * @brief Chooses the provider of a project's dependencies.
+	 *
+	 * @param components The registry.
+	 * @param project The project being built.
+	 * @param provider Identifier the user asked for, or empty to detect.
+	 * @return The provider, null when nothing manages dependencies, or why it cannot serve the project.
+	 */
+	[[nodiscard]] Result<const ProviderEntry*>
+	SelectProvider(const Components& components, const Project& project, const std::string& provider);
+
+	/**
+	 * @brief Resolves the build type: the option, else what the kind of project needs.
+	 *
+	 * @param components The registry.
+	 * @param project The project being built.
+	 * @param chosen What the user asked for.
+	 * @return The build type; may stay `Default`.
+	 */
+	[[nodiscard]] BuildType ResolveBuildType(const Components& components, const Project& project, BuildType chosen);
+
+	/**
+	 * @brief Joins what the build system knows with the user's policies.
+	 *
+	 * @param source What is being built.
+	 * @param provider The provider asked.
+	 * @param options What the user asked for.
+	 * @param needs What the build system knows about its packages.
+	 * @return The request.
+	 */
+	[[nodiscard]] PrepareRequest
+	MakePrepareRequest(const BuildSource& source, const ProviderEntry& provider, const BuildOptions& options, const PackageNeeds& needs);
+
+	/**
+	 * @brief Selects and validates what every command on a project shares. Looks no tools up.
+	 *
+	 * @param components The registry.
+	 * @param project The project.
+	 * @param options What the user asked for.
+	 * @return The system, provider and build type, or why the request cannot work.
+	 */
+	[[nodiscard]] Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& options);
+
+	/**
+	 * @brief Selects and validates the components for a project. Reads only.
+	 *
+	 * @param components The registry.
+	 * @param project The project to build.
+	 * @param options What the user asked for.
+	 * @return The plan, or why the request cannot work.
+	 */
+	[[nodiscard]] Result<BuildPlan> MakePlan(const Components& components, const Project& project, const BuildOptions& options);
+
+	/**
+	 * @brief The plan for one source file.
+	 *
+	 * @param components The registry.
+	 * @param source The file and its extra packages.
+	 * @param options What the user asked for.
+	 * @return The plan, or why the request cannot work.
+	 */
+	[[nodiscard]] Result<BuildPlan> MakeFilePlan(const Components& components, SingleFile source, const BuildOptions& options);
+}

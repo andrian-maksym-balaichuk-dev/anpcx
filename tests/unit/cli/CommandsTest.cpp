@@ -1,0 +1,386 @@
+#include <cli/Commands.h>
+
+#include <TestSupport.h>
+
+namespace
+{
+	namespace fs = std::filesystem;
+
+	struct Outcome
+	{
+		anpcx::Result<int> result;
+		std::string output;
+	};
+
+	class Commands : public anpcx::test::ConanSandboxTest
+	{
+	protected:
+		static Outcome Execute(const std::vector<std::string>& arguments)
+		{
+			auto options = anpcx::ParseOptions(arguments);
+			EXPECT_TRUE(options.has_value());
+			testing::internal::CaptureStdout();
+			testing::internal::CaptureStderr();
+			auto result = anpcx::RunCommand(*options);
+			std::fflush(stdout);
+			auto output = testing::internal::GetCapturedStdout() + testing::internal::GetCapturedStderr();
+			return { .result = std::move(result), .output = std::move(output) };
+		}
+
+		static std::string Succeeds(const std::vector<std::string>& arguments)
+		{
+			const auto outcome = Execute(arguments);
+			EXPECT_TRUE(outcome.result.has_value())
+			    << arguments.front() << ": " << (outcome.result ? "" : outcome.result.error().message);
+			EXPECT_EQ(outcome.result.value_or(-1), 0) << arguments.front() << outcome.output;
+			return outcome.output;
+		}
+
+		static void Fails(const std::vector<std::string>& arguments, const anpcx::ErrorKind kind)
+		{
+			const auto outcome = Execute(arguments);
+			ASSERT_FALSE(outcome.result.has_value()) << arguments.front();
+			EXPECT_EQ(outcome.result.error().kind, kind) << outcome.result.error().message;
+		}
+	};
+}
+
+TEST_F(Commands, GivenNoProjectWhenAskingForInformationThenItIsPrinted)
+{
+	// Given
+	File("note", "");
+
+	// When
+	const auto help = Succeeds({ "help" });
+	const auto version = Succeeds({ "version" });
+	const auto environment = Succeeds({ "env" });
+	const auto inspected = Succeeds({ "inspect" });
+	const auto json = Succeeds({ "inspect", "--json" });
+
+	// Then
+	EXPECT_TRUE(help.contains("usage: anpcx"));
+	EXPECT_TRUE(Succeeds({ "--help" }).contains("usage: anpcx"));
+	EXPECT_TRUE(version.starts_with("anpcx "));
+	EXPECT_TRUE(environment.contains("ANPCX_CACHE_DIR="));
+	EXPECT_TRUE(inspected.contains("kind: unknown"));
+	EXPECT_TRUE(json.contains("\"kind\""));
+}
+
+TEST_F(Commands, GivenToolsPresentOrAbsentWhenRunningDoctorThenTheExitCodeSaysWhich)
+{
+	// Given
+	SetEnvironment("CXX", std::nullopt);
+
+	// When
+	const auto text = Succeeds({ "doctor" });
+	const auto json = Succeeds({ "doctor", "--json" });
+	SetEnvironment("PATH", Root().string());
+	const auto bare = Execute({ "doctor" });
+
+	// Then
+	EXPECT_TRUE(text.contains("cmake"));
+	EXPECT_TRUE(json.contains("\"cmake\""));
+	EXPECT_EQ(bare.result, 3);
+	EXPECT_TRUE(bare.output.contains("not found"));
+}
+
+TEST_F(Commands, GivenAnEmptyDirectoryWhenInitializedThenCreatesAProjectOnce)
+{
+	// Given
+	fs::create_directories(Root() / "here");
+
+	// When
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "here");
+	Succeeds({ "init" });
+
+	// Then
+	EXPECT_TRUE(fs::exists(Root() / "demo/src/main.cpp"));
+	EXPECT_TRUE(fs::exists(Root() / "here/anpcx.toml"));
+	Fails({ "init" }, anpcx::ErrorKind::Environment);
+	Fails({ "init", "bad name" }, anpcx::ErrorKind::Usage);
+}
+
+TEST_F(Commands, GivenAManifestProjectWhenEditingDependenciesThenRewritesTheManifest)
+{
+	// Given
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "demo");
+
+	// When
+	Succeeds({ "add", "fmt@1.0", "zlib" });
+	Succeeds({ "remove", "zlib" });
+	const auto manifest = anpcx::ReadFile("anpcx.toml").value_or("");
+
+	// Then
+	EXPECT_TRUE(manifest.contains("fmt = \"1.0\""));
+	EXPECT_FALSE(manifest.contains("zlib"));
+	Fails({ "add" }, anpcx::ErrorKind::Usage);
+	Fails({ "add", "@" }, anpcx::ErrorKind::Usage);
+	Fails({ "remove", "absent" }, anpcx::ErrorKind::Environment);
+}
+
+TEST_F(Commands, GivenACMakeProjectWhenEditingDependenciesThenRefuses)
+{
+	// Given
+	CMakeApp();
+
+	// When
+	const auto outcome = Execute({ "add", "fmt" });
+
+	// Then
+	ASSERT_FALSE(outcome.result.has_value());
+	EXPECT_TRUE(outcome.result.error().message.contains("conanfile"));
+}
+
+TEST_F(Commands, GivenDependenciesWhenSyncingLockingAndUpdatingThenConanIsDriven)
+{
+	// Given
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "demo");
+	const auto nothing = Succeeds({ "sync" });
+	Succeeds({ "add", "demo" });
+
+	// When
+	const auto synced = Succeeds({ "sync" });
+	Succeeds({ "lock" });
+	const auto updated = Succeeds({ "update" });
+
+	// Then
+	EXPECT_TRUE(nothing.contains("no dependencies"));
+	EXPECT_TRUE(synced.contains("synced 1 direct"));
+	EXPECT_TRUE(updated.contains("wrote"));
+	Fails({ "lock", "--locked" }, anpcx::ErrorKind::Usage);
+	SetEnvironment("FAKE_FAIL", "1");
+	Fails({ "sync", "--refresh" }, anpcx::ErrorKind::Failed);
+	Fails({ "lock" }, anpcx::ErrorKind::Failed);
+}
+
+TEST_F(Commands, GivenACMakeProjectWhenDevelopingThenEveryBuildCommandWorks)
+{
+	// Given
+	CMakeApp("from the app", "enable_testing()\nadd_test(NAME t COMMAND app)\n");
+
+	// When
+	const auto built = Succeeds({ "build" });
+	const auto json = Succeeds({ "build", "--json" });
+	const auto ran = Succeeds({ "run" });
+	const auto tested = Succeeds({ "test", "-j", "2" });
+	const auto profiled = Succeeds({ "profile", "build" });
+	const auto profileJson = Succeeds({ "profile", "build", "--json" });
+	const auto cleaned = Succeeds({ "clean" });
+
+	// Then
+	EXPECT_TRUE(built.contains("anpcx: built in"));
+	EXPECT_TRUE(json.contains("\"configured\""));
+	EXPECT_TRUE(ran.contains("from the app"));
+	EXPECT_TRUE(tested.contains("tests passed"));
+	EXPECT_TRUE(profiled.contains("compiler cache"));
+	EXPECT_TRUE(profileJson.contains("\"buildSeconds\""));
+	EXPECT_TRUE(cleaned.contains("removed"));
+	EXPECT_FALSE(fs::exists(Root() / ".anpcx/build"));
+}
+
+TEST_F(Commands, GivenASubdirectoryWhenBuildingThenNamesTheProjectRoot)
+{
+	// Given
+	CMakeApp();
+	fs::create_directories(Root() / ".git");
+	fs::create_directories(Root() / "sub");
+	fs::current_path(Root() / "sub");
+
+	// When
+	const auto built = Succeeds({ "build" });
+
+	// Then
+	EXPECT_TRUE(built.contains("anpcx: project " + Root().string()));
+}
+
+TEST_F(Commands, GivenFailingTestsOrNoCTestWhenTestingThenFails)
+{
+	// Given
+	CMakeApp("x", "enable_testing()\nadd_test(NAME t COMMAND false)\n");
+
+	// When
+	const auto failing = Execute({ "test" });
+	Hide({ "ctest" });
+	const auto noCTest = Execute({ "test" });
+	const auto reason = noCTest.result ? std::string{} : noCTest.result.error().message;
+
+	// Then
+	EXPECT_EQ(failing.result, 1);
+	EXPECT_TRUE(reason.contains("ctest")) << reason;
+}
+
+TEST_F(Commands, GivenASingleFileWhenRunThenPassesArgumentsAndExitCode)
+{
+	// Given
+	File("one.cpp", "#include <cstdio>\nint main(int, char** v) { std::puts(v[1]); return 5; }\n");
+
+	// When
+	const auto outcome = Execute({ "run", "one.cpp", "--", "argument" });
+
+	// Then
+	EXPECT_EQ(outcome.result, 5);
+	EXPECT_TRUE(outcome.output.contains("argument"));
+	Fails({ "run", "one.cpp", "--target", "x" }, anpcx::ErrorKind::Usage);
+	Fails({ "run", "one.cpp", "--preset", "x" }, anpcx::ErrorKind::Usage);
+	Fails({ "run", "one.cpp", "--build-dir", "x" }, anpcx::ErrorKind::Usage);
+	Fails({ "run", "absent.cpp" }, anpcx::ErrorKind::Environment);
+}
+
+TEST_F(Commands, GivenTheCacheWhenInspectedAndCleanedThenReportsAndRemovesIt)
+{
+	// Given
+	File("cache/scripts/a/file", "12345");
+	fs::create_symlink("file", Root() / "cache/scripts/a/link");
+	Tool("ccache", "echo fake statistics\n");
+
+	// When
+	const auto json = Succeeds({ "version", "--json" });
+	const auto stats = Succeeds({ "cache", "stats" });
+	const auto cleaned = Succeeds({ "cache", "clean" });
+	SetEnvironment("PATH", Root().string());
+	const auto bare = Succeeds({ "cache", "stats" });
+
+	// Then
+	EXPECT_TRUE(json.starts_with("anpcx "));
+	EXPECT_TRUE(stats.contains("fake statistics"));
+	EXPECT_TRUE(cleaned.contains("cleared"));
+	EXPECT_FALSE(fs::exists(Root() / "cache/scripts"));
+	EXPECT_TRUE(bare.contains("ccache: not installed"));
+	Fails({ "cache" }, anpcx::ErrorKind::Usage);
+}
+
+TEST_F(Commands, GivenMisuseWhenRunThenTheErrorKindMatches)
+{
+	// Given
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "demo");
+
+	// When
+	const auto planned = Execute({ "tree" });
+
+	// Then
+	EXPECT_EQ(planned.result.error().kind, anpcx::ErrorKind::NotImplemented);
+	Fails({ "nonsense" }, anpcx::ErrorKind::Usage);
+	Fails({ "build", "--with", "fmt" }, anpcx::ErrorKind::Usage);
+	Fails({ "profile" }, anpcx::ErrorKind::Usage);
+	Fails({ "test" }, anpcx::ErrorKind::NotImplemented);
+	Fails({ "clean", "--build-dir", "x" }, anpcx::ErrorKind::Usage);
+}
+
+TEST_F(Commands, GivenAProtectedBuildDirectoryWhenCleanedThenFails)
+{
+	// Given
+	if (geteuid() == 0)
+	{
+		GTEST_SKIP() << "root ignores file permissions";
+	}
+	CMakeApp();
+	File(".anpcx/build/x/file", "");
+	fs::permissions(Root() / ".anpcx/build/x", fs::perms::owner_read | fs::perms::owner_exec);
+
+	// When
+	const auto outcome = Execute({ "clean" });
+
+	// Then
+	EXPECT_FALSE(outcome.result.has_value());
+}
+
+TEST_F(Commands, GivenAnExistingSourceWhenInitializedThenItIsKept)
+{
+	// Given
+	File("demo/src/main.cpp", "// mine\n");
+
+	// When
+	Succeeds({ "init", "demo" });
+
+	// Then
+	EXPECT_EQ(anpcx::ReadFile("demo/src/main.cpp"), "// mine\n");
+}
+
+TEST_F(Commands, GivenABrokenOrMissingCompilerWhenRunningDoctorThenItIsReported)
+{
+	// Given
+	Tool("ccache", "exit 1\n");
+	SetEnvironment("CXX", "anpcx-no-such-compiler");
+
+	// When
+	const auto outcome = Execute({ "doctor" });
+
+	// Then
+	EXPECT_EQ(outcome.result, 3);
+}
+
+TEST_F(Commands, GivenNoArgumentsWhenRunThenPrintsHelp)
+{
+	// Given
+	const std::vector<std::string> arguments;
+
+	// When
+	const auto output = Execute(arguments).output;
+
+	// Then
+	EXPECT_TRUE(output.contains("usage: anpcx"));
+}
+
+TEST_F(Commands, GivenALockThatCannotBeTakenWhenCleaningOrSyncingThenNothingIsTouched)
+{
+	// Given
+	fs::create_directories(Root() / "cache/use.lock"); // a directory cannot be opened for locking
+	File("cache/scripts/kept", "");
+	Succeeds({ "init", "app" });
+	fs::create_directories(Root() / "app/.anpcx/lock");
+	File("app/.anpcx/build/kept", "");
+
+	// When, Then
+	Fails({ "cache", "clean" }, anpcx::ErrorKind::Environment);
+	fs::current_path(Root() / "app");
+	Fails({ "clean" }, anpcx::ErrorKind::Environment);
+	Fails({ "sync" }, anpcx::ErrorKind::Environment);
+	Fails({ "add", "fmt" }, anpcx::ErrorKind::Environment);
+	EXPECT_TRUE(fs::exists(Root() / "cache/scripts/kept"));
+	EXPECT_TRUE(fs::exists(Root() / "app/.anpcx/build/kept"));
+}
+
+TEST_F(Commands, GivenAMultiConfigBuildWhenRunAndTestedThenUsesTheChosenConfiguration)
+{
+	// Given
+	CMakeApp("unused", "enable_testing()\nadd_test(NAME app COMMAND app)\n");
+	File("main.cpp", "#include <cstdio>\nint main() {\n#ifdef NDEBUG\nreturn 0;\n#else\nreturn 7;\n#endif\n}\n");
+	SetEnvironment("CMAKE_GENERATOR", "Ninja Multi-Config");
+
+	// When
+	const auto release = Execute({ "run", "--release" });
+	const auto debug = Execute({ "run", "--debug" });
+	const auto tested = Execute({ "test", "--release" });
+
+	// Then
+	EXPECT_EQ(release.result.value_or(-1), 0) << release.output;
+	EXPECT_EQ(debug.result.value_or(-1), 7) << debug.output;
+	EXPECT_EQ(tested.result.value_or(-1), 0) << tested.output;
+}
+
+TEST_F(Commands, GivenAProjectWhenAskingForSupportOrAPlanThenNothingIsBuilt)
+{
+	// Given
+	CMakeApp();
+	File("meson.build", "project('app', 'cpp')\n");
+	File("vcpkg.json", "{}");
+
+	// When
+	const auto support = Succeeds({ "support" });
+	const auto supportJson = Succeeds({ "support", "--json" });
+	const auto plan = Succeeds({ "plan", "--system", "meson" });
+	const auto planJson = Succeeds({ "plan", "--json", "--generator", "Xcode" });
+	const auto delegated = Succeeds({ "plan", "--preset", "p" });
+
+	// Then
+	EXPECT_TRUE(support.contains("conan"));
+	EXPECT_TRUE(supportJson.contains("\"compilerCaches\""));
+	EXPECT_TRUE(plan.contains("vcpkg.json is ignored"));
+	EXPECT_TRUE(planJson.contains("Xcode"));
+	EXPECT_TRUE(delegated.contains("delegated"));
+	EXPECT_FALSE(fs::exists(Root() / ".anpcx"));
+}

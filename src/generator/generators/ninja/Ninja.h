@@ -1,0 +1,65 @@
+#pragma once
+
+#include <generator/Generator.h>
+#include <model/Step.h>
+
+#include <array>
+
+namespace anpcx
+{
+	/**
+	 * @brief Ninja, run directly: going through `cmake --build` adds a process to every no-op build.
+	 */
+	struct NinjaGenerator
+	{
+		static constexpr std::string_view Log{ ".ninja_log" };
+
+		/**
+		 * @copydoc GeneratorEntry::descriptor
+		 */
+		[[nodiscard]] static consteval GeneratorDescriptor Descriptor()
+		{
+			static constexpr std::array<std::string_view, 1> Executables{ "ninja" };
+			GeneratorDescriptor descriptor;
+			descriptor.id = { "ninja" };
+			descriptor.name = "Ninja";
+			descriptor.executables = Executables;
+			descriptor.traits = { GeneratorTrait::ParallelByDefault };
+			return descriptor;
+		}
+		/**
+		 * @copydoc GeneratorEntry::command
+		 */
+		[[nodiscard]] static std::vector<std::string> Command(const ExecuteRequest& request);
+		/**
+		 * @copydoc GeneratorEntry::steps
+		 */
+		[[nodiscard]] static std::vector<Step> Steps(std::string_view before, std::string_view after);
+	};
+
+	/**
+	 * @brief Ninja Multi-Config: its steps are recorded, but the build system chooses the configuration to run.
+	 */
+	struct NinjaMultiGenerator
+	{
+		static constexpr std::string_view Log{ ".ninja_log" };
+
+		/**
+		 * @copydoc GeneratorEntry::descriptor
+		 */
+		[[nodiscard]] static consteval GeneratorDescriptor Descriptor()
+		{
+			static constexpr std::array<std::string_view, 1> Executables{ "ninja" };
+			GeneratorDescriptor descriptor;
+			descriptor.id = { "ninja-multi" };
+			descriptor.name = "Ninja Multi-Config";
+			descriptor.executables = Executables;
+			descriptor.traits = { GeneratorTrait::ParallelByDefault, GeneratorTrait::MultiConfiguration };
+			return descriptor;
+		}
+		/**
+		 * @copydoc GeneratorEntry::steps
+		 */
+		[[nodiscard]] static std::vector<Step> Steps(std::string_view before, std::string_view after);
+	};
+}

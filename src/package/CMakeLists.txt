@@ -1,5 +1,8 @@
-anpcx_add_module(conan providers/conan/Conan.cpp)
-target_link_libraries(anpcx_conan PUBLIC anpcx::platform PRIVATE nlohmann_json::nlohmann_json)
+# The contract is headers only; each provider is its own library.
+add_library(anpcx_package INTERFACE)
+add_library(anpcx::package ALIAS anpcx_package)
+target_link_libraries(anpcx_package INTERFACE anpcx::config)
+target_include_directories(anpcx_package INTERFACE "${PROJECT_SOURCE_DIR}/src")
 
-anpcx_add_module(vcpkg providers/vcpkg/Vcpkg.cpp)
-target_link_libraries(anpcx_vcpkg PUBLIC anpcx::platform)
+add_subdirectory(providers/conan)
+add_subdirectory(providers/vcpkg)

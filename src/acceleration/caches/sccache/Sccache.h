@@ -1,0 +1,27 @@
+#pragma once
+
+#include <acceleration/CompilerCache.h>
+
+#include <array>
+
+namespace anpcx
+{
+	/**
+	 * @brief sccache, used as a compiler launcher.
+	 */
+	struct Sccache
+	{
+		/**
+		 * @copydoc CacheEntry::descriptor
+		 */
+		[[nodiscard]] static consteval CacheEntry Entry()
+		{
+			static constexpr std::array<std::string_view, 1> Executables{ "sccache" };
+			CacheEntry entry;
+			entry.descriptor.id = { "sccache" };
+			entry.descriptor.name = "sccache";
+			entry.descriptor.executables = Executables;
+			return entry;
+		}
+	};
+}

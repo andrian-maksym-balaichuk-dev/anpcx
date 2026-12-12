@@ -1,0 +1,7 @@
+if(APPLE)
+    set(host_toolchain apple)
+else()
+    set(host_toolchain generic)
+endif()
+anpcx_add_module(toolchain Compiler.cpp Makefile.cpp ${host_toolchain}/HostToolchain.cpp)
+target_link_libraries(anpcx_toolchain PUBLIC anpcx::platform)

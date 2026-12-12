@@ -1,0 +1,2 @@
+anpcx_generate_registry(anpcx_composition)
+add_library(anpcx::composition ALIAS anpcx_composition)

@@ -11,28 +11,31 @@ namespace anpcx
 			auto& build = options.build;
 			if ((argument == "--release") || (argument == "--debug"))
 			{
-				build.config = (argument == "--release") ? "Release" : "Debug";
+				build.configuration.buildType = (argument == "--release") ? BuildType::Release : BuildType::Debug;
 			}
 			else if (argument == "--json")
 			{
-				options.isJson = true;
+				options.format = OutputFormat::Json;
 			}
 			else if ((argument == "--locked") || (argument == "--frozen"))
 			{
-				build.isLocked = true;
-				build.isOffline = build.isOffline || (argument == "--frozen");
+				build.policies.lock = LockPolicy::Locked;
+				if (argument == "--frozen")
+				{
+					build.policies.network = NetworkPolicy::Offline;
+				}
 			}
 			else if (argument == "--offline")
 			{
-				build.isOffline = true;
+				build.policies.network = NetworkPolicy::Offline;
 			}
 			else if (argument == "--refresh")
 			{
-				build.isRefreshing = true;
+				build.policies.reuse = ReusePolicy::Refresh;
 			}
 			else if (argument == "--no-cache")
 			{
-				build.isCacheAllowed = false;
+				build.policies.compilerCache = CachePolicy::Disabled;
 			}
 			else if ((argument == "-h") || (argument == "--help"))
 			{
@@ -73,15 +76,15 @@ namespace anpcx
 			}
 			else if (argument == "--provider")
 			{
-				build.provider = value;
+				build.components.provider = value;
 			}
 			else if (argument == "--system")
 			{
-				build.system = value;
+				build.components.system = value;
 			}
 			else if (argument == "--generator")
 			{
-				build.generator = value;
+				build.components.generator = value;
 			}
 			else if (argument == "--with")
 			{
@@ -89,12 +92,14 @@ namespace anpcx
 			}
 			else
 			{
+				auto jobs = 0;
 				// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): from_chars takes a pointer range
-				std::from_chars(value.data(), value.data() + value.size(), build.jobs);
-				if (build.jobs <= 0)
+				std::from_chars(value.data(), value.data() + value.size(), jobs);
+				if (jobs <= 0)
 				{
 					return Fail("-j needs a positive number", ErrorKind::Usage);
 				}
+				build.configuration.jobs = static_cast<Jobs>(jobs);
 			}
 			return {};
 		}

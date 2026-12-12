@@ -1,0 +1,39 @@
+#pragma once
+
+#include <acceleration/CompilerCache.h>
+#include <model/CacheStatistics.h>
+
+#include <array>
+
+namespace anpcx
+{
+	/**
+	 * @brief ccache, with per-build statistics read from its stats log.
+	 */
+	struct Ccache
+	{
+		/**
+		 * @brief Counts the hits and misses of one build.
+		 *
+		 * @param log The stats log: one counter per line.
+		 * @return The counts.
+		 */
+		[[nodiscard]] static CacheStatistics Read(std::string_view log);
+
+		/**
+		 * @copydoc CacheEntry::descriptor
+		 */
+		[[nodiscard]] static consteval CacheEntry Entry()
+		{
+			static constexpr std::array<std::string_view, 1> Executables{ "ccache" };
+			CacheEntry entry{ .statisticsVariable = "CCACHE_STATSLOG",
+				              .disableVariable = "CCACHE_DISABLE",
+				              .reportArgument = "--show-stats",
+				              .read = &Read };
+			entry.descriptor.id = { "ccache" };
+			entry.descriptor.name = "ccache";
+			entry.descriptor.executables = Executables;
+			return entry;
+		}
+	};
+}

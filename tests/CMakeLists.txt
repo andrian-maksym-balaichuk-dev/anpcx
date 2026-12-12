@@ -16,7 +16,8 @@ if(NOT GTest_FOUND)
 endif()
 
 # One binary per <Unit>Test.cpp; a new file is picked up on the next build.
-file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/unit/*Test.cpp")
+file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/unit/*Test.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/contract/*Test.cpp")
 set(test_targets)
 foreach(test_source IN LISTS test_sources)
     get_filename_component(test_name ${test_source} NAME_WE)
@@ -30,6 +31,7 @@ endforeach()
 
 # Black-box tests in Python, the same on every system. They need `python3 -m pip install pytest`.
 find_program(ANPCX_PYTHON NAMES python3 python REQUIRED) # the one on PATH, where pytest was installed
+add_test(NAME anpcx.Architecture COMMAND ${ANPCX_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/architecture.py)
 add_test(NAME anpcx.EndToEnd COMMAND ${ANPCX_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/end_to_end)
 add_test(NAME anpcx.Integration COMMAND ${ANPCX_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/integration)
 set_tests_properties(anpcx.EndToEnd anpcx.Integration PROPERTIES

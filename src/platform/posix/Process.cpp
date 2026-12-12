@@ -84,7 +84,8 @@ namespace anpcx
 	Result<int> Run(const Command& command)
 	{
 		auto arguments = command.arguments;
-		auto variables = MergeEnvironment(command.environment);
+		// Nothing to add: the child inherits `environ` as it is, with no copy.
+		auto variables = command.environment.empty() ? std::vector<std::string>{} : MergeEnvironment(command.environment);
 		const auto argumentPointers = ToPointers(arguments);
 		const auto variablePointers = ToPointers(variables);
 
@@ -102,13 +103,14 @@ namespace anpcx
 			posix_spawn_file_actions_addclose(&actions, pipeEnds[0]);
 			posix_spawn_file_actions_addclose(&actions, pipeEnds[1]);
 		}
-		else if (command.isStdoutToStderr)
+		else if (command.output == OutputRouting::Stderr)
 		{
 			posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO);
 		}
 		pid_t process{ 0 };
 		const auto status = posix_spawnp(
-		    &process, argumentPointers.front(), &actions, nullptr, argumentPointers.data(), variablePointers.data());
+		    &process, argumentPointers.front(), &actions, nullptr, argumentPointers.data(),
+		    command.environment.empty() ? environ : variablePointers.data());
 		posix_spawn_file_actions_destroy(&actions);
 		if (command.capture != nullptr)
 		{

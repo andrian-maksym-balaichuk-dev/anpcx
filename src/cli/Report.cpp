@@ -1,6 +1,8 @@
 #include <cli/Report.h>
 
+#include <composition/Registry.h>
 #include <platform/Process.h>
+#include <registry/Registry.h>
 
 #include <nlohmann/json.hpp>
 
@@ -13,7 +15,6 @@ namespace anpcx
 	{
 		using Json = nlohmann::json;
 
-		constexpr double MillisecondsPerSecond{ 1000.0 };
 		constexpr double KibPerMib{ 1024.0 };
 		constexpr std::size_t SlowestShown{ 10 };
 
@@ -22,9 +23,9 @@ namespace anpcx
 			return step.output.ends_with(".o") || step.output.ends_with(".obj") || step.output.ends_with(".pcm");
 		}
 
-		double ToSeconds(const long milliseconds)
+		double ToSeconds(const std::chrono::milliseconds duration)
 		{
-			return static_cast<double>(milliseconds) / MillisecondsPerSecond;
+			return Seconds{ duration }.count();
 		}
 
 		void PrintSteps(std::vector<Step> steps)
@@ -34,29 +35,29 @@ namespace anpcx
 				std::println("nothing was rebuilt; run `anpcx clean` first to profile a full build");
 				return;
 			}
-			std::ranges::sort(steps, std::greater{}, &Step::milliseconds);
-			auto compile = 0L;
-			auto other = 0L;
+			std::ranges::sort(steps, std::greater{}, &Step::duration);
+			std::chrono::milliseconds compile{ 0 };
+			std::chrono::milliseconds other{ 0 };
 			auto units = 0L;
 			for (const auto& step : steps)
 			{
-				(IsCompile(step) ? compile : other) += step.milliseconds;
+				(IsCompile(step) ? compile : other) += step.duration;
 				units += IsCompile(step) ? 1 : 0;
 			}
 			std::println("compiled {} units: {:.2f}s summed; link and other steps: {:.2f}s summed", units, ToSeconds(compile), ToSeconds(other));
 			std::println("slowest steps:");
 			for (auto i = std::size_t{ 0 }; i < std::min(SlowestShown, steps.size()); ++i)
 			{
-				std::println("  {:8.2f}s  {}", ToSeconds(steps[i].milliseconds), steps[i].output);
+				std::println("  {:8.2f}s  {}", ToSeconds(steps[i].duration), steps[i].output);
 			}
 			const auto& top = steps.front();
-			if ((units > 3) && IsCompile(top) && (top.milliseconds * 4 > compile))
+			if ((units > 3) && IsCompile(top) && (top.duration * 4 > compile))
 			{
 				std::println("hint: {} is over a quarter of all compile time; check its headers and templates", top.output);
 			}
 		}
 
-		void PrintCache(const Report& report)
+		void PrintCache(const BuildResult& report)
 		{
 			if (report.compilerCache.empty())
 			{
@@ -73,16 +74,80 @@ namespace anpcx
 				std::println("compiler cache: {} (no statistics for this build)", report.compilerCache);
 			}
 		}
+
+		Json ToJson(const std::vector<ComponentSupport>& components)
+		{
+			Json list = Json::array();
+			for (const auto& component : components)
+			{
+				Json hosts = Json::array();
+				if (component.verifiedOn.Has(HostOS::Linux))
+				{
+					hosts.push_back("linux");
+				}
+				if (component.verifiedOn.Has(HostOS::MacOS))
+				{
+					hosts.push_back("macos");
+				}
+				list.push_back(
+				    { { "id", component.id },
+				      { "name", component.name },
+				      { "available", component.isAvailable },
+				      { "verifiedOn", hosts },
+				      { "features", component.features },
+				      { "worksWith", component.worksWith } });
+			}
+			return list;
+		}
+
+		std::string Joined(const std::vector<std::string_view>& words)
+		{
+			std::string text;
+			for (const auto word : words) { text += (text.empty() ? "" : ", ") + std::string{ word }; }
+			return text.empty() ? "-" : text;
+		}
+
+		void PrintComponents(const std::string_view title, const std::vector<ComponentSupport>& components)
+		{
+			std::println("{}:", title);
+			for (const auto& component : components)
+			{
+				std::println(
+				    "  {:12} {:13} {}{}", component.id, component.isAvailable ? "available" : "not installed",
+				    Joined(component.features),
+				    component.worksWith.empty() ? std::string{} : "; with " + Joined(component.worksWith));
+			}
+		}
 	}
 
-	std::string Summary(const Report& report)
+	std::string ToJson(const SupportReport& report)
 	{
-		auto text = std::format("anpcx: built in {:.2f}s", report.dependencySeconds + report.configureSeconds + report.buildSeconds);
-		text += report.isConfigured ? std::format(" (configure {:.2f}s", report.configureSeconds) :
-		                              std::string{ " (configure skipped" };
-		if (report.hasInstalledDependencies)
+		return Json{
+			{ "providers", ToJson(report.providers) },
+			{ "systems", ToJson(report.systems) },
+			{ "generators", ToJson(report.generators) },
+			{ "compilerCaches", ToJson(report.caches) }
+		}.dump(2);
+	}
+
+	void PrintSupport(const SupportReport& report)
+	{
+		PrintComponents("providers", report.providers);
+		PrintComponents("systems", report.systems);
+		PrintComponents("generators", report.generators);
+		PrintComponents("compilerCaches", report.caches);
+	}
+
+	std::string Summary(const BuildResult& report)
+	{
+		auto text =
+		    std::format("anpcx: built in {:.2f}s", (report.dependencyTime + report.configureTime + report.buildTime).count());
+		text += (report.configure == ConfigureStatus::Performed) ?
+		    std::format(" (configure {:.2f}s", report.configureTime.count()) :
+		    std::string{ " (configure skipped" };
+		if (report.dependencies == EnvironmentStatus::Installed)
 		{
-			text += std::format(", dependencies {:.2f}s", report.dependencySeconds);
+			text += std::format(", dependencies {:.2f}s", report.dependencyTime.count());
 		}
 		if (report.steps)
 		{
@@ -95,14 +160,14 @@ namespace anpcx
 		return text + ")";
 	}
 
-	std::string ToJson(const Report& report)
+	std::string ToJson(const BuildResult& report)
 	{
 		Json json{ { "buildDirectory", report.buildDirectory.string() },
-			       { "configured", report.isConfigured },
-			       { "dependenciesInstalled", report.hasInstalledDependencies },
-			       { "dependencySeconds", report.dependencySeconds },
-			       { "configureSeconds", report.configureSeconds },
-			       { "buildSeconds", report.buildSeconds },
+			       { "configured", report.configure == ConfigureStatus::Performed },
+			       { "dependenciesInstalled", report.dependencies == EnvironmentStatus::Installed },
+			       { "dependencySeconds", report.dependencyTime.count() },
+			       { "configureSeconds", report.configureTime.count() },
+			       { "buildSeconds", report.buildTime.count() },
 			       { "compilerCache", nullptr },
 			       { "cacheHits", nullptr },
 			       { "cacheMisses", nullptr },
@@ -122,17 +187,17 @@ namespace anpcx
 			json["steps"] = Json::array();
 			for (const auto& step : *report.steps)
 			{
-				json["steps"].push_back({ { "output", step.output }, { "milliseconds", step.milliseconds } });
+				json["steps"].push_back({ { "output", step.output }, { "milliseconds", step.duration.count() } });
 			}
 		}
 		return json.dump(2);
 	}
 
-	void PrintProfile(const Report& report)
+	void PrintProfile(const BuildResult& report)
 	{
-		std::println("dependencies {:8.2f}s{}", report.dependencySeconds, report.hasInstalledDependencies ? "" : "  (unchanged)");
-		std::println("configure    {:8.2f}s{}", report.configureSeconds, report.isConfigured ? "" : "  (skipped)");
-		std::println("build        {:8.2f}s", report.buildSeconds);
+		std::println("dependencies {:8.2f}s{}", report.dependencyTime.count(), (report.dependencies == EnvironmentStatus::Installed) ? "" : "  (unchanged)");
+		std::println("configure    {:8.2f}s{}", report.configureTime.count(), (report.configure == ConfigureStatus::Performed) ? "" : "  (skipped)");
+		std::println("build        {:8.2f}s", report.buildTime.count());
 		std::println("peak memory  {:8.0f} MiB (largest child process)", static_cast<double>(report.peakChildKib) / KibPerMib);
 		PrintCache(report);
 		if (report.steps)
@@ -143,11 +208,18 @@ namespace anpcx
 		{
 			std::println("per-step timings: unavailable (needs the Ninja generator)");
 		}
-		if (report.compilerCache.empty() && !Which("ccache") && !Which("sccache"))
+		const auto& components = DefaultComponents();
+		const auto isInstalled = [](const auto& entry) {
+			return Which(entry.descriptor.executables.front()).has_value();
+		};
+		if (report.compilerCache.empty() && std::ranges::none_of(components.caches, isInstalled))
 		{
-			std::println("hint: no compiler cache installed (ccache or sccache)");
+			std::println("hint: no compiler cache installed ({})", Choices(components.caches, [](const auto&) {
+				             return true;
+			             }));
 		}
-		if (!report.isNinja && !Which("ninja"))
+		const auto* const ninja = FindById(components.generators, "ninja");
+		if (!report.steps && (ninja != nullptr) && !isInstalled(*ninja))
 		{
 			std::println("hint: install Ninja for faster no-op builds and step timings");
 		}

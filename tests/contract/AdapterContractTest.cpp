@@ -1,0 +1,303 @@
+#include <TestSupport.h>
+
+#include <application/BuildService.h>
+#include <application/Planner.h>
+#include <application/SupportService.h>
+#include <application/SyncService.h>
+#include <composition/Registry.h>
+
+#include <map>
+
+// What every registered component must do. A new build system needs an entry in `Projects()`; providers are
+// covered from their own registry entry.
+namespace
+{
+	namespace fs = std::filesystem;
+	using Files = std::map<std::string, std::string>;
+
+	// A minimal program per build system that returns 7.
+	const std::map<std::string_view, Files>& Projects()
+	{
+		static const std::map<std::string_view, Files> fixtures{
+			{ "cmake",
+			  { { "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(app CXX)\nadd_executable(app main.cpp)\n" },
+			    { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "meson", { { "meson.build", "project('app', 'cpp')\nexecutable('app', 'main.cpp')\n" }, { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "direct", { { "main.cpp", "int main() { return 7; }\n" } } }
+		};
+		return fixtures;
+	}
+
+	class Contract : public anpcx::test::SandboxTest
+	{
+	protected:
+		static const anpcx::Components& All()
+		{
+			return anpcx::DefaultComponents();
+		}
+
+		anpcx::Project ProjectWith(const std::string& directory, const Files& files)
+		{
+			for (const auto& [name, content] : files) { File((fs::path{ directory } / name).string(), content); }
+			const auto project = anpcx::FindProject(All(), Root() / directory);
+			EXPECT_TRUE(project.has_value()) << directory;
+			return project.value_or(anpcx::Project{});
+		}
+	};
+
+	class ProviderContract : public Contract, public ::testing::WithParamInterface<std::size_t>
+	{
+	protected:
+		static const anpcx::ProviderEntry& Provider()
+		{
+			return All().providers[GetParam()];
+		}
+	};
+
+	class SystemContract : public Contract, public ::testing::WithParamInterface<std::size_t>
+	{
+	protected:
+		static const anpcx::SystemEntry& System()
+		{
+			return All().systems[GetParam()];
+		}
+
+		static bool IsSingleFile()
+		{
+			return System().descriptor.traits.Has(anpcx::SystemTrait::SingleFile);
+		}
+	};
+}
+
+TEST_F(Contract, GivenTheRegistryWhenDescribedThenEveryComponentIsListed)
+{
+	// Given
+	const auto& components = All();
+
+	// When
+	const auto support = anpcx::DescribeSupport(components);
+
+	// Then
+	EXPECT_EQ(support.providers.size(), components.providers.size());
+	EXPECT_EQ(support.systems.size(), components.systems.size());
+	EXPECT_EQ(support.generators.size(), components.generators.size());
+	EXPECT_EQ(support.caches.size(), components.caches.size());
+}
+
+TEST_P(ProviderContract, GivenItsEntryWhenReadThenItCanAtLeastPrepare)
+{
+	// Given
+	const auto& provider = Provider();
+
+	// When
+	const auto& descriptor = provider.descriptor;
+
+	// Then
+	EXPECT_NE(provider.prepare, nullptr);
+	EXPECT_NE(provider.isAvailable, nullptr);
+	EXPECT_FALSE(descriptor.markers.empty());
+	EXPECT_FALSE(descriptor.manifestName.empty());
+}
+
+TEST_P(ProviderContract, GivenItsMarkerWhenSelectingThenItIsDetected)
+{
+	for (const auto marker : Provider().descriptor.markers)
+	{
+		// Given
+		const auto project =
+		    ProjectWith(std::string{ marker } + ".d", { { "CMakeLists.txt", "" }, { std::string{ marker }, "" } });
+
+		// When
+		const auto detected = anpcx::SelectProvider(All(), project, "");
+		const auto named = anpcx::SelectProvider(All(), project, std::string{ Provider().descriptor.id.value });
+
+		// Then
+		ASSERT_TRUE(detected.has_value() && named.has_value());
+		EXPECT_EQ(*detected, &Provider());
+		EXPECT_EQ(*named, &Provider());
+	}
+}
+
+TEST_P(ProviderContract, GivenNothingToInstallWhenPreparedThenTheEnvironmentIsEmpty)
+{
+	for (const auto integration :
+	     { anpcx::IntegrationKind::Toolchain, anpcx::IntegrationKind::MachineFile, anpcx::IntegrationKind::CompilerFlags })
+	{
+		if (!Provider().descriptor.produces.Has(integration))
+		{
+			continue;
+		}
+		// Given
+		const anpcx::PrepareRequest request{ .directory = Root() / "state", .integration = anpcx::DefaultIntegration(integration) };
+
+		// When
+		const auto environment = Provider().prepare(request);
+
+		// Then
+		ASSERT_TRUE(environment.has_value()) << environment.error().message;
+		EXPECT_TRUE(std::holds_alternative<anpcx::NoIntegration>(environment->integration));
+		EXPECT_EQ(environment->status, anpcx::EnvironmentStatus::Reused);
+	}
+}
+
+TEST_P(ProviderContract, GivenAMissingOperationWhenAskedForThenSaysSo)
+{
+	if (Provider().lock != nullptr)
+	{
+		GTEST_SKIP() << "supports every operation";
+	}
+	// Given
+	const auto project =
+	    ProjectWith("app", { { "CMakeLists.txt", "" }, { std::string{ Provider().descriptor.markers.front() }, "" } });
+
+	// When
+	const auto locked = anpcx::LockProject(
+	    All(), project, { .components = { .provider = std::string{ Provider().descriptor.id.value } } }, anpcx::PinPolicy::Keep);
+
+	// Then
+	ASSERT_FALSE(locked.has_value());
+	EXPECT_EQ(locked.error().kind, anpcx::ErrorKind::NotImplemented);
+}
+
+TEST_P(ProviderContract, GivenABackendItCannotFeedWhenNamedThenRefuses)
+{
+	for (const auto& backend : All().systems)
+	{
+		const auto& system = backend.descriptor;
+		if (system.markers.empty() || Provider().descriptor.produces.Has(system.consumes))
+		{
+			continue;
+		}
+		// Given
+		const auto project = ProjectWith(
+		    std::string{ system.id.value },
+		    { { std::string{ system.markers.front() }, "" }, { std::string{ Provider().descriptor.markers.front() }, "" } });
+
+		// When
+		const auto report =
+		    anpcx::Build(All(), project, { .components = { .provider = std::string{ Provider().descriptor.id.value } } });
+
+		// Then
+		ASSERT_FALSE(report.has_value());
+		EXPECT_EQ(report.error().kind, anpcx::ErrorKind::NotImplemented) << report.error().message;
+	}
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
+TEST_P(SystemContract, GivenItsProjectWhenBuiltThenTheProgramRuns)
+{
+	ASSERT_TRUE(Projects().contains(System().descriptor.id.value))
+	    << "add a fixture project for " << System().descriptor.id.value;
+
+	// Given
+	const auto& files = Projects().at(System().descriptor.id.value);
+	anpcx::Result<anpcx::BuildResult> report;
+	fs::path program;
+
+	// When
+	if (IsSingleFile())
+	{
+		for (const auto& [name, content] : files) { File(name, content); }
+		report = anpcx::BuildFile(All(), Root() / files.begin()->first, {}, {});
+		ASSERT_TRUE(report.has_value()) << report.error().message;
+		program = report->executable;
+	}
+	else
+	{
+		const auto project = ProjectWith("app", files);
+		report = anpcx::Build(All(), project, { .toolOutput = anpcx::OutputRouting::Stderr });
+		ASSERT_TRUE(report.has_value()) << report.error().message;
+		ASSERT_NE(System().findExecutable, nullptr);
+		const auto found = System().findExecutable(*report, "");
+		ASSERT_TRUE(found.has_value()) << found.error().message;
+		program = *found;
+	}
+
+	// Then
+	EXPECT_EQ(anpcx::Run({ .arguments = { program.string() } }), 7);
+}
+
+TEST_P(SystemContract, GivenItsBuildFileWhenSelectingThenItIsDetected)
+{
+	if (IsSingleFile())
+	{
+		GTEST_SKIP() << "has no build file";
+	}
+	// Given
+	const auto project = ProjectWith("app", { { std::string{ System().descriptor.markers.front() }, "" } });
+
+	// When
+	const auto detected = anpcx::SelectSystem(All(), project, "");
+
+	// Then
+	ASSERT_TRUE(detected.has_value()) << detected.error().message;
+	EXPECT_EQ(*detected, &System());
+}
+
+TEST_P(SystemContract, GivenAnOptionItDoesNotSupportWhenBuiltThenIsAUsageError)
+{
+	if (IsSingleFile() || System().descriptor.traits.Has(anpcx::SystemTrait::Presets))
+	{
+		GTEST_SKIP() << "takes presets";
+	}
+	// Given
+	const auto project = ProjectWith("app", { { std::string{ System().descriptor.markers.front() }, "" } });
+
+	// When
+	const auto report = anpcx::Build(All(), project, { .preset = "p" });
+
+	// Then
+	ASSERT_FALSE(report.has_value());
+	EXPECT_EQ(report.error().kind, anpcx::ErrorKind::Usage);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
+TEST_F(Contract, GivenEveryGeneratorWhenAskedForACommandThenItStartsWithTheProgram)
+{
+	for (const auto& generator : All().generators)
+	{
+		if (generator.command == nullptr)
+		{
+			continue;
+		}
+		// Given
+		const anpcx::ExecuteRequest request{ .program = "tool", .directory = Root(), .target = "app" };
+
+		// When
+		const auto command = generator.command(request);
+
+		// Then
+		ASSERT_FALSE(command.empty());
+		EXPECT_EQ(command.front(), "tool");
+		EXPECT_EQ(command.back(), "app");
+		EXPECT_EQ(generator.steps == nullptr, generator.log.empty());
+	}
+}
+
+TEST_F(Contract, GivenEveryCompilerCacheWhenReadThenAnEmptyLogCountsNothing)
+{
+	for (const auto& cache : All().caches)
+	{
+		// Given
+		ASSERT_FALSE(cache.descriptor.executables.empty());
+
+		// When
+		const auto statistics = (cache.read != nullptr) ? cache.read("") : anpcx::CacheStatistics{};
+
+		// Then
+		EXPECT_EQ(statistics.hits + statistics.misses, 0);
+		EXPECT_EQ(cache.read == nullptr, cache.statisticsVariable.empty());
+	}
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Registry,
+    ProviderContract,
+    ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().providers.size()),
+    [](const auto& info) { return std::string{ anpcx::DefaultComponents().providers[info.param].descriptor.id.value }; });
+
+INSTANTIATE_TEST_SUITE_P(
+    Registry,
+    SystemContract,
+    ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().systems.size()),
+    [](const auto& info) { return std::string{ anpcx::DefaultComponents().systems[info.param].descriptor.id.value }; });

@@ -1,10 +1,16 @@
 #include <cli/Commands.h>
 #include <cli/Report.h>
 
-#include <build/backends/cmake/Build.h>
-#include <build/backends/direct/Script.h>
+#include <application/BuildService.h>
+#include <application/InspectService.h>
+#include <application/SupportService.h>
+#include <application/SyncService.h>
+#include <artifact/Cache.h>
+#include <composition/Registry.h>
+#include <platform/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
+#include <registry/Registry.h>
 
 #include <nlohmann/json.hpp>
 
@@ -16,6 +22,27 @@ namespace anpcx
 {
 	namespace
 	{
+		enum class CliCommand : std::uint8_t
+		{
+			Init,
+			Inspect,
+			Doctor,
+			Env,
+			Cache,
+			Add,
+			Remove,
+			Sync,
+			Lock,
+			Update,
+			Clean,
+			Build,
+			Run,
+			Test,
+			Profile,
+			Plan,
+			Support
+		};
+
 		namespace fs = std::filesystem;
 		using Json = nlohmann::json;
 
@@ -27,6 +54,8 @@ usage: anpcx <command> [options]
 
   init [name]            create a new project (anpcx.toml, src/main.cpp)
   inspect                describe the project without running anything
+  plan                   show what `build` would use, without running it
+  support                list providers, build systems, generators and caches
   add <pkg[@version]>    add a dependency to anpcx.toml     (anpcx projects)
   remove <pkg>           remove a dependency             (anpcx projects)
   sync                   install dependencies
@@ -55,7 +84,7 @@ options:
   --refresh              run Conan even when nothing changed
   --frozen               --locked and --offline
   --no-cache             do not add a compiler cache
-  --json                 machine-readable output (build, inspect, profile, doctor)
+  --json                 machine-readable output (build, inspect, profile, doctor, plan, support)
 
 exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not implemented
 )" };
@@ -74,7 +103,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return Run({ .arguments = command });
 		}
 
-		Result<int> Init(const Options& options)
+		Result<int> Init(const Options& options, CliCommand /*command*/)
 		{
 			const auto operands = Operands(options);
 			const auto current = fs::current_path();
@@ -100,10 +129,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
-		Result<int> Inspect(const Options& options)
+		Result<int> Inspect(const Options& options, CliCommand /*command*/)
 		{
-			const auto text = InspectJson(fs::current_path());
-			if (options.isJson)
+			const auto text = InspectJson(DefaultComponents(), fs::current_path());
+			if (options.format == OutputFormat::Json)
 			{
 				std::println("{}", text);
 				return 0;
@@ -131,15 +160,30 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return { { "path", path->string() }, { "version", status ? output.substr(0, output.find('\n')) : "" } };
 		}
 
-		Result<int> Doctor(const Options& options)
+		Result<int> Doctor(const Options& options, CliCommand /*command*/)
 		{
 			const auto compiler = GetEnvironment("CXX").empty() ? std::string{ "c++" } : GetEnvironment("CXX");
-			Json tools = Json::object();
-			for (const std::string& tool : std::array<std::string, 6>{ "cmake", "ninja", compiler, "ccache", "sccache", "conan" })
+			const auto& components = DefaultComponents();
+			std::vector<std::string> names{ compiler };
+			// The first build system is the one an anpcx.toml project cannot do without.
+			const std::vector<std::string> required{ compiler,
+				                                     std::string{ components.systems.front().descriptor.executables.front() } };
+			const auto add = [&](const auto& descriptor) {
+				names.insert(names.end(), descriptor.executables.begin(), descriptor.executables.end());
+			};
+			for (const auto& system : components.systems) { add(system.descriptor); }
+			for (const auto& provider : components.providers) { add(provider.descriptor); }
+			for (const auto& generator : components.generators)
 			{
-				tools[tool] = DescribeTool(tool);
+				if (generator.command != nullptr)
+				{
+					add(generator.descriptor);
+				}
 			}
-			if (options.isJson)
+			for (const auto& cache : components.caches) { add(cache.descriptor); }
+			Json tools = Json::object();
+			for (const auto& tool : names) { tools[tool] = DescribeTool(tool); }
+			if (options.format == OutputFormat::Json)
 			{
 				std::println("{}", tools.dump(2));
 				return 0;
@@ -150,47 +194,50 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				                                   info.value("version", "") + "  " + info.value("path", "");
 				std::println("{:10} {}", tool, text);
 			}
-			const auto isUsable = !tools.at("cmake").is_null() && !tools.at(compiler).is_null();
+			const auto isUsable =
+			    std::ranges::none_of(required, [&](const auto& tool) { return tools.at(tool).is_null(); });
 			return isUsable ? 0 : static_cast<int>(ErrorKind::Environment);
 		}
 
-		Result<int> ShowEnvironment(const Options& /*options*/)
+		Result<int> ShowEnvironment(const Options& /*options*/, CliCommand /*command*/)
 		{
 			std::println("ANPCX_CACHE_DIR={}", CacheRoot().string());
-			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_GENERATOR", "CONAN_HOME" })
+			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_GENERATOR" })
 			{
 				std::println("{}={}", name, GetEnvironment(name));
+			}
+			for (const auto& entry : DefaultComponents().providers)
+			{
+				const auto& provider = entry.descriptor;
+				if (!provider.homeVariable.empty())
+				{
+					std::println("{}={}", provider.homeVariable, GetEnvironment(std::string{ provider.homeVariable }));
+				}
 			}
 			return 0;
 		}
 
-		std::uintmax_t DirectoryBytes(const fs::path& directory)
-		{
-			std::uintmax_t bytes{ 0 };
-			std::error_code error;
-			for (fs::recursive_directory_iterator it{ directory, error }, end; !error && (it != end); it.increment(error))
-			{
-				if (it->is_regular_file(error) && !it->is_symlink(error))
-				{
-					bytes += it->file_size(error);
-				}
-			}
-			return bytes;
-		}
-
 		Result<int> CacheStats()
 		{
-			std::println("anpcx cache: {} ({:.1f} MiB)", CacheRoot().string(), static_cast<double>(DirectoryBytes(CacheRoot())) / BytesPerMib);
-			const auto ccache = Which("ccache");
-			if (!ccache)
+			std::println("anpcx cache: {} ({:.1f} MiB)", CacheRoot().string(), static_cast<double>(CacheBytes()) / BytesPerMib);
+			for (const auto& cache : DefaultComponents().caches)
 			{
-				std::println("ccache: not installed");
-				return 0;
+				if (cache.reportArgument.empty())
+				{
+					continue;
+				}
+				const auto program = Which(cache.descriptor.executables.front());
+				if (!program)
+				{
+					std::println("{}: not installed", cache.descriptor.id.value);
+					return 0;
+				}
+				return RunProgram(*program, { std::string{ cache.reportArgument } });
 			}
-			return RunProgram(*ccache, { "--show-stats" });
+			return 0;
 		}
 
-		Result<int> Cache(const Options& options)
+		Result<int> Cache(const Options& options, CliCommand /*command*/)
 		{
 			const auto operands = Operands(options);
 			if (operands == std::vector<std::string>{ "stats" })
@@ -201,27 +248,20 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
 			}
-			ANPCX_TRY(inUse, FileLock::Acquire(CacheUseLock()));
-			static_cast<void>(inUse); // held to the end of the scope
-			std::error_code error;
-			for (const auto* const sub : { "scripts", "envs", "projects" })
-			{
-				fs::remove_all(CacheRoot() / sub, error);
-			}
+			ANPCX_CHECK(ClearCache());
 			std::println("cleared {} (ccache and Conan caches are left to their own tools)", CacheRoot().string());
 			return 0;
 		}
 
-		Result<int> EditDependencies(const Options& options)
+		Result<int> EditDependencies(const Options& options, const CliCommand command)
 		{
-			const auto& command = options.words.front();
-			const auto isAdding = command == "add";
+			const auto isAdding = command == CliCommand::Add;
 			const auto operands = Operands(options);
 			if (operands.empty())
 			{
-				return Fail("usage: anpcx " + command + " <package>...", ErrorKind::Usage);
+				return Fail("usage: anpcx " + options.words.front() + " <package>...", ErrorKind::Usage);
 			}
-			ANPCX_TRY(project, FindProject(fs::current_path()));
+			ANPCX_TRY(project, FindProject(DefaultComponents(), fs::current_path()));
 			if (!project.IsGenerated())
 			{
 				return Fail("this project declares dependencies itself (conanfile.txt/py); edit that file instead");
@@ -248,7 +288,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		Result<Project> CurrentProject()
 		{
 			const auto current = fs::current_path();
-			ANPCX_TRY(project, FindProject(current));
+			ANPCX_TRY(project, FindProject(DefaultComponents(), current));
 			if (project.root != current)
 			{
 				std::println(stderr, "anpcx: project {}", project.root.string());
@@ -257,41 +297,32 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		}
 
 		// `sync`, `lock` and `update`.
-		Result<int> Dependency(const Options& options)
+		Result<int> Dependency(const Options& options, const CliCommand command)
 		{
-			const auto& command = options.words.front();
 			ANPCX_TRY(project, CurrentProject());
-			const auto inUse = FileLock::Acquire(CacheUseLock(), FileLock::Mode::Shared); // best effort
-			ANPCX_CHECK(PrepareState(project));
-			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
-			static_cast<void>(lock); // held to the end of the scope
-			ANPCX_TRY(request, CreateDependencyRequest(project, options.build));
-			ANPCX_TRY(isVcpkg, IsVcpkgProject(project, options.build));
-			if (isVcpkg && ((command != "sync") || !options.build.provider.empty()))
+			if (command == CliCommand::Sync)
 			{
-				return Fail("vcpkg installs during `anpcx build`; `" + command + "` is not implemented for it", ErrorKind::NotImplemented);
+				ANPCX_TRY(synchronized, SynchronizeProject(DefaultComponents(), project, options.build));
+				if (synchronized)
+				{
+					std::println("synced {} direct dependencies ({})", synchronized->dependencies, ToString(synchronized->buildType));
+					return 0;
+				}
 			}
-			if (request.conanfile.empty())
+			else
 			{
-				std::println("no dependencies managed by anpcx");
-				return 0;
+				ANPCX_TRY(lockfile, LockProject(DefaultComponents(), project, options.build, (command == CliCommand::Lock) ? PinPolicy::Keep : PinPolicy::Resolve));
+				if (lockfile)
+				{
+					std::println("wrote {}", lockfile->string());
+					return 0;
+				}
 			}
-			if (command == "sync")
-			{
-				ANPCX_TRY(dependencies, InstallDependencies(request));
-				std::println("synced {} direct dependencies ({})", dependencies.direct.size(), request.buildType);
-				return 0;
-			}
-			if (options.build.isLocked)
-			{
-				return Fail("`anpcx " + command + "` changes anpcx.lock and cannot be --locked", ErrorKind::Usage);
-			}
-			ANPCX_CHECK(LockDependencies(request, command == "lock"));
-			std::println("wrote {}", request.lockfile.string());
+			std::println("no dependencies managed by anpcx");
 			return 0;
 		}
 
-		Result<int> Clean(const Options& options)
+		Result<int> Clean(const Options& options, CliCommand /*command*/)
 		{
 			if (!options.build.buildDirectory.empty())
 			{
@@ -315,79 +346,119 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		Result<int> RunFile(const Options& options)
 		{
 			const auto& build = options.build;
-			if (!build.preset.empty() || !build.target.empty() || !build.buildDirectory.empty() || !build.system.empty() ||
-			    !build.generator.empty() || (!build.provider.empty() && (build.provider != "conan")))
+			const auto& chosen = build.components;
+			const auto* const provider = FindById(DefaultComponents().providers, chosen.provider);
+			const auto isForeignProvider = !chosen.provider.empty() &&
+			    ((provider == nullptr) || !provider->descriptor.traits.Has(ProviderTrait::Requirements));
+			if (!build.preset.empty() || !build.target.empty() || !build.buildDirectory.empty() ||
+			    !chosen.system.empty() || !chosen.generator.empty() || isForeignProvider)
 			{
 				return Fail("--preset, --target, --build-dir, --system, --generator and vcpkg do not apply to a single file", ErrorKind::Usage);
 			}
-			ANPCX_TRY(script, BuildScript(Operands(options).front(), options.packages, options.build));
-			return RunProgram(script.binary, options.passthrough);
+			ANPCX_TRY(report, BuildFile(DefaultComponents(), Operands(options).front(), options.packages, build));
+			return RunProgram(report.executable, options.passthrough);
 		}
 
-		Result<int> RunMesonTests(const Options& options, const Report& report)
+		void PrintNotes(const std::vector<std::string>& notes)
 		{
-			std::vector<std::string> arguments{ "test", "-C", report.buildDirectory.string(), "--no-rebuild", "--print-errorlogs" };
-			arguments.insert(arguments.end(), options.passthrough.begin(), options.passthrough.end());
-			ANPCX_TRY(code, RunProgram("meson", arguments));
-			return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
+			for (const auto& note : notes) { std::println(stderr, "anpcx: {}", note); }
 		}
 
-		Result<int> RunTests(const Options& options, const Report& report)
+		// What a build would do. Reads only.
+		Result<int> ShowPlan(const Options& options, CliCommand /*command*/)
 		{
-			if (fs::exists(report.buildDirectory / "meson-info"))
+			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(plan, MakePlan(DefaultComponents(), project, options.build));
+			const auto provider = (plan.provider == nullptr) ? std::string_view{} : plan.provider->descriptor.id.value;
+			const auto cache = (plan.cache.entry == nullptr) ? std::string_view{} : plan.cache.entry->descriptor.id.value;
+			std::string generator{ "delegated" };
+			if (const auto* const registered = std::get_if<RegisteredGenerator>(&plan.generator))
 			{
-				return RunMesonTests(options, report);
+				generator = registered->name;
 			}
-			const auto ctest = Which("ctest");
-			if (!ctest)
+			else if (const auto* const native = std::get_if<NativeGenerator>(&plan.generator))
 			{
-				return Fail("ctest not found on PATH");
+				generator = native->name;
 			}
-			std::vector<std::string> arguments{ "--test-dir", report.buildDirectory.string(), "--output-on-failure" };
-			if (!report.configuration.empty())
+			const Json json{ { "project", project.root.string() },
+				             { "system", plan.system->descriptor.id.value },
+				             { "provider", provider },
+				             { "generator", generator },
+				             { "compiler", "delegated" },
+				             { "compilerCache", cache },
+				             { "buildType", ToString(plan.configuration.buildType) } };
+			if (options.format == OutputFormat::Json)
 			{
-				arguments.insert(arguments.end(), { "-C", report.configuration });
+				auto report = json;
+				report["notes"] = plan.notes;
+				std::println("{}", report.dump(2));
+				return 0;
 			}
-			if (options.build.jobs != 0)
+			for (const auto& [key, value] : json.items())
 			{
-				arguments.insert(arguments.end(), { "-j", std::to_string(options.build.jobs) });
+				const auto text = value.get<std::string>();
+				std::println("{:14} {}", key, text.empty() ? std::string{ "-" } : text);
 			}
-			arguments.insert(arguments.end(), options.passthrough.begin(), options.passthrough.end());
-			ANPCX_TRY(code, RunProgram(*ctest, arguments));
-			return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
+			PrintNotes(plan.notes);
+			return 0;
 		}
 
-		Result<int> BuildProject(const Options& options)
+		Result<int> Support(const Options& options, CliCommand /*command*/)
 		{
-			const auto& command = options.words.front();
-			if ((command == "profile") && (Operands(options) != std::vector<std::string>{ "build" }))
+			const auto report = DescribeSupport(DefaultComponents());
+			if (options.format == OutputFormat::Json)
+			{
+				std::println("{}", ToJson(report));
+			}
+			else
+			{
+				PrintSupport(report);
+			}
+			return 0;
+		}
+
+		Result<int> BuildProject(const Options& options, const CliCommand command)
+		{
+			if ((command == CliCommand::Profile) && (Operands(options) != std::vector<std::string>{ "build" }))
 			{
 				return Fail("usage: anpcx profile build", ErrorKind::Usage);
 			}
 			ANPCX_TRY(project, CurrentProject());
-			if ((command == "test") && project.IsGenerated())
+			if ((command == CliCommand::Test) && project.IsGenerated())
 			{
 				return Fail("tests are not supported for anpcx.toml projects yet", ErrorKind::NotImplemented);
 			}
-			ANPCX_TRY(report, Build(project, options.build));
-			if (options.isJson && ((command == "build") || (command == "profile")))
+			const auto& components = DefaultComponents();
+			ANPCX_TRY(plan, MakePlan(components, project, options.build));
+			const auto& system = plan.system->descriptor;
+			if ((command == CliCommand::Test) && (plan.system->test == nullptr))
+			{
+				return Fail(std::string{ system.name } + " tests are not implemented", ErrorKind::NotImplemented);
+			}
+			if ((command == CliCommand::Run) && (plan.system->findExecutable == nullptr))
+			{
+				return Fail("`anpcx run` is not implemented for " + std::string{ system.name } + " projects", ErrorKind::NotImplemented);
+			}
+			PrintNotes(plan.notes);
+			ANPCX_TRY(report, Execute(components, plan, options.build));
+			if ((options.format == OutputFormat::Json) && ((command == CliCommand::Build) || (command == CliCommand::Profile)))
 			{
 				std::println("{}", ToJson(report));
 				return 0;
 			}
-			if (command == "profile")
+			if (command == CliCommand::Profile)
 			{
 				PrintProfile(report);
 				return 0;
 			}
 			std::println(stderr, "{}", Summary(report));
-			if (command == "test")
+			if (command == CliCommand::Test)
 			{
-				return RunTests(options, report);
+				return plan.system->test(report, options.build, options.passthrough);
 			}
-			if (command == "run")
+			if (command == CliCommand::Run)
 			{
-				ANPCX_TRY(program, FindExecutable(report.buildDirectory, options.build.target, report.configuration));
+				ANPCX_TRY(program, plan.system->findExecutable(report, options.build.target));
 				return RunProgram(program, options.passthrough);
 			}
 			return 0;
@@ -396,24 +467,27 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		struct Entry
 		{
 			std::string_view name;
-			Result<int> (*handler)(const Options&);
+			CliCommand command;
+			Result<int> (*handler)(const Options&, CliCommand);
 		};
 
-		constexpr std::array Commands{ Entry{ .name = "init", .handler = Init },
-			                           Entry{ .name = "inspect", .handler = Inspect },
-			                           Entry{ .name = "doctor", .handler = Doctor },
-			                           Entry{ .name = "env", .handler = ShowEnvironment },
-			                           Entry{ .name = "cache", .handler = Cache },
-			                           Entry{ .name = "add", .handler = EditDependencies },
-			                           Entry{ .name = "remove", .handler = EditDependencies },
-			                           Entry{ .name = "sync", .handler = Dependency },
-			                           Entry{ .name = "lock", .handler = Dependency },
-			                           Entry{ .name = "update", .handler = Dependency },
-			                           Entry{ .name = "clean", .handler = Clean },
-			                           Entry{ .name = "build", .handler = BuildProject },
-			                           Entry{ .name = "run", .handler = BuildProject },
-			                           Entry{ .name = "test", .handler = BuildProject },
-			                           Entry{ .name = "profile", .handler = BuildProject } };
+		constexpr std::array Commands{ Entry{ .name = "init", .command = CliCommand::Init, .handler = Init },
+			                           Entry{ .name = "inspect", .command = CliCommand::Inspect, .handler = Inspect },
+			                           Entry{ .name = "plan", .command = CliCommand::Plan, .handler = ShowPlan },
+			                           Entry{ .name = "support", .command = CliCommand::Support, .handler = Support },
+			                           Entry{ .name = "doctor", .command = CliCommand::Doctor, .handler = Doctor },
+			                           Entry{ .name = "env", .command = CliCommand::Env, .handler = ShowEnvironment },
+			                           Entry{ .name = "cache", .command = CliCommand::Cache, .handler = Cache },
+			                           Entry{ .name = "add", .command = CliCommand::Add, .handler = EditDependencies },
+			                           Entry{ .name = "remove", .command = CliCommand::Remove, .handler = EditDependencies },
+			                           Entry{ .name = "sync", .command = CliCommand::Sync, .handler = Dependency },
+			                           Entry{ .name = "lock", .command = CliCommand::Lock, .handler = Dependency },
+			                           Entry{ .name = "update", .command = CliCommand::Update, .handler = Dependency },
+			                           Entry{ .name = "clean", .command = CliCommand::Clean, .handler = Clean },
+			                           Entry{ .name = "build", .command = CliCommand::Build, .handler = BuildProject },
+			                           Entry{ .name = "run", .command = CliCommand::Run, .handler = BuildProject },
+			                           Entry{ .name = "test", .command = CliCommand::Test, .handler = BuildProject },
+			                           Entry{ .name = "profile", .command = CliCommand::Profile, .handler = BuildProject } };
 
 		constexpr std::array Planned{ std::string_view{ "tree" },      std::string_view{ "why" },
 			                          std::string_view{ "bench" },     std::string_view{ "optimize" },
@@ -438,7 +512,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		{
 			return Fail("--with only applies to `anpcx run <file>`", ErrorKind::Usage);
 		}
-		options.build.isLoggingToStderr = options.isJson || (name == "run");
+		if ((options.format == OutputFormat::Json) || (name == "run"))
+		{
+			options.build.toolOutput = OutputRouting::Stderr;
+		}
 		if (isRunningFile)
 		{
 			return RunFile(options);
@@ -446,7 +523,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		const auto* const entry = std::ranges::find(Commands, name, &Entry::name);
 		if (entry != Commands.end())
 		{
-			return entry->handler(options);
+			return entry->handler(options, entry->command);
 		}
 		if (std::ranges::contains(Planned, name))
 		{

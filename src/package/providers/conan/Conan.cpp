@@ -1,14 +1,18 @@
 #include <package/providers/conan/Conan.h>
 
+#include <artifact/Cache.h>
 #include <core/Hash.h>
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
+#include <toolchain/Compiler.h>
+#include <toolchain/Makefile.h>
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <optional>
 #include <set>
+#include <utility>
 
 namespace anpcx
 {
@@ -16,6 +20,12 @@ namespace anpcx
 	{
 		namespace fs = std::filesystem;
 		using Json = nlohmann::json;
+
+		// The request together with the conanfile it resolved to.
+		struct Job : PrepareRequest
+		{
+			fs::path recipe;
+		};
 
 		fs::path ConanHome()
 		{
@@ -43,14 +53,20 @@ namespace anpcx
 			return *conan;
 		}
 
-		void AppendSettings(std::vector<std::string>& arguments, const DependencyRequest& request)
+		fs::path UserToolchain(const PrepareRequest& request)
 		{
-			arguments.insert(arguments.end(), { "-s", "build_type=" + request.buildType });
-			if (request.standard != 0)
+			const auto* const toolchain = std::get_if<ToolchainRequest>(&request.integration);
+			return (toolchain != nullptr) ? toolchain->user : fs::path{};
+		}
+
+		void AppendSettings(std::vector<std::string>& arguments, const Job& request)
+		{
+			arguments.insert(arguments.end(), { "-s", "build_type=" + std::string{ ToString(request.buildType) } });
+			if (request.standard != CppStandard::Unspecified)
 			{
-				arguments.insert(arguments.end(), { "-s", "compiler.cppstd=" + std::to_string(request.standard) });
+				arguments.insert(arguments.end(), { "-s", "compiler.cppstd=" + std::to_string(std::to_underlying(request.standard)) });
 			}
-			if (request.isOffline)
+			if (request.network == NetworkPolicy::Offline)
 			{
 				arguments.emplace_back("--no-remote");
 			}
@@ -80,10 +96,10 @@ namespace anpcx
 		}
 
 		// Whether the generated files can be reused: nothing outside InputKey may influence them.
-		bool IsShareable(const DependencyRequest& request, const std::string& recipe)
+		bool IsShareable(const Job& request, const std::string& recipe)
 		{
 			// A Python recipe can read anything; [layout] makes the output depend on the project path.
-			if ((request.conanfile.extension() == ".py") || recipe.contains("[layout]"))
+			if ((request.recipe.extension() == ".py") || recipe.contains("[layout]"))
 			{
 				return false;
 			}
@@ -93,7 +109,7 @@ namespace anpcx
 		}
 
 		// Every input that can change what `conan install` produces.
-		std::string InputKey(const DependencyRequest& request, const std::string& recipe, const fs::path& conan)
+		std::string InputKey(const Job& request, const std::string& recipe, const fs::path& conan)
 		{
 			std::string key;
 			const auto add = [&](const std::string_view part) {
@@ -103,8 +119,8 @@ namespace anpcx
 			add("anpcx env 3"); // bump when what an environment holds changes
 			add(recipe);
 			add(ReadFile(request.lockfile).value_or(""));
-			add(request.buildType);
-			add(std::to_string(request.standard));
+			add(ToString(request.buildType));
+			add(std::to_string(std::to_underlying(request.standard)));
 			add(FileStamp(conan));
 			add(ConanHome().string());
 			for (const auto* const file : { "global.conf", "settings.yml", "settings_user.yml", "remotes.json", "editable_packages.json" })
@@ -123,25 +139,34 @@ namespace anpcx
 					add(CompilerStamp(*compiler));
 				}
 			}
-			add(request.userToolchain.string());
-			add(request.isMeson ? "meson" : "cmake");
+			add(UserToolchain(request).string());
+			add((KindOf(request.integration) == IntegrationKind::MachineFile) ? "meson" : "cmake");
 			for (const auto& [name, value] : EnvironmentWithPrefix("CONAN_"))
 			{
 				add(name);
 				add(value);
 			}
-			add(request.isLocked ? "locked" : "");
+			add((request.lockPolicy == LockPolicy::Locked) ? "locked" : "");
 			return Sha256(key);
 		}
 
+		// The files an environment consists of, whatever form the build consumes them in.
+		struct Files
+		{
+			std::filesystem::path toolchain; // or Meson's native or cross file
+			std::vector<DependencyTarget> direct;
+			std::filesystem::path makeDependencies; // conandeps.mk: flags for direct compilation
+			bool isFreshInstall{ false };
+		};
+
 		struct Installed
 		{
-			Dependencies dependencies{};
+			Files dependencies{};
 			std::string lock; // the lockfile the install resolved to
 		};
 
 		// What an environment is checked against: its generated files and each package's manifest.
-		Json Stamps(const Dependencies& dependencies, const Json& folders)
+		Json Stamps(const Files& dependencies, const Json& folders)
 		{
 			Json stamps = Json::object();
 			const auto add = [&](const fs::path& file) { stamps[file.string()] = FileStamp(file); };
@@ -184,14 +209,15 @@ namespace anpcx
 			return std::nullopt;
 		}
 
-		std::vector<std::string> InstallArguments(const DependencyRequest& request, const std::string& recipe, const fs::path& conan)
+		std::vector<std::string> InstallArguments(const Job& request, const std::string& recipe, const fs::path& conan)
 		{
-			std::vector<std::string> arguments{ conan.string(), "install", request.conanfile.string(),
+			std::vector<std::string> arguments{ conan.string(), "install", request.recipe.string(),
 				                                "--output-folder=" + request.output.string(), "--build=missing", "--format=json",
 				                                // never write CMakeUserPresets.json into the source tree
 				                                "-c", "tools.cmake.cmaketoolchain:user_presets=" };
-			const auto generators = request.isMeson ? std::vector{ "PkgConfigDeps", "MesonToolchain" } :
-			                                          std::vector{ "CMakeDeps", "CMakeToolchain", "MakeDeps" };
+			const auto generators = (KindOf(request.integration) == IntegrationKind::MachineFile) ?
+			    std::vector{ "PkgConfigDeps", "MesonToolchain" } :
+			    std::vector{ "CMakeDeps", "CMakeToolchain", "MakeDeps" };
 			for (const auto* const generator : generators)
 			{
 				if (!recipe.contains(generator))
@@ -200,17 +226,16 @@ namespace anpcx
 				}
 			}
 			AppendSettings(arguments, request);
-			if (!request.userToolchain.empty())
+			if (const auto own = UserToolchain(request); !own.empty())
 			{
 				// "&:" limits it to the consumer; dependencies are built as their profile says.
 				arguments.insert(
-				    arguments.end(),
-				    { "-c", "&:tools.cmake.cmaketoolchain:user_toolchain=[" + Json(request.userToolchain.string()).dump() + "]" });
+				    arguments.end(), { "-c", "&:tools.cmake.cmaketoolchain:user_toolchain=[" + Json(own.string()).dump() + "]" });
 			}
 			if (fs::exists(request.lockfile))
 			{
 				arguments.push_back("--lockfile=" + request.lockfile.string());
-				if (!request.isLocked)
+				if (request.lockPolicy == LockPolicy::Update)
 				{
 					arguments.emplace_back("--lockfile-partial");
 				}
@@ -248,7 +273,7 @@ namespace anpcx
 		}
 
 		// Returns the dependencies and the package folders they live in.
-		Result<std::pair<Dependencies, Json>> ReadGraph(const std::string& output)
+		Result<std::pair<Files, Json>> ReadGraph(const std::string& output)
 		{
 			const auto graph = Json::parse(output, nullptr, false);
 			if (graph.is_discarded() || !graph.contains("graph"))
@@ -256,7 +281,7 @@ namespace anpcx
 				return Fail("unexpected output from conan install");
 			}
 			const auto& nodes = graph.at("graph").at("nodes");
-			Dependencies dependencies{ .isFreshInstall = true };
+			Files dependencies{ .isFreshInstall = true };
 			Json folders = Json::array();
 			for (const auto& [id, node] : nodes.items())
 			{
@@ -279,8 +304,7 @@ namespace anpcx
 	namespace
 	{
 		// Runs `conan install` into `request.output` and describes the result in `stamp`.
-		Result<Installed>
-		Install(const DependencyRequest& request, const std::string& recipe, const fs::path& conan, const fs::path& stamp)
+		Result<Installed> Install(const Job& request, const std::string& recipe, const fs::path& conan, const fs::path& stamp)
 		{
 			std::string output;
 			ANPCX_TRY(conanCache, FileLock::Acquire(ConanLock()));
@@ -292,7 +316,8 @@ namespace anpcx
 			}
 			ANPCX_TRY(graph, ReadGraph(output));
 			auto& [dependencies, folders] = graph;
-			if (request.isMeson)
+			const auto isMeson = KindOf(request.integration) == IntegrationKind::MachineFile;
+			if (isMeson)
 			{
 				dependencies.toolchain = FindGenerated(request.output, "conan_meson_native.ini");
 				if (dependencies.toolchain.empty())
@@ -305,7 +330,7 @@ namespace anpcx
 				dependencies.toolchain = FindGenerated(request.output, "conan_toolchain.cmake");
 				dependencies.makeDependencies = FindGenerated(request.output, "conandeps.mk");
 			}
-			if (dependencies.toolchain.empty() || (!request.isMeson && dependencies.makeDependencies.empty()))
+			if (dependencies.toolchain.empty() || (!isMeson && dependencies.makeDependencies.empty()))
 			{
 				return Fail("conan did not generate the expected files");
 			}
@@ -323,16 +348,17 @@ namespace anpcx
 			return installed;
 		}
 
-		Result<Dependencies> Publish(const DependencyRequest& request, const Installed& installed)
+		Result<Files> Publish(const Job& request, const Installed& installed)
 		{
-			if (request.isWritingLock && !request.isLocked && !installed.lock.empty())
+			if ((request.lockWrite == LockWrite::Record) && (request.lockPolicy == LockPolicy::Update) &&
+			    !installed.lock.empty())
 			{
 				ANPCX_CHECK(WriteFile(request.lockfile, installed.lock));
 			}
 			return installed.dependencies;
 		}
 
-		Result<Dependencies> InstallShared(const DependencyRequest& request, const std::string& recipe, const fs::path& conan)
+		Result<Files> InstallShared(const Job& request, const std::string& recipe, const fs::path& conan)
 		{
 			const auto root = CacheRoot() / "envs";
 			std::error_code error;
@@ -345,7 +371,7 @@ namespace anpcx
 			const auto stamp = root / (key + ".json");
 			ANPCX_TRY(lock, FileLock::Acquire(root / (key + ".lock")));
 			static_cast<void>(lock); // held to the end of the scope
-			if (!request.isForced)
+			if (request.reuse == ReusePolicy::Reuse)
 			{
 				if (const auto existing = Load(stamp))
 				{
@@ -367,37 +393,150 @@ namespace anpcx
 			ANPCX_CHECK(WriteFile(root / (InputKey(request, recipe, conan) + ".json"), ReadFile(stamp).value_or("")));
 			return dependencies;
 		}
+
+		// The C++ standard library chosen by the Conan profile must be used for the file too.
+		void AppendStandardLibrary(std::vector<std::string>& arguments, const fs::path& toolchain)
+		{
+			const auto text = ReadFile(toolchain).value_or("");
+			if (text.contains("-stdlib=libc++"))
+			{
+				arguments.emplace_back("-stdlib=libc++");
+			}
+			if (text.contains("_GLIBCXX_USE_CXX11_ABI=0"))
+			{
+				arguments.emplace_back("-D_GLIBCXX_USE_CXX11_ABI=0");
+			}
+		}
+
+		void AppendDependencyFlags(CompilerFlags& flags, const fs::path& makeDependencies)
+		{
+			// -isystem, as CMake does for imported targets.
+			const MakeVariables consumer{ { "CONAN_INCLUDE_DIR_FLAG", { "-isystem" } },
+				                          { "CONAN_LIB_DIR_FLAG", { "-L" } },
+				                          { "CONAN_LIB_FLAG", { "-l" } },
+				                          { "CONAN_SYSTEM_LIB_FLAG", { "-l" } },
+				                          { "CONAN_DEFINE_FLAG", { "-D" } },
+				                          { "CONAN_FRAMEWORK_DIR_FLAG", { "-F" } } };
+			auto variables = ParseMakeVariables(ReadFile(makeDependencies).value_or(""), consumer);
+			const auto append = [&](std::vector<std::string>& target, const std::string& name) {
+				const auto& values = variables[name];
+				target.insert(target.end(), values.begin(), values.end());
+			};
+			append(flags.compile, "CONAN_INCLUDE_DIRS");
+			append(flags.compile, "CONAN_DEFINES");
+			append(flags.compile, "CONAN_CXXFLAGS");
+			append(flags.link, "CONAN_OBJECTS");
+			append(flags.link, "CONAN_LIB_DIRS");
+			for (const auto& directory : variables["CONAN_LIB_DIRS"])
+			{
+				flags.link.push_back("-Wl,-rpath," + directory.substr(2)); // for shared packages
+			}
+			append(flags.link, "CONAN_LIBS");
+			append(flags.link, "CONAN_SYSTEM_LIBS");
+			append(flags.link, "CONAN_FRAMEWORK_DIRS");
+			for (const auto& framework : variables["CONAN_FRAMEWORKS"])
+			{
+				flags.link.insert(flags.link.end(), { "-framework", framework });
+			}
+			append(flags.link, "CONAN_EXELINKFLAGS");
+		}
+
+		PackageEnvironment ToEnvironment(const Job& request, const Files& files)
+		{
+			PackageEnvironment environment{ .targets = files.direct,
+				                            .status = files.isFreshInstall ? EnvironmentStatus::Installed : EnvironmentStatus::Reused };
+			switch (KindOf(request.integration))
+			{
+			case IntegrationKind::Toolchain: environment.integration = ToolchainFile{ .path = files.toolchain }; break;
+			case IntegrationKind::MachineFile:
+				environment.integration =
+				    MachineFile{ .path = files.toolchain,
+					             .kind = (files.toolchain.filename() == "conan_meson_cross.ini") ? MachineKind::Cross :
+					                                                                               MachineKind::Native };
+				break;
+			case IntegrationKind::CompilerFlags: {
+				CompilerFlags flags;
+				if (const auto* const wanted = std::get_if<CompilerFlagsRequest>(&request.integration);
+				    (wanted != nullptr) && (wanted->language == Language::Cxx))
+				{
+					AppendStandardLibrary(flags.compile, files.toolchain);
+				}
+				AppendDependencyFlags(flags, files.makeDependencies);
+				environment.integration = std::move(flags);
+				break;
+			}
+			}
+			return environment;
+		}
+
+		// The conanfile to install, written here for declared requirements; empty with nothing to install.
+		Result<Job> MakeJob(const PrepareRequest& request)
+		{
+			Job job{ request, {} };
+			if (const auto* const native = std::get_if<NativeManifest>(&request.source))
+			{
+				job.recipe = native->file;
+				return job;
+			}
+			const auto& packages = std::get<DeclaredRequirements>(request.source).packages;
+			if (packages.empty())
+			{
+				return job;
+			}
+			std::string text{ "[requires]\n" };
+			for (const auto& package : packages) { text += RequirementLine(package); }
+			job.recipe = job.directory / "conanfile.txt";
+			job.lockWrite = LockWrite::Record;
+			ANPCX_CHECK(WriteFile(job.recipe, text));
+			return job;
+		}
 	}
 
-	Result<Dependencies> InstallDependencies(const DependencyRequest& request)
+	std::string RequirementLine(const Requirement& requirement)
 	{
+		const auto& [name, version] = requirement;
+		const auto isRange = version.find_first_of("*<>=~^ ,|") != std::string::npos;
+		return name + "/" + (isRange ? "[" + version + "]" : version) + "\n";
+	}
+
+	Result<PackageEnvironment> InstallDependencies(const PrepareRequest& prepare)
+	{
+		ANPCX_TRY(request, MakeJob(prepare));
+		if (request.recipe.empty())
+		{
+			return PackageEnvironment{};
+		}
 		ANPCX_TRY(conan, FindConan());
-		if (request.isLocked && !fs::exists(request.lockfile))
+		if ((request.lockPolicy == LockPolicy::Locked) && !fs::exists(request.lockfile))
 		{
 			return Fail("--locked needs " + request.lockfile.string() + "; create it with `anpcx lock`");
 		}
-		const auto recipe = ReadFile(request.conanfile);
+		const auto recipe = ReadFile(request.recipe);
 		if (!recipe)
 		{
-			return Fail("cannot read " + request.conanfile.string());
+			return Fail("cannot read " + request.recipe.string());
 		}
 		if (IsShareable(request, *recipe))
 		{
-			return InstallShared(request, *recipe, conan);
+			ANPCX_TRY(files, InstallShared(request, *recipe, conan));
+			return ToEnvironment(request, files);
 		}
 		std::error_code error;
 		fs::create_directories(request.output, error);
 		ANPCX_TRY(installed, Install(request, *recipe, conan, request.output / "anpcx-deps.json"));
-		return Publish(request, installed);
+		ANPCX_TRY(files, Publish(request, installed));
+		return ToEnvironment(request, files);
 	}
 
-	Result<> LockDependencies(const DependencyRequest& request, const bool isKeepingPins)
+	Result<> LockDependencies(const LockRequest& lock)
 	{
+		ANPCX_TRY(request, MakeJob(lock.prepare));
+		const auto isKeepingPins = lock.pins == PinPolicy::Keep;
 		ANPCX_TRY(conan, FindConan());
-		std::vector<std::string> arguments{ conan.string(), "lock", "create", request.conanfile.string(),
+		std::vector<std::string> arguments{ conan.string(), "lock", "create", request.recipe.string(),
 			                                "--lockfile-out=" + request.lockfile.string() };
 		AppendSettings(arguments, request);
-		if (!isKeepingPins && !request.isOffline)
+		if (!isKeepingPins && (request.network == NetworkPolicy::Online))
 		{
 			arguments.emplace_back("--update");
 		}
@@ -407,11 +546,52 @@ namespace anpcx
 		}
 		ANPCX_TRY(conanCache, FileLock::Acquire(ConanLock()));
 		static_cast<void>(conanCache); // held to the end of the scope
-		ANPCX_TRY(code, Run({ .arguments = arguments, .isStdoutToStderr = true }));
+		ANPCX_TRY(code, Run({ .arguments = arguments, .output = OutputRouting::Stderr }));
 		if (code != 0)
 		{
 			return Fail("conan lock create failed (see its output above)", ErrorKind::Failed);
 		}
 		return {};
+	}
+
+	Result<PackageEnvironment> ConanProvider::Prepare(const PrepareRequest& request)
+	{
+		ANPCX_TRY(job, MakeJob(request));
+		if (job.recipe.empty())
+		{
+			return PackageEnvironment{};
+		}
+		ANPCX_CHECK(RejectPresetToolchain(job.integration, "conan_toolchain.cmake", "conanfile needs Conan's"));
+		return InstallDependencies(job);
+	}
+
+	Result<std::optional<SyncResult>> ConanProvider::Sync(const SyncRequest& request)
+	{
+		ANPCX_TRY(job, MakeJob(request));
+		if (job.recipe.empty())
+		{
+			return std::optional<SyncResult>{};
+		}
+		// The job's recipe and lock decision must survive, so the request is not resolved twice.
+		Job resolved = job;
+		resolved.source = NativeManifest{ job.recipe };
+		ANPCX_TRY(environment, InstallDependencies(resolved));
+		return std::optional{ SyncResult{ .dependencies = environment.targets.size(), .status = environment.status } };
+	}
+
+	Result<std::optional<LockResult>> ConanProvider::Lock(const LockRequest& request)
+	{
+		ANPCX_TRY(job, MakeJob(request.prepare));
+		if (job.recipe.empty())
+		{
+			return std::optional<LockResult>{};
+		}
+		ANPCX_CHECK(LockDependencies(request));
+		return std::optional{ LockResult{ .lockfile = job.lockfile } };
+	}
+
+	bool ConanProvider::IsAvailable()
+	{
+		return Which("conan").has_value();
 	}
 }

@@ -1,0 +1,558 @@
+#include <build/systems/cmake/Build.h>
+
+#include <build/systems/cmake/Project.h>
+#include <core/Hash.h>
+#include <platform/Environment.h>
+#include <platform/FileSystem.h>
+#include <platform/Process.h>
+#include <registry/Registry.h>
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdio>
+#include <thread>
+#include <utility>
+
+namespace anpcx
+{
+	namespace
+	{
+		namespace fs = std::filesystem;
+		using Clock = std::chrono::steady_clock;
+
+		Seconds SecondsSince(const Clock::time_point start)
+		{
+			return Clock::now() - start;
+		}
+
+		// The value of NAME:TYPE=value in CMakeCache.txt.
+		std::string CacheValue(const std::string& cache, const std::string_view name)
+		{
+			for (auto at = cache.find(name); at != std::string::npos; at = cache.find(name, at + 1))
+			{
+				const auto colon = at + name.size();
+				if (((at != 0) && (cache.at(at - 1) != '\n')) || (colon >= cache.size()) || (cache.at(colon) != ':'))
+				{
+					continue;
+				}
+				const auto equals = cache.find('=', colon);
+				return cache.substr(equals + 1, cache.find('\n', equals) - equals - 1);
+			}
+			return {};
+		}
+
+		// A view of one Build call; it never outlives the references.
+		// NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+		struct Session
+		{
+			const Project& project;
+			const BuildOptions& options;
+			const BuildRequest& request;
+			fs::path cmake;
+			fs::path directory;
+			std::string cache; // contents of CMakeCache.txt
+			bool isOwned{ true };
+			bool isUserConfigured{ false };
+			std::string configuration; // only for multi-configuration generators
+		};
+		// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+		fs::path BuildDirectory(const Project& project, const BuildOptions& options)
+		{
+			if (!options.buildDirectory.empty())
+			{
+				return fs::absolute(options.buildDirectory);
+			}
+			std::string name{ ToString(options.configuration.buildType) };
+			if (!options.preset.empty())
+			{
+				name = "preset-" + options.preset;
+			}
+			return project.state / "build" / (name.empty() ? "default" : name);
+		}
+
+		Result<> PrepareDirectories(const Session& session)
+		{
+			std::error_code error;
+			std::filesystem::create_directories(session.directory, error);
+			if (error)
+			{
+				return Fail("cannot create " + session.directory.string() + ": " + error.message());
+			}
+			return {};
+		}
+
+		constexpr std::string_view ToolchainDefinition{ "CMAKE_TOOLCHAIN_FILE" };
+
+		bool IsToolchainDefinition(const std::string_view definition)
+		{
+			return definition.starts_with(ToolchainDefinition) && (definition.size() > ToolchainDefinition.size()) &&
+			    ((definition[ToolchainDefinition.size()] == '=') || (definition[ToolchainDefinition.size()] == ':'));
+		}
+
+		// The toolchain the user chose with -D or the environment, as CMake would pick it.
+		fs::path UserToolchain(const Session& session)
+		{
+			auto chosen = GetEnvironment(std::string{ ToolchainDefinition });
+			for (const auto& definition : session.options.definitions)
+			{
+				if (IsToolchainDefinition(definition))
+				{
+					chosen = definition.substr(definition.find('=') + 1);
+				}
+			}
+			return chosen.empty() ? fs::path{} : session.project.root / chosen;
+		}
+
+		// Every toolchain file a preset file names; none when it cannot be read as JSON.
+		std::vector<std::string> ToolchainReferences(const std::string& text)
+		{
+			std::vector<std::string> references;
+			const auto document = nlohmann::json::parse(text, nullptr, false);
+			const auto add = [&](const nlohmann::json& value) {
+				if (value.is_string())
+				{
+					references.push_back(value.get<std::string>());
+				}
+				else if (value.is_object() && value.contains("value") && value.at("value").is_string())
+				{
+					references.push_back(value.at("value").get<std::string>());
+				}
+			};
+			if (document.is_discarded() || !document.is_object())
+			{
+				return references;
+			}
+			for (const auto& preset : document.value("configurePresets", nlohmann::json::array()))
+			{
+				if (!preset.is_object())
+				{
+					continue;
+				}
+				if (preset.contains("toolchainFile"))
+				{
+					add(preset.at("toolchainFile"));
+				}
+				const auto variables = preset.value("cacheVariables", nlohmann::json::object());
+				if (variables.contains(ToolchainDefinition))
+				{
+					add(variables.at(ToolchainDefinition));
+				}
+			}
+			return references;
+		}
+
+		// The preset files that set a toolchain, unless the user passed one that wins over them.
+		std::vector<PresetToolchain> PresetToolchains(const Session& session)
+		{
+			std::vector<PresetToolchain> found;
+			if (session.options.preset.empty() || !UserToolchain(session).empty())
+			{
+				return found;
+			}
+			for (const auto* const file : { "CMakePresets.json", "CMakeUserPresets.json" })
+			{
+				const auto text = ReadFile(session.project.root / file).value_or("");
+				if (text.contains("toolchainFile") || text.contains(ToolchainDefinition))
+				{
+					found.push_back({ .file = file, .references = ToolchainReferences(text) });
+				}
+			}
+			return found;
+		}
+
+		Result<PackageEnvironment> PrepareDependencies(const Session& session)
+		{
+			if (session.isUserConfigured)
+			{
+				return PackageEnvironment{};
+			}
+			const auto& project = session.project;
+			PackageNeeds needs{ .directory = project.state,
+				                .lockfile = project.root / "anpcx.lock",
+				                .integration = ToolchainRequest{ .user = UserToolchain(session),
+				                                                 .preset = session.options.preset,
+				                                                 .presets = PresetToolchains(session) } };
+			if (project.IsGenerated() && project.manifest)
+			{
+				for (const auto& [name, version] : project.manifest->dependencies)
+				{
+					needs.requirements.push_back({ .name = name, .version = version });
+				}
+				needs.standard = project.manifest->standard;
+			}
+			return session.request.packages(needs);
+		}
+
+		// The registered generator behind the name CMake recorded.
+		const GeneratorEntry* FindGenerator(const Session& session, const std::string_view cmakeName)
+		{
+			for (const auto& binding : CMakeSystem::Descriptor().generators)
+			{
+				if (binding.name == cmakeName)
+				{
+					return FindById(session.request.generators, binding.id.value);
+				}
+			}
+			return nullptr;
+		}
+
+		std::vector<std::string> ConfigureArguments(const Session& session, const fs::path& source, const PackageEnvironment& dependencies)
+		{
+			const auto* const integration = std::get_if<ToolchainFile>(&dependencies.integration);
+			const auto [toolchain, chainloadVariable] = (integration != nullptr) ? *integration : ToolchainFile{};
+			const auto& options = session.options;
+			std::vector<std::string> arguments{ "-S", source.string(), "-B", session.directory.string() };
+			if (!options.preset.empty())
+			{
+				arguments.insert(arguments.end(), { "--preset", options.preset });
+			}
+			else if (!session.isUserConfigured)
+			{
+				const auto* const planned = std::get_if<RegisteredGenerator>(&session.request.generator);
+				if (options.components.generator.empty() && (planned != nullptr))
+				{
+					arguments.insert(arguments.end(), { "-G", std::string{ planned->name } });
+				}
+				if (options.configuration.buildType != BuildType::Default)
+				{
+					arguments.push_back("-DCMAKE_BUILD_TYPE=" + std::string{ ToString(options.configuration.buildType) });
+				}
+			}
+			if (!options.components.generator.empty())
+			{
+				arguments.insert(arguments.end(), { "-G", options.components.generator });
+			}
+			if (!toolchain.empty())
+			{
+				arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + toolchain.string());
+				if (const auto own = UserToolchain(session); !own.empty() && !chainloadVariable.empty())
+				{
+					arguments.push_back("-D" + chainloadVariable + "=" + own.string());
+				}
+			}
+			for (const auto& definition : options.definitions)
+			{
+				// The provider's toolchain includes the user's, so passing it again would drop the provider's.
+				if (toolchain.empty() || !IsToolchainDefinition(definition))
+				{
+					arguments.push_back("-D" + definition);
+				}
+			}
+			return arguments;
+		}
+
+		// Environment variables initialise the launcher without overriding the project's own setting.
+		Environment LauncherEnvironment(const Session& session)
+		{
+			Environment environment;
+			const auto& cache = session.request.cache;
+			for (const auto* const name : { "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER" })
+			{
+				if ((cache.entry != nullptr) && GetEnvironment(name).empty())
+				{
+					environment[name] = cache.program.string();
+				}
+			}
+			return environment;
+		}
+
+		std::string PresetInputs(const Session& session)
+		{
+			std::string inputs;
+			if (session.options.preset.empty())
+			{
+				return inputs;
+			}
+			for (const auto* const file : { "CMakePresets.json", "CMakeUserPresets.json" })
+			{
+				const auto text = ReadFile(session.project.root / file).value_or("");
+				inputs += text + '\0';
+				// Included preset files are not tracked, so never treat them as unchanged.
+				if (text.contains("\"include\""))
+				{
+					inputs += std::to_string(Clock::now().time_since_epoch().count());
+				}
+			}
+			return inputs;
+		}
+
+		// Everything Anpcx controls. The build system CMake generated re-runs configure by itself
+		// when CMakeLists.txt or an included file changes.
+		std::string
+		ConfigureInputs(const Session& session, const std::vector<std::string>& arguments, const Environment& launcher, const PackageEnvironment& dependencies)
+		{
+			auto inputs = FileStamp(session.cmake);
+			inputs += (session.request.cache.policy == CachePolicy::Use) ? "cache" : "nocache";
+			for (const auto& argument : arguments) { inputs += '\0' + argument; }
+			for (const auto& [name, value] : launcher)
+			{
+				inputs += '\0';
+				inputs += name;
+				inputs += value;
+			}
+			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_GENERATOR",
+			                                "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER",
+			                                "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
+			{
+				inputs += '\0' + GetEnvironment(name);
+			}
+			for (const auto name : session.request.providerVariables)
+			{
+				inputs += '\0' + GetEnvironment(std::string{ name });
+			}
+			std::error_code error;
+			inputs += fs::read_symlink("/var/db/xcode_select_link", error).string();
+			inputs += PresetInputs(session);
+			if (const auto* const toolchain = std::get_if<ToolchainFile>(&dependencies.integration))
+			{
+				inputs += ReadFile(toolchain->path).value_or("");
+			}
+			return inputs;
+		}
+
+		std::string Stamp(const std::string& inputs, const std::string& cache)
+		{
+			auto stamp = Sha256(inputs);
+			for (const auto* const name : { "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER" })
+			{
+				if (const auto compiler = CacheValue(cache, name); !compiler.empty())
+				{
+					stamp += "\n" + FileStamp(compiler);
+				}
+			}
+			return stamp;
+		}
+
+		bool IsConfigureNeeded(const Session& session, const std::string& inputs)
+		{
+			if (session.isUserConfigured)
+			{
+				return !session.options.definitions.empty() || !session.options.preset.empty();
+			}
+			const auto isGenerated = fs::exists(session.directory / "build.ninja") || fs::exists(session.directory / "Makefile");
+			return session.cache.empty() || !isGenerated ||
+			    (ReadFile(session.directory / "anpcx-configure.stamp") != Stamp(inputs, session.cache));
+		}
+
+		Result<> Configure(Session& session, const PackageEnvironment& dependencies, BuildResult& report)
+		{
+			const auto configured = CacheValue(session.cache, "CMAKE_GENERATOR");
+			const auto& chosen = session.options.components.generator;
+			if (!session.isOwned && !configured.empty() && !chosen.empty() && (configured != chosen))
+			{
+				return Fail("this --build-dir is configured for " + configured);
+			}
+			auto source = session.project.root;
+			if (session.project.IsGenerated())
+			{
+				ANPCX_TRY(generated, GenerateCMakeLists(session.project, dependencies.targets));
+				source = generated;
+			}
+			const auto arguments = ConfigureArguments(session, source, dependencies);
+			const auto launcher = LauncherEnvironment(session);
+			const auto inputs = ConfigureInputs(session, arguments, launcher, dependencies);
+			if (!IsConfigureNeeded(session, inputs))
+			{
+				return {};
+			}
+			std::vector<std::string> command{ session.cmake.string() };
+			command.insert(command.end(), arguments.begin(), arguments.end());
+			// CMake ignores a new CC, CXXFLAGS or compiler on an existing cache, so Anpcx starts its own over.
+			if (session.isOwned && !session.cache.empty())
+			{
+				command.emplace_back("--fresh");
+			}
+			ANPCX_CHECK(WriteFile(session.directory / ".cmake/api/v1/query/codemodel-v2", ""));
+			const auto stampFile = session.directory / "anpcx-configure.stamp";
+			std::error_code error;
+			fs::remove(stampFile, error);
+			const auto start = Clock::now();
+			ANPCX_TRY(code, Run({ .arguments = command, .environment = launcher, .output = session.options.toolOutput }));
+			if (code != 0)
+			{
+				return Fail("cmake configure failed", ErrorKind::Failed);
+			}
+			report.configureTime = SecondsSince(start);
+			report.configure = ConfigureStatus::Performed;
+			session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
+			if (!session.isUserConfigured)
+			{
+				ANPCX_CHECK(WriteFile(stampFile, Stamp(inputs, session.cache)));
+			}
+			return {};
+		}
+
+		Jobs ParallelJobs(const Session& session, const GeneratorEntry* const generator)
+		{
+			auto jobs = session.options.configuration.jobs;
+			if ((jobs == Jobs::Automatic) && session.project.manifest)
+			{
+				jobs = session.project.manifest->jobs;
+			}
+			// Make is serial by default; Ninja is not.
+			const auto isParallel = (generator != nullptr) && generator->descriptor.traits.Has(GeneratorTrait::ParallelByDefault);
+			if ((jobs == Jobs::Automatic) && !isParallel && GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty())
+			{
+				jobs = static_cast<Jobs>(std::max(1U, std::thread::hardware_concurrency()));
+			}
+			return jobs;
+		}
+
+		std::vector<std::string> BuildCommand(const Session& session, const GeneratorEntry* const generator)
+		{
+			const auto program = CacheValue(session.cache, "CMAKE_MAKE_PROGRAM");
+			const auto jobs = ParallelJobs(session, generator);
+			if ((generator != nullptr) && (generator->command != nullptr) && session.configuration.empty() &&
+			    !program.empty() && GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty())
+			{
+				return generator->command(
+				    { .program = program, .directory = session.directory, .jobs = jobs, .target = session.options.target });
+			}
+			std::vector<std::string> command{ session.cmake.string(), "--build", session.directory.string() };
+			if (!session.configuration.empty())
+			{
+				command.insert(command.end(), { "--config", session.configuration });
+			}
+			if (jobs != Jobs::Automatic)
+			{
+				command.insert(command.end(), { "--parallel", std::to_string(std::to_underlying(jobs)) });
+			}
+			if (!session.options.target.empty())
+			{
+				command.insert(command.end(), { "--target", session.options.target });
+			}
+			return command;
+		}
+
+		// Empty for single-configuration generators, which took CMAKE_BUILD_TYPE when configured.
+		std::string Configuration(const Session& session)
+		{
+			const auto types = CacheValue(session.cache, "CMAKE_CONFIGURATION_TYPES");
+			// A single-configuration project may cache the variable for its own use.
+			const auto generator = CacheValue(session.cache, "CMAKE_GENERATOR");
+			const auto* const known = FindGenerator(session, generator);
+			const auto isSingle = (known != nullptr) && !known->descriptor.traits.Has(GeneratorTrait::MultiConfiguration);
+			if (types.empty() || isSingle || generator.ends_with("Makefiles"))
+			{
+				return {};
+			}
+			const auto chosen = session.options.configuration.buildType;
+			return (chosen == BuildType::Default) ? types.substr(0, types.find(';')) : std::string{ ToString(chosen) };
+		}
+
+		Result<> Compile(const Session& session, BuildResult& report)
+		{
+			auto launcher = CacheValue(session.cache, "CMAKE_CXX_COMPILER_LAUNCHER");
+			if (launcher.empty())
+			{
+				launcher = CacheValue(session.cache, "CMAKE_C_COMPILER_LAUNCHER");
+			}
+			report.compilerCache = fs::path{ launcher }.filename().string();
+			const auto* const generator = FindGenerator(session, CacheValue(session.cache, "CMAKE_GENERATOR"));
+			const auto* const cache = FindById(session.request.caches, report.compilerCache);
+			const auto isMeasured = (cache != nullptr) && (cache->read != nullptr);
+
+			Environment environment;
+			const auto statisticsLog = session.directory / "anpcx-ccache-stats.log";
+			if (isMeasured)
+			{
+				std::error_code error;
+				fs::remove(statisticsLog, error);
+				environment[std::string{ cache->statisticsVariable }] = statisticsLog.string();
+			}
+			const auto isLogged = (generator != nullptr) && (generator->steps != nullptr);
+			const auto stepLog = session.directory / (isLogged ? generator->log : std::string_view{});
+			const auto before = isLogged ? ReadFile(stepLog).value_or("") : std::string{};
+			const auto start = Clock::now();
+			ANPCX_TRY(
+			    code,
+			    Run({ .arguments = BuildCommand(session, generator),
+			          .environment = environment,
+			          .output = session.options.toolOutput }));
+			report.buildTime = SecondsSince(start);
+			if (code != 0)
+			{
+				return Fail("build failed", ErrorKind::Failed);
+			}
+			if (isLogged)
+			{
+				report.steps = generator->steps(before, ReadFile(stepLog).value_or(""));
+			}
+			if (isMeasured)
+			{
+				if (const auto log = ReadFile(statisticsLog))
+				{
+					report.statistics = cache->read(*log);
+				}
+			}
+			return {};
+		}
+	}
+
+	Result<BuildResult> CMakeSystem::Build(const BuildRequest& request)
+	{
+		const auto* const source = ProjectOf(request.source);
+		if (source == nullptr)
+		{
+			return Fail("CMake does not build single files", ErrorKind::NotImplemented);
+		}
+		const auto& project = *source;
+		const auto& options = request.options;
+		const auto cmake = Which("cmake");
+		if (!cmake)
+		{
+			return Fail("cmake not found on PATH");
+		}
+		Session session{ .project = project,
+			             .options = options,
+			             .request = request,
+			             .cmake = *cmake,
+			             .directory = BuildDirectory(project, options),
+			             .isOwned = options.buildDirectory.empty() };
+		ANPCX_CHECK(PrepareDirectories(session));
+		session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
+		session.isUserConfigured = !session.isOwned && !session.cache.empty();
+
+		BuildResult report{ .buildDirectory = session.directory };
+		ANPCX_TRY(dependencies, PrepareDependencies(session));
+		ANPCX_CHECK(Configure(session, dependencies, report));
+		session.configuration = Configuration(session);
+		ANPCX_CHECK(Compile(session, report));
+		report.configuration = session.configuration;
+		return report;
+	}
+
+	Result<int> CMakeSystem::Test(const BuildResult& report, const BuildOptions& options, const std::span<const std::string> passthrough)
+	{
+		const auto ctest = Which("ctest");
+		if (!ctest)
+		{
+			return Fail("ctest not found on PATH");
+		}
+		std::vector<std::string> command{ ctest->string(), "--test-dir", report.buildDirectory.string(), "--output-on-failure" };
+		if (!report.configuration.empty())
+		{
+			command.insert(command.end(), { "-C", report.configuration });
+		}
+		if (options.configuration.jobs != Jobs::Automatic)
+		{
+			command.insert(command.end(), { "-j", std::to_string(std::to_underlying(options.configuration.jobs)) });
+		}
+		command.insert(command.end(), passthrough.begin(), passthrough.end());
+		std::fflush(stdout); // NOLINT(cert-err33-c): nothing to do if stdout is gone
+		ANPCX_TRY(code, Run({ .arguments = command }));
+		return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
+	}
+
+	Result<fs::path> CMakeSystem::FindExecutable(const BuildResult& report, const std::string& target)
+	{
+		return anpcx::FindExecutable(report.buildDirectory, target, report.configuration);
+	}
+
+	void CMakeSystem::Inspect(const fs::path& root, ProjectFacts& facts)
+	{
+		InspectCMakeProject(root, facts);
+	}
+}

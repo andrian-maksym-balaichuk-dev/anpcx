@@ -20,7 +20,8 @@
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
         "CMAKE_CXX_FLAGS": "",
-        "CMAKE_EXE_LINKER_FLAGS": "",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O2 -flto=full -DNDEBUG",
+        "CMAKE_EXE_LINKER_FLAGS": "-flto=full -Wl,-dead_strip -Wl,-S -Wl,-x",
         "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3",
         "ANPCX_BUILD_TESTS": "OFF"
       }

@@ -1,0 +1,181 @@
+#include <build/systems/meson/Meson.h>
+
+#include <build/Executables.h>
+#include <core/Hash.h>
+#include <platform/Environment.h>
+#include <platform/FileSystem.h>
+#include <platform/Process.h>
+#include <registry/Registry.h>
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdio>
+#include <utility>
+
+namespace anpcx
+{
+	namespace
+	{
+		namespace fs = std::filesystem;
+		using Clock = std::chrono::steady_clock;
+
+		Seconds SecondsSince(const Clock::time_point start)
+		{
+			return Clock::now() - start;
+		}
+
+		std::vector<std::string> SetupArguments(const BuildOptions& options, const MachineFile& native)
+		{
+			std::vector<std::string> arguments;
+			if (const auto type = options.configuration.buildType; type != BuildType::Default)
+			{
+				arguments.push_back(std::string{ "--buildtype=" } + ((type == BuildType::Release) ? "release" : "debug"));
+			}
+			if (!native.path.empty())
+			{
+				const auto* const option = (native.kind == MachineKind::Cross) ? "--cross-file" : "--native-file";
+				arguments.insert(arguments.end(), { option, native.path.string() });
+			}
+			for (const auto& definition : options.definitions) { arguments.push_back("-D" + definition); }
+			return arguments;
+		}
+
+		// Meson re-runs itself when a meson.build changes; this covers what anpcx passes in.
+		std::string SetupStamp(const fs::path& meson, const std::vector<std::string>& arguments, const fs::path& native)
+		{
+			auto inputs = FileStamp(meson);
+			for (const auto& argument : arguments) { inputs += '\0' + argument; }
+			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "PKG_CONFIG_PATH",
+			                                "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
+			{
+				inputs += '\0' + GetEnvironment(name);
+			}
+			if (!native.empty())
+			{
+				inputs += ReadFile(native).value_or("");
+			}
+			return Sha256(inputs);
+		}
+
+		Result<> Setup(const Project& project, const BuildOptions& options, const fs::path& meson, const MachineFile& native, BuildResult& report)
+		{
+			const auto& directory = report.buildDirectory;
+			const auto isConfigured = fs::exists(directory / "build.ninja");
+			const auto isOwned = options.buildDirectory.empty();
+			if (!isOwned && isConfigured && options.definitions.empty())
+			{
+				return {};
+			}
+			const auto arguments = SetupArguments(options, native);
+			const auto stamp = SetupStamp(meson, arguments, native.path);
+			const auto stampFile = directory / "anpcx-configure.stamp";
+			if (isOwned && isConfigured && (ReadFile(stampFile) == stamp))
+			{
+				return {};
+			}
+			std::vector<std::string> command{ meson.string(), "setup", directory.string(), project.root.string() };
+			command.insert(command.end(), arguments.begin(), arguments.end());
+			if (isConfigured)
+			{
+				command.emplace_back(isOwned ? "--wipe" : "--reconfigure");
+			}
+			std::error_code error;
+			fs::remove(stampFile, error);
+			const auto start = Clock::now();
+			ANPCX_TRY(code, Run({ .arguments = command, .output = options.toolOutput }));
+			if (code != 0)
+			{
+				return Fail("meson setup failed", ErrorKind::Failed);
+			}
+			report.configureTime = SecondsSince(start);
+			report.configure = ConfigureStatus::Performed;
+			return isOwned ? WriteFile(stampFile, stamp) : Result<>{};
+		}
+	}
+
+	Result<BuildResult> MesonSystem::Build(const BuildRequest& request)
+	{
+		const auto* const source = ProjectOf(request.source);
+		if (source == nullptr)
+		{
+			return Fail("Meson does not build single files", ErrorKind::NotImplemented);
+		}
+		const auto& project = *source;
+		const auto& options = request.options;
+		const auto meson = Which("meson");
+		const auto* const planned = std::get_if<RegisteredGenerator>(&request.generator);
+		if (!meson || (planned == nullptr))
+		{
+			return Fail("a Meson project needs meson and ninja on PATH");
+		}
+		const std::string type{ ToString(options.configuration.buildType) };
+		BuildResult report{ .buildDirectory = options.buildDirectory.empty() ?
+			                    project.state / "build" / ("meson-" + (type.empty() ? std::string{ "default" } : type)) :
+			                    fs::absolute(options.buildDirectory) };
+
+		ANPCX_TRY(dependencies, request.packages({ .directory = project.state, .lockfile = project.root / "anpcx.lock", .integration = MachineFileRequest{} }));
+		const auto* const integration = std::get_if<MachineFile>(&dependencies.integration);
+		ANPCX_CHECK(Setup(project, options, *meson, (integration != nullptr) ? *integration : MachineFile{}, report));
+
+		// Meson picks up the compiler cache by itself.
+		Environment environment;
+		for (const auto& cache : request.caches)
+		{
+			if ((request.cache.policy == CachePolicy::Disabled) && !cache.disableVariable.empty())
+			{
+				environment[std::string{ cache.disableVariable }] = "1";
+			}
+		}
+		const auto& ninja = *planned->entry;
+		const auto stepLog = report.buildDirectory / ninja.log;
+		const auto before = ReadFile(stepLog).value_or("");
+		const auto start = Clock::now();
+		ANPCX_TRY(
+		    code,
+		    Run({ .arguments = ninja.command(
+		              { .program = planned->program.string(),
+		                .directory = report.buildDirectory,
+		                .jobs = options.configuration.jobs,
+		                .target = options.target }),
+		          .environment = environment,
+		          .output = options.toolOutput }));
+		report.buildTime = SecondsSince(start);
+		if (code != 0)
+		{
+			return Fail("build failed", ErrorKind::Failed);
+		}
+		report.steps = ninja.steps(before, ReadFile(stepLog).value_or(""));
+		return report;
+	}
+
+	Result<int> MesonSystem::Test(const BuildResult& report, const BuildOptions& /*options*/, const std::span<const std::string> passthrough)
+	{
+		std::vector<std::string> command{ "meson",        "test",
+			                              "-C",           report.buildDirectory.string(),
+			                              "--no-rebuild", "--print-errorlogs" };
+		command.insert(command.end(), passthrough.begin(), passthrough.end());
+		std::fflush(stdout); // NOLINT(cert-err33-c): nothing to do if stdout is gone
+		ANPCX_TRY(code, Run({ .arguments = command }));
+		return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
+	}
+
+	// Meson writes its target list at setup; no process is needed to read it.
+	Result<fs::path> MesonSystem::FindExecutable(const BuildResult& report, const std::string& target)
+	{
+		const auto text = ReadFile(report.buildDirectory / "meson-info/intro-targets.json").value_or("");
+		const auto targets = nlohmann::json::parse(text, nullptr, false);
+		Executables executables;
+		if (!targets.is_discarded())
+		{
+			for (const auto& entry : targets)
+			{
+				if (entry.value("type", "") == "executable")
+				{
+					executables[entry.value("name", "")] = entry.at("filename").at(0).get<std::string>();
+				}
+			}
+		}
+		return ChooseExecutable(executables, target);
+	}
+}

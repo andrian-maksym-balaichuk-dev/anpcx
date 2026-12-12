@@ -1,0 +1,189 @@
+#pragma once
+
+#include <acceleration/CompilerCache.h>
+#include <generator/Generator.h>
+#include <model/Configuration.h>
+#include <package/Request.h>
+#include <platform/Process.h>
+#include <workspace/Project.h>
+
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace anpcx
+{
+	/**
+	 * @brief The components the user named; empty means detect.
+	 */
+	struct ComponentChoice
+	{
+		std::string provider;
+		std::string system;
+		std::string generator;
+	};
+
+	/**
+	 * @brief What the user allows a build to do.
+	 */
+	struct BuildPolicies
+	{
+		NetworkPolicy network{ NetworkPolicy::Online };
+		LockPolicy lock{ LockPolicy::Update };
+		ReusePolicy reuse{ ReusePolicy::Reuse };
+		CachePolicy compilerCache{ CachePolicy::Use };
+	};
+
+	/**
+	 * @brief What the user asked for on the command line.
+	 */
+	struct BuildOptions
+	{
+		ComponentChoice components;
+		BuildConfiguration configuration;
+		BuildPolicies policies;
+		std::string preset;
+		std::string target;
+		std::filesystem::path buildDirectory; /**< a directory the user owns; anpcx never wipes it */
+		std::vector<std::string> definitions;
+		OutputRouting toolOutput{ OutputRouting::Inherit }; /**< `Stderr` keeps stdout for JSON or the program run */
+	};
+
+	/**
+	 * @brief A project that brings its own build file.
+	 */
+	struct ExistingProject
+	{
+		Project project;
+	};
+
+	/**
+	 * @brief An anpcx.toml project; anpcx writes the build file.
+	 */
+	struct GeneratedProject
+	{
+		Project project;
+	};
+
+	/**
+	 * @brief One source file built without a build system.
+	 */
+	struct SingleFile
+	{
+		std::filesystem::path file;
+		std::vector<std::string> packages; /**< from `--with` */
+	};
+
+	/**
+	 * @brief What is being built.
+	 */
+	using BuildSource = std::variant<ExistingProject, GeneratedProject, SingleFile>;
+
+	/**
+	 * @brief The project behind a source.
+	 *
+	 * @param source What is being built.
+	 * @return The project, or null for a single file.
+	 */
+	[[nodiscard]] inline const Project* ProjectOf(const BuildSource& source)
+	{
+		if (const auto* const existing = std::get_if<ExistingProject>(&source))
+		{
+			return &existing->project;
+		}
+		const auto* const generated = std::get_if<GeneratedProject>(&source);
+		return (generated != nullptr) ? &generated->project : nullptr;
+	}
+
+	/**
+	 * @brief What a build system knows about its packages at the moment it needs them.
+	 */
+	struct PackageNeeds
+	{
+		std::filesystem::path directory;
+		std::filesystem::path lockfile;
+		std::vector<Requirement> requirements;
+		CppStandard standard{ CppStandard::Unspecified };
+		IntegrationRequest integration;
+	};
+
+	/**
+	 * @brief Supplied by the application, so that a build system never names a provider. Borrows `context`.
+	 */
+	struct PackageHook
+	{
+		void* context{ nullptr };
+		Result<PackageEnvironment> (*call)(void* context, const PackageNeeds& needs){ nullptr };
+
+		/**
+		 * @brief Prepares the dependencies.
+		 *
+		 * @param needs What the build system knows.
+		 * @return The environment.
+		 */
+		[[nodiscard]] Result<PackageEnvironment> operator()(const PackageNeeds& needs) const
+		{
+			return call(context, needs);
+		}
+	};
+
+	/**
+	 * @brief The build system decides: a preset, its environment or a configured directory says which.
+	 */
+	struct DelegatedGenerator
+	{};
+
+	/**
+	 * @brief A registered generator that is installed.
+	 */
+	struct RegisteredGenerator
+	{
+		const GeneratorEntry* entry{ nullptr };
+		std::string_view name; /**< the build system's name for it */
+		std::filesystem::path program;
+	};
+
+	/**
+	 * @brief One the user named that anpcx does not run itself.
+	 */
+	struct NativeGenerator
+	{
+		std::string name;
+	};
+
+	/**
+	 * @brief Which generator a build uses.
+	 */
+	using GeneratorSelection = std::variant<DelegatedGenerator, RegisteredGenerator, NativeGenerator>;
+
+	/**
+	 * @brief Whether and which compiler cache a build uses.
+	 */
+	struct CacheSelection
+	{
+		CachePolicy policy{ CachePolicy::Use }; /**< after the manifest had its say */
+		const CacheEntry* entry{ nullptr };     /**< null when none is to be added */
+		std::filesystem::path program;
+	};
+
+	/**
+	 * @brief Everything a build system is given. It borrows all of it for the length of one call.
+	 */
+	struct BuildRequest
+	{
+		const BuildSource& source;   // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+		const BuildOptions& options; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+		PackageHook packages;
+		const GeneratorSelection& generator; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+		const CacheSelection& cache;         // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+		std::filesystem::path compiler;      /**< resolved for single files; else the system's choice */
+		std::span<const GeneratorEntry> generators;
+		std::span<const CacheEntry> caches;
+		std::span<const std::string_view> providerVariables; /**< environment that belongs in a fingerprint */
+	};
+}

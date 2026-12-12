@@ -1,0 +1,88 @@
+#include <application/SupportService.h>
+
+#include <platform/Process.h>
+
+#include <algorithm>
+
+namespace anpcx
+{
+	namespace
+	{
+		template <class Descriptor> ComponentSupport Component(const Descriptor& descriptor)
+		{
+			const auto isInstalled = std::ranges::all_of(descriptor.executables, [](const std::string_view program) {
+				return Which(program).has_value();
+			});
+			return {
+				.id = descriptor.id.value, .name = descriptor.name, .isAvailable = isInstalled, .verifiedOn = descriptor.platforms
+			};
+		}
+
+		void AddIf(std::vector<std::string_view>& features, const bool isSupported, const std::string_view name)
+		{
+			if (isSupported)
+			{
+				features.push_back(name);
+			}
+		}
+
+		ComponentSupport DescribeProvider(const Components& components, const ProviderEntry& entry)
+		{
+			auto support = Component(entry.descriptor);
+			support.isAvailable = entry.isAvailable();
+			const auto& traits = entry.descriptor.traits;
+			AddIf(support.features, entry.sync != nullptr, "sync");
+			AddIf(support.features, entry.lock != nullptr, "lock");
+			AddIf(support.features, traits.Has(ProviderTrait::Requirements), "requirements");
+			AddIf(support.features, traits.Has(ProviderTrait::Offline), "offline");
+			for (const auto& system : components.systems)
+			{
+				AddIf(support.worksWith, entry.descriptor.produces.Has(system.descriptor.consumes), system.descriptor.id.value);
+			}
+			return support;
+		}
+
+		ComponentSupport DescribeSystem(const SystemEntry& entry)
+		{
+			auto support = Component(entry.descriptor);
+			const auto& traits = entry.descriptor.traits;
+			AddIf(support.features, entry.test != nullptr, "test");
+			AddIf(support.features, entry.findExecutable != nullptr, "run");
+			AddIf(support.features, traits.Has(SystemTrait::Presets), "presets");
+			AddIf(support.features, traits.Has(SystemTrait::AnyGenerator), "any-generator");
+			AddIf(support.features, traits.Has(SystemTrait::GeneratedProject), "generated-project");
+			AddIf(support.features, traits.Has(SystemTrait::SingleFile), "single-file");
+			for (const auto& binding : entry.descriptor.generators) { support.worksWith.push_back(binding.id.value); }
+			return support;
+		}
+
+		ComponentSupport DescribeGenerator(const GeneratorEntry& entry)
+		{
+			auto support = Component(entry.descriptor);
+			AddIf(support.features, entry.command != nullptr, "direct-execution");
+			AddIf(support.features, entry.steps != nullptr, "step-timings");
+			AddIf(support.features, entry.descriptor.traits.Has(GeneratorTrait::MultiConfiguration), "multi-configuration");
+			return support;
+		}
+
+		ComponentSupport DescribeCache(const CacheEntry& entry)
+		{
+			auto support = Component(entry.descriptor);
+			AddIf(support.features, entry.read != nullptr, "statistics");
+			return support;
+		}
+	}
+
+	SupportReport DescribeSupport(const Components& components)
+	{
+		SupportReport report;
+		for (const auto& entry : components.providers)
+		{
+			report.providers.push_back(DescribeProvider(components, entry));
+		}
+		for (const auto& entry : components.systems) { report.systems.push_back(DescribeSystem(entry)); }
+		for (const auto& entry : components.generators) { report.generators.push_back(DescribeGenerator(entry)); }
+		for (const auto& entry : components.caches) { report.caches.push_back(DescribeCache(entry)); }
+		return report;
+	}
+}

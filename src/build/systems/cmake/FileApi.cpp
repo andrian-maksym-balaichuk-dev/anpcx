@@ -1,0 +1,75 @@
+#include <build/systems/cmake/Build.h>
+
+#include <build/Executables.h>
+#include <platform/FileSystem.h>
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <map>
+
+namespace anpcx
+{
+	namespace
+	{
+		namespace fs = std::filesystem;
+		using Json = nlohmann::json;
+
+		Json Load(const fs::path& file)
+		{
+			return Json::parse(ReadFile(file).value_or(""), nullptr, false);
+		}
+
+		// CMake names index files so that the newest one sorts last.
+		fs::path NewestIndex(const fs::path& reply)
+		{
+			fs::path newest;
+			std::error_code error;
+			for (fs::directory_iterator it{ reply, error }, end; !error && (it != end); it.increment(error))
+			{
+				if (it->path().filename().string().starts_with("index-") && (it->path() > newest))
+				{
+					newest = it->path();
+				}
+			}
+			return newest;
+		}
+
+		Executables ReadExecutables(const fs::path& buildDirectory, const std::string& configuration)
+		{
+			const auto reply = buildDirectory / ".cmake/api/v1/reply";
+			const auto index = Load(NewestIndex(reply));
+			Executables executables;
+			if (index.is_discarded())
+			{
+				return executables;
+			}
+			for (const auto& object : index.at("objects"))
+			{
+				if (object.value("kind", "") != "codemodel")
+				{
+					continue;
+				}
+				const auto model = Load(reply / object.value("jsonFile", ""));
+				const auto& configurations = model.at("configurations");
+				const auto chosen = std::ranges::find_if(configurations, [&](const Json& entry) {
+					return entry.value("name", "") == configuration;
+				});
+				for (const auto& target : (chosen != configurations.end() ? *chosen : configurations.at(0)).at("targets"))
+				{
+					const auto info = Load(reply / target.value("jsonFile", ""));
+					if (info.value("type", "") == "EXECUTABLE")
+					{
+						executables[info.value("name", "")] = buildDirectory / info.at("artifacts").at(0).value("path", "");
+					}
+				}
+			}
+			return executables;
+		}
+	}
+
+	Result<fs::path> FindExecutable(const fs::path& buildDirectory, const std::string& target, const std::string& configuration)
+	{
+		return ChooseExecutable(ReadExecutables(buildDirectory, configuration), target);
+	}
+}

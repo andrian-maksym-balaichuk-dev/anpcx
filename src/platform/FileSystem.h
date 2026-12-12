@@ -1,8 +1,8 @@
 #pragma once
 
-#include <core/Error.h>
+#include <core/Result.h>
+#include <platform/FileLock.h>
 
-#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -10,49 +10,51 @@
 
 namespace anpcx
 {
+	/**
+	 * @brief Reads a regular file.
+	 *
+	 * @param path The file.
+	 * @return Its contents; empty when it cannot be read.
+	 */
 	[[nodiscard]] std::optional<std::string> ReadFile(const std::filesystem::path& path);
 
-	// Atomic. Leaves the file and its mtime alone when the content already matches.
+	/**
+	 * @brief Writes atomically; leaves the file and its time alone when the content already matches.
+	 *
+	 * @param path The file.
+	 * @param content New content.
+	 * @return An error when it cannot be written.
+	 */
 	[[nodiscard]] Result<> WriteFile(const std::filesystem::path& path, std::string_view content);
 
-	// `path` with a suffix no other writer uses, for staging next to the target.
+	/**
+	 * @brief Names a staging path next to a target that no other writer uses.
+	 *
+	 * @param path The target.
+	 * @return The staging path.
+	 */
 	[[nodiscard]] std::filesystem::path TemporarySibling(const std::filesystem::path& path);
 
-	// Identity of the toolchain behind a compiler: the file, what an Apple shim forwards to, and the SDK.
-	[[nodiscard]] std::string CompilerStamp(const std::filesystem::path& compiler);
-
-	// Identity of an installed tool: resolved path, size and modification time.
+	/**
+	 * @brief Identifies an installed tool by resolved path, size and modification time.
+	 *
+	 * @param path The file.
+	 * @return The stamp.
+	 */
 	[[nodiscard]] std::string FileStamp(const std::filesystem::path& path);
 
-	[[nodiscard]] std::filesystem::path CacheRoot();
+	/**
+	 * @brief Where this system keeps a user's caches, e.g. ~/.cache.
+	 *
+	 * @return The directory.
+	 */
+	[[nodiscard]] std::filesystem::path UserCacheDirectory();
 
+	/**
+	 * @brief Asks whether this process may write into a directory.
+	 *
+	 * @param directory The directory.
+	 * @return Whether it may.
+	 */
 	[[nodiscard]] bool IsWritable(const std::filesystem::path& directory);
-
-	// An advisory lock between anpcx processes. It exists only while it is held.
-	class FileLock
-	{
-	public:
-		enum class Mode : std::uint8_t
-		{
-			Exclusive,
-			Shared
-		};
-
-		// Blocks until acquired; fails when the lock file cannot be opened or locked.
-		[[nodiscard]] static Result<FileLock> Acquire(const std::filesystem::path& path, Mode mode = Mode::Exclusive);
-
-		~FileLock();
-		FileLock(const FileLock&) = delete;
-		FileLock& operator=(const FileLock&) = delete;
-		FileLock(FileLock&& other) noexcept;
-		FileLock& operator=(FileLock&& other) noexcept;
-
-	private:
-		explicit FileLock(const int descriptor) : m_descriptor{ descriptor } {}
-
-		int m_descriptor;
-	};
-
-	// Shared while cached files are in use; exclusive to delete them.
-	[[nodiscard]] std::filesystem::path CacheUseLock();
 }

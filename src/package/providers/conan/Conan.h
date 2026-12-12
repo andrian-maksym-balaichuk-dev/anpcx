@@ -1,45 +1,75 @@
 #pragma once
 
-#include <core/Error.h>
+#include <integration/Kind.h>
+#include <package/Provider.h>
 
-#include <filesystem>
-#include <string>
-#include <vector>
+#include <array>
 
-// One package provider today. An interface is extracted when a second one is implemented.
 namespace anpcx
 {
-	struct DependencyRequest
+	/**
+	 * @brief Runs `conan install`, or reuses an environment whose inputs did not change.
+	 *
+	 * @param prepare What to resolve.
+	 * @return The environment.
+	 */
+	[[nodiscard]] Result<PackageEnvironment> InstallDependencies(const PrepareRequest& prepare);
+
+	/**
+	 * @brief Writes anpcx.lock.
+	 *
+	 * @param lock What to lock.
+	 * @return An error when Conan fails or there is no conanfile.
+	 */
+	[[nodiscard]] Result<> LockDependencies(const LockRequest& lock);
+
+	/**
+	 * @brief Formats one `[requires]` line of a conanfile; version ranges need brackets there.
+	 *
+	 * @param requirement The dependency.
+	 * @return The line.
+	 */
+	[[nodiscard]] std::string RequirementLine(const Requirement& requirement);
+
+	/**
+	 * @brief Conan 2: conanfiles and declared requirements, for every integration format.
+	 */
+	struct ConanProvider
 	{
-		std::filesystem::path conanfile;     // the project's own, or one generated from anpcx.toml
-		std::filesystem::path output;        // generators, when the environment cannot be shared
-		std::filesystem::path lockfile;      // anpcx.lock
-		std::filesystem::path userToolchain; // the project's own, included by Conan's
-		std::string buildType;
-		int standard{ 0 }; // 0 = leave to the Conan profile
-		bool isWritingLock{ false };
-		bool isLocked{ false };
-		bool isOffline{ false };
-		bool isForced{ false }; // run Conan even when an environment for these inputs exists
-		bool isMeson{ false };  // Meson machine files and pkg-config instead of CMake's
+		/**
+		 * @copydoc ProviderEntry::descriptor
+		 */
+		[[nodiscard]] static consteval ProviderDescriptor Descriptor()
+		{
+			static constexpr std::array<std::string_view, 1> Executables{ "conan" };
+			// Ascending precedence: conanfile.py wins over conanfile.txt.
+			static constexpr std::array<std::string_view, 2> Markers{ "conanfile.txt", "conanfile.py" };
+			ProviderDescriptor descriptor;
+			descriptor.id = { "conan" };
+			descriptor.name = "Conan";
+			descriptor.executables = Executables;
+			descriptor.markers = Markers;
+			descriptor.manifestName = "conanfile or anpcx.toml";
+			descriptor.homeVariable = "CONAN_HOME";
+			descriptor.produces = { IntegrationKind::Toolchain, IntegrationKind::MachineFile, IntegrationKind::CompilerFlags };
+			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::NeedsBuildType, ProviderTrait::Offline };
+			return descriptor;
+		}
+		/**
+		 * @copydoc ProviderEntry::prepare
+		 */
+		[[nodiscard]] static Result<PackageEnvironment> Prepare(const PrepareRequest& request);
+		/**
+		 * @copydoc ProviderEntry::sync
+		 */
+		[[nodiscard]] static Result<std::optional<SyncResult>> Sync(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::lock
+		 */
+		[[nodiscard]] static Result<std::optional<LockResult>> Lock(const LockRequest& request);
+		/**
+		 * @copydoc ProviderEntry::isAvailable
+		 */
+		[[nodiscard]] static bool IsAvailable();
 	};
-
-	struct DependencyTarget
-	{
-		std::string findName;
-		std::string target;
-	};
-
-	struct Dependencies
-	{
-		std::filesystem::path toolchain; // or Meson's native or cross file
-		std::vector<DependencyTarget> direct;
-		std::filesystem::path makeDependencies; // conandeps.mk: flags for direct compilation
-		bool isFreshInstall{ false };
-	};
-
-	[[nodiscard]] Result<Dependencies> InstallDependencies(const DependencyRequest& request);
-
-	// Writes anpcx.lock. Without `isKeepingPins` every version is resolved again.
-	[[nodiscard]] Result<> LockDependencies(const DependencyRequest& request, bool isKeepingPins);
 }

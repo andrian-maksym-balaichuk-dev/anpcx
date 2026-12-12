@@ -1,2 +1,7 @@
-anpcx_add_module(platform posix/Process.cpp posix/FileSystem.cpp)
+if(APPLE)
+    set(host_directory macos)
+else()
+    set(host_directory linux)
+endif()
+anpcx_add_module(platform posix/Process.cpp posix/FileSystem.cpp posix/FileLock.cpp ${host_directory}/UserCache.cpp)
 target_link_libraries(anpcx_platform PUBLIC anpcx::core)

@@ -14,7 +14,8 @@ namespace anpcx
 	{
 		constexpr std::array Sections{ std::string_view{ "project" }, std::string_view{ "dependencies" },
 			                           std::string_view{ "build" }, std::string_view{ "toolchain" } };
-		constexpr std::array Standards{ 11, 14, 17, 20, 23, 26 };
+		constexpr std::array Standards{ CppStandard::Cpp11, CppStandard::Cpp14, CppStandard::Cpp17,
+			                            CppStandard::Cpp20, CppStandard::Cpp23, CppStandard::Cpp26 };
 
 		struct Value
 		{
@@ -85,9 +86,11 @@ namespace anpcx
 			{
 				manifest.version = value.text;
 			}
-			else if ((key == "standard") && value.integer && std::ranges::contains(Standards, *value.integer))
+			else if ((key == "standard") && value.integer && std::ranges::contains(Standards, *value.integer, [](const CppStandard s) {
+				         return static_cast<int>(s);
+			         }))
 			{
-				manifest.standard = *value.integer;
+				manifest.standard = static_cast<CppStandard>(*value.integer);
 			}
 			else
 			{
@@ -111,11 +114,11 @@ namespace anpcx
 			const auto isBoolean = !value.isString && ((value.text == "true") || (value.text == "false"));
 			if ((key == "cache") && isBoolean)
 			{
-				manifest.cache = value.text == "true";
+				manifest.cache = (value.text == "true") ? CachePolicy::Use : CachePolicy::Disabled;
 			}
 			else if ((key == "jobs") && value.integer && (*value.integer > 0))
 			{
-				manifest.jobs = *value.integer;
+				manifest.jobs = static_cast<Jobs>(*value.integer);
 			}
 			else if (!IsDefaultOnly("build", key, value.text))
 			{
@@ -173,12 +176,6 @@ namespace anpcx
 	bool IsValidVersion(const std::string_view version)
 	{
 		return !version.empty() && IsAllOf(version, "_-.+*<>=~^ ,|");
-	}
-
-	std::string RequirementLine(const std::string& name, const std::string& version)
-	{
-		const auto isRange = version.find_first_of("*<>=~^ ,|") != std::string::npos;
-		return name + "/" + (isRange ? "[" + version + "]" : version) + "\n";
 	}
 
 	Result<PackageSpec> ParsePackageSpec(const std::string_view spec)

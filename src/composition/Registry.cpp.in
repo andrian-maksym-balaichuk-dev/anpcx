@@ -1,0 +1,37 @@
+// Generated from the anpcx_register_component declarations. Do not edit.
+#include <composition/Registry.h>
+
+#include <registry/Registry.h>
+
+@ANPCX_HEADERS@
+#include <array>
+
+namespace anpcx
+{
+	namespace
+	{
+		constexpr std::array Providers{
+@ANPCX_provider_ENTRIES@		};
+		constexpr std::array Systems{
+@ANPCX_system_ENTRIES@		};
+		constexpr std::array Generators{
+@ANPCX_generator_ENTRIES@		};
+		constexpr std::array Caches{
+@ANPCX_cache_ENTRIES@		};
+
+		static_assert(HasIds(Providers) && HasIds(Systems) && HasIds(Generators) && HasIds(Caches), "an id is empty");
+		static_assert(HasKnownGenerators(Systems, Generators), "a build system binds an unregistered generator");
+		static_assert(HasUniqueIds(Providers), "two providers share an id");
+		static_assert(HasUniqueIds(Systems), "two build systems share an id");
+		static_assert(HasUniqueIds(Generators), "two generators share an id");
+		static_assert(HasUniqueIds(Caches), "two compiler caches share an id");
+	}
+
+	const Components& DefaultComponents()
+	{
+		static constexpr Components All{
+			.providers = Providers, .systems = Systems, .generators = Generators, .caches = Caches
+		};
+		return All;
+	}
+}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <package/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
 
@@ -18,6 +19,13 @@
 namespace anpcx::test
 {
 	namespace fs = std::filesystem;
+
+	// The toolchain file of an environment, or nothing.
+	inline fs::path Toolchain(const PackageEnvironment& environment)
+	{
+		const auto* const file = std::get_if<ToolchainFile>(&environment.integration);
+		return (file != nullptr) ? file->path : fs::path{};
+	}
 
 	inline fs::path Write(const fs::path& path, const std::string& content)
 	{

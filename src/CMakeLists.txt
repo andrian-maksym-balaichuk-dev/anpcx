@@ -1,5 +1,4 @@
-# Dependency direction: core <- config, diagnostics, platform <- package <- workspace, build <- cli.
-# core does no I/O. Headers are included by their path under src/, e.g. <core/Error.h>.
+# Dependency direction, enforced by tests/architecture.py. Headers are included by their path under src/.
 function(anpcx_add_module module)
     add_library(anpcx_${module} ${ARGN})
     add_library(anpcx::${module} ALIAS anpcx_${module})
@@ -8,10 +7,18 @@ function(anpcx_add_module module)
     anpcx_configure_target(anpcx_${module})
 endfunction()
 
+include(composition/Components.cmake)
+
 add_subdirectory(core)
-add_subdirectory(config)
-add_subdirectory(diagnostics)
 add_subdirectory(platform)
+add_subdirectory(artifact)
+add_subdirectory(toolchain)
+add_subdirectory(config)
+add_subdirectory(workspace)
+add_subdirectory(acceleration)
 add_subdirectory(package)
 add_subdirectory(build)
+add_subdirectory(generator)
+add_subdirectory(application)
+add_subdirectory(composition)
 add_subdirectory(cli)
