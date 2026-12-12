@@ -2,7 +2,7 @@
 
 | Area | State | Notes |
 |---|---|---|
-| macOS arm64: `debug`, `asan`, `tidy`, coverage, Conan end-to-end | DONE | 172 CTest tests (end-to-end in Python), 100% line and function, 92% branch coverage |
+| macOS arm64: `debug`, `asan`, `tidy`, coverage, Conan end-to-end | DONE | 174 CTest tests (end-to-end in Python), 100% line and function, 92% branch coverage |
 | End-to-end tests in Python (`tests/end_to_end/`) | DONE | written to be portable; never run on Windows |
 | Linux arm64 test matrix, 4 distributions x GCC and Clang | DONE | local containers, 172 of 172 each |
 | Linux x86-64 | PARTIAL | emulated Debian only, not native, before the latest fixes: 160 of 161. The one failure is the emulator's: it reports a successful `posix_spawnp` for a missing program |
