@@ -5,7 +5,7 @@
 | macOS arm64: `debug`, `asan`, `tidy`, coverage, Conan end-to-end | DONE | 160 CTest tests (end-to-end in Python), 100% line and function, 93% branch coverage |
 | End-to-end tests in Python (`tests/end_to_end/`) | DONE | written to be portable; never run on Windows |
 | Linux arm64 test matrix, 4 distributions x GCC and Clang | DONE | local containers |
-| Linux x86-64 | NOT STARTED | emulation not tried either |
+| Linux x86-64 | PARTIAL | emulated Debian only, not native: 160 of 161. The one failure is the emulator's: it reports a successful `posix_spawnp` for a missing program |
 | GitHub Actions | BLOCKED | no remote repository; the workflow has never run |
 | Windows | NOT STARTED | `src/system` is POSIX only; needs a Windows machine or CI to validate |
 | Standalone macOS binary | DONE | checked with `otool -L`; not tried on a clean or older macOS |
