@@ -9,14 +9,23 @@ Style: [.clang-format](.clang-format), [.clang-tidy](.clang-tidy), [.editorconfi
 - `src/<module>/`: sources. Modules: `core` (no I/O) <- `system` <- `package` <- `build`.
 - `apps/anpcx/`: the CLI. Parsing, output and the small commands (`init`, `add`, `cache`, `clean`).
   Move logic into `src/` when a second caller appears.
-- `tests/`: `<Unit>Test.cpp` per unit, shared fixtures in `support/`, `e2e.sh`, `e2e_conan.sh` (network).
-- `benchmarks/`: `std::chrono` program comparing anpcx with raw CMake.
+- `tests/`: `<Unit>Test.cpp` per unit, shared fixtures in `support/`. `tests/end_to_end/`: pytest against
+  the built executable (run by CTest); `test_conan.py` needs network.
+- `tests/integration/`: pytest, several anpcx processes at once (run by CTest). `ANPCX_BIN` picks the
+  executable.
+- `benchmarks/`: `run.py` (orchestration and Conan overhead, saves raw samples) and a `std::chrono`
+  program for cold and warm builds against raw CMake.
+- `docker/` and `scripts/test_matrix.py`: the Linux test matrix.
 
 ## Commands
 
 ```bash
 cmake --workflow --preset debug   # configure, build, test; also asan, tidy, coverage
-tests/e2e_conan.sh cmake-build-release/apps/anpcx
+python3 -m pytest tests/integration
+scripts/test_matrix.py                             # Linux, in Docker
+ANPCX_BIN=cmake-build-release/apps/anpcx python3 -m pytest -m network   # real Conan
+cmake --workflow --preset dist-macos               # standalone macOS binary
+benchmarks/run.py cmake-build-dist/apps/anpcx
 cmake --build --preset release --target anpcx_run_benchmarks   # set -DANPCX_BENCHMARK_PROJECT first
 ```
 

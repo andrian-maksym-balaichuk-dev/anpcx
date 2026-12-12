@@ -1,19 +1,33 @@
 # Status (2026-12-12)
 
-Verified on macOS 27 arm64: `debug`, `asan`, `tidy` presets, the `release` build,
-`tests/e2e_conan.sh`, and a build and test of fmt 12.1.0.
+| Area | State | Notes |
+|---|---|---|
+| macOS arm64: `debug`, `asan`, `tidy`, coverage, Conan end-to-end | DONE | 160 CTest tests (end-to-end in Python), 100% line and function, 93% branch coverage |
+| End-to-end tests in Python (`tests/end_to_end/`) | DONE | written to be portable; never run on Windows |
+| Linux arm64 test matrix, 4 distributions x GCC and Clang | DONE | local containers |
+| Linux x86-64 | NOT STARTED | emulation not tried either |
+| GitHub Actions | BLOCKED | no remote repository; the workflow has never run |
+| Windows | NOT STARTED | `src/system` is POSIX only; needs a Windows machine or CI to validate |
+| Standalone macOS binary | DONE | checked with `otool -L`; not tried on a clean or older macOS |
+| Multi-process safety of caches | DONE | no kill-during-install or full-disk tests |
+| Benchmarks | PARTIAL | fmt only, warm caches, busy desktop; no other package manager besides Conan |
+| Competitor research | PARTIAL | `docs/research/`; not all claims verified |
+| License audit, notices, SBOM, branding documents | BLOCKED | the write was denied by the permission mode |
+| Trademark search | NOT STARTED | the databases could not be queried automatically |
+| vcpkg, Xmake, Meson, Make, MSBuild, Bazel | NOT STARTED | detected only |
+| `tree`, `why`, `bench`, `optimize`, `toolchain`, `self update`, shell completions | NOT STARTED | |
+| Release packaging | NOT STARTED | |
 
-## Not done
-- Linux never run; Windows unsupported.
-- vcpkg, other build systems, cross-compilation profiles.
-- `tree`, `why`, `bench`, `optimize`, `toolchain`, `self update`.
-- Tests for `anpcx.toml` projects; `conanfile.py` consumers are not covered by tests.
-- No release automation or packaged binaries.
-- No storage limits or garbage collection for `.anpcx/` or the single-file cache (`anpcx cache clean`).
-- Research covers only what drove decisions; most competitors are not verified.
+## Release blockers
+- `cmake --install` and the Conan package ship no license or third-party notices, although
+  nlohmann/json is compiled into the binary.
+- No private channel for security reports.
 
 ## Known limits
-- Conan's skip check reads the default profile file, not profiles it includes. `anpcx sync` forces a run.
+- Conan's skip check reads the default profile file, not profiles it includes. `anpcx sync --refresh` forces a run.
 - A Conan default profile that names a different compiler than `CXX` is not detected.
 - A header added earlier on the include path than the one in use is found only when Ninja finds it.
 - `anpcx run` on a `--build-dir` configured without anpcx needs one reconfigure to list executables.
+- Conan runs from anpcx take turns per Conan home; a `conan` you start yourself is not coordinated.
+- Environments replaced by `--refresh` stay on disk until `anpcx cache clean`.
+- Tests for `anpcx.toml` projects are thin; `conanfile.py` consumers are not covered.

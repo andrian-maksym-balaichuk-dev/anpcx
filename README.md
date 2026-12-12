@@ -5,8 +5,8 @@ Less configuring. Less compiling. More C++.
 anpcx is a small driver on top of the tools you already use: CMake, Ninja, ccache and Conan.
 It does not replace your build system and needs no changes to an existing repository.
 
-> Status: early. macOS is the only platform it has been run on. The name `anpcx` collides with
-> other tools and may need to change before any release ([details](docs/research/adoption-strategy.md)).
+> Status: early, unreleased. Tested on macOS arm64 and in Linux arm64 containers; no Windows support.
+> The name `anpcx` has had no trademark search yet.
 
 ## What it does for you
 
@@ -22,8 +22,9 @@ anpcx run main.cpp --with fmt --with nlohmann_json   # a single file, nothing wr
 anpcx init hello && cd hello && anpcx add fmt && anpcx run # a new project
 ```
 
-anpcx is not faster than a well configured CMake + Ninja + ccache setup. What you get is that setup
-without doing it by hand. See [BENCHMARKS.md](BENCHMARKS.md).
+anpcx does not compile faster than a well configured CMake + Ninja + ccache setup. What you get is
+that setup without doing it by hand, and no Conan run when dependencies are unchanged: about 4 ms
+against 260 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Requirements
 
@@ -34,9 +35,12 @@ without doing it by hand. See [BENCHMARKS.md](BENCHMARKS.md).
 ## Install from source
 
 ```bash
-cmake --workflow --preset release          # needs a C++23 compiler
+cmake --workflow --preset release          # needs a C++23 compiler (tests also need Python and pytest)
 cmake --install cmake-build-release --prefix ~/.local
 ```
+
+On macOS, `cmake --workflow --preset dist-macos` builds with Apple Clang a binary that runs on
+macOS 13.3 or later without Homebrew libraries (in `cmake-build-dist/`).
 
 The first configure downloads nlohmann/json (and GoogleTest for test presets) if not installed.
 
@@ -67,7 +71,8 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
 | Meson, Make, MSBuild, Bazel, Xmake, Autotools | detected only |
 | Cross-compilation | only through your own toolchain file or preset; untested |
 | macOS arm64 | tested |
-| Linux | CI configured, never run |
+| Linux arm64 (Ubuntu 24.04, Debian 13, Fedora 42, Alpine 3.22) | tested in containers; needs GCC 14+ or Clang 19+ to build |
+| Linux x86-64 | not tested |
 | Windows | not supported |
 
 ## How it behaves
