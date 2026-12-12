@@ -99,13 +99,19 @@ def main():
         def setup(command, cwd=work):
             subprocess.run(command, cwd=cwd, env=env, check=True, capture_output=True, timeout=1800)
 
-        # The arguments anpcx passes to Conan for this conanfile project, so both sides do the same work.
-        conan = ["conan", "install", ".", "--build=missing", "--format=json", "-s", "build_type=Release",
-                 "-g", "CMakeDeps", "-g", "CMakeToolchain", "-g", "MakeDeps",
-                 "-c", "tools.cmake.cmaketoolchain:user_presets=", "--lockfile-out=" + str(work / "direct.lock")]
         setup(["conan", "profile", "detect"])
-        setup(conan + ["--output-folder=" + str(work / "direct")], app)
+        # The baseline is the command anpcx itself gives Conan for this project, so both sides do the same work.
+        real, calls, wrapper = shutil.which("conan"), work / "calls", work / "wrapper"
+        wrapper.mkdir()
+        (wrapper / "conan").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{calls}"\nexec "{real}" "$@"\n')
+        (wrapper / "conan").chmod(0o755)
+        recording = env | {"PATH": f"{wrapper}{os.pathsep}{env['PATH']}"}
         setup([anpcx, "build"], app)
+        subprocess.run([anpcx, "sync", "--refresh"], cwd=app, env=recording, check=True, capture_output=True,
+                       timeout=1800)
+        arguments = [a for a in calls.read_text().splitlines() if not a.startswith(("--output-folder=", "--lockfile-out="))]
+        conan = ["conan", *arguments, "--lockfile-out=" + str(work / "direct.lock")]
+        setup(conan + ["--output-folder=" + str(work / "direct")], app)
         setup([anpcx, "sync"], other)
         setup([anpcx, "run", "with_fmt.cpp", "--with", "fmt@12.1.0"])
         setup([anpcx, "run", "plain.cpp"])
