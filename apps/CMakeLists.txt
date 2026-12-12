@@ -1,0 +1,7 @@
+add_executable(cx_app cx/Main.cpp cx/Options.cpp cx/Commands.cpp cx/Report.cpp)
+set_target_properties(cx_app PROPERTIES OUTPUT_NAME cx)
+target_include_directories(cx_app PRIVATE cx)
+target_compile_definitions(cx_app PRIVATE CX_VERSION="${PROJECT_VERSION}")
+target_link_libraries(cx_app PRIVATE cx::build nlohmann_json::nlohmann_json)
+cx_configure_target(cx_app)
+install(TARGETS cx_app)

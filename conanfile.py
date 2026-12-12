@@ -1,0 +1,40 @@
+from conan import ConanFile
+from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
+
+
+class CxConan(ConanFile):
+    name = "cx"
+    version = "0.1.0"
+    package_type = "application"
+
+    license = "MIT"
+    description = "Zero-migration driver for C and C++ builds."
+    topics = ("cpp", "build", "cli")
+
+    settings = "os", "arch", "compiler", "build_type"
+
+    exports_sources = ("CMakeLists.txt", "CMakePresets.json", "cmake/*", "include/*", "src/*", "apps/*")
+
+    def layout(self):
+        cmake_layout(self)
+
+    def requirements(self):
+        self.requires("nlohmann_json/3.12.0")
+
+    def generate(self):
+        toolchain = CMakeToolchain(self)
+        toolchain.variables["CX_BUILD_TESTS"] = False
+        toolchain.variables["CX_BUILD_BENCHMARKS"] = False
+        toolchain.generate()
+
+        dependencies = CMakeDeps(self)
+        dependencies.generate()
+
+    def build(self):
+        cmake = CMake(self)
+        cmake.configure()
+        cmake.build()
+
+    def package(self):
+        cmake = CMake(self)
+        cmake.install()

@@ -1,0 +1,421 @@
+#include <cx/build/Build.h>
+
+#include <cx/core/Sha256.h>
+#include <cx/system/FileSystem.h>
+#include <cx/system/Process.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <thread>
+
+namespace Cx
+{
+	namespace
+	{
+		namespace Fs = std::filesystem;
+		using Clock = std::chrono::steady_clock;
+
+		double SecondsSince(const Clock::time_point start)
+		{
+			return std::chrono::duration<double>{ Clock::now() - start }.count();
+		}
+
+		// The value of NAME:TYPE=value in CMakeCache.txt.
+		std::string CacheValue(const std::string& cache, const std::string_view name)
+		{
+			for (auto at = cache.find(name); at != std::string::npos; at = cache.find(name, at + 1))
+			{
+				const auto colon = at + name.size();
+				if (((at != 0) && (cache.at(at - 1) != '\n')) || (colon >= cache.size()) || (cache.at(colon) != ':'))
+				{
+					continue;
+				}
+				const auto equals = cache.find('=', colon);
+				return cache.substr(equals + 1, cache.find('\n', equals) - equals - 1);
+			}
+			return {};
+		}
+
+		// A view of one Build call; it never outlives the references.
+		// NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+		struct Session
+		{
+			const Project& project;
+			const BuildOptions& options;
+			Fs::path cmake;
+			Fs::path directory;
+			std::string cache; // contents of CMakeCache.txt
+			bool isOwned{ true };
+			bool isUserConfigured{ false };
+		};
+		// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+
+		Fs::path BuildDirectory(const Project& project, const BuildOptions& options)
+		{
+			if (!options.buildDirectory.empty())
+			{
+				return Fs::absolute(options.buildDirectory);
+			}
+			auto name = ConfigName(project, options);
+			if (!options.preset.empty())
+			{
+				name = "preset-" + options.preset;
+			}
+			return project.state / "build" / (name.empty() ? "default" : name);
+		}
+
+		Result<> PrepareDirectories(const Session& session)
+		{
+			CX_CHECK(PrepareState(session.project));
+			std::error_code error;
+			std::filesystem::create_directories(session.directory, error);
+			if (error)
+			{
+				return Fail("cannot create " + session.directory.string() + ": " + error.message());
+			}
+			return {};
+		}
+
+		Result<Dependencies> PrepareDependencies(const Session& session, Report& report)
+		{
+			if (session.isUserConfigured)
+			{
+				return Dependencies{};
+			}
+			CX_TRY(request, CreateDependencyRequest(session.project, session.options));
+			if (request.conanfile.empty())
+			{
+				return Dependencies{};
+			}
+			const auto start = Clock::now();
+			CX_TRY(dependencies, InstallDependencies(request));
+			report.dependencySeconds = SecondsSince(start);
+			report.hasInstalledDependencies = dependencies.isFreshInstall;
+			return dependencies;
+		}
+
+		std::vector<std::string>
+		ConfigureArguments(const Session& session, const Fs::path& source, const Dependencies& dependencies)
+		{
+			const auto& options = session.options;
+			std::vector<std::string> arguments{ "-S", source.string(), "-B", session.directory.string() };
+			if (!options.preset.empty())
+			{
+				arguments.insert(arguments.end(), { "--preset", options.preset });
+			}
+			else if (!session.isUserConfigured)
+			{
+				if (GetEnvironment("CMAKE_GENERATOR").empty() && Which("ninja"))
+				{
+					arguments.insert(arguments.end(), { "-G", "Ninja" });
+				}
+				if (const auto config = ConfigName(session.project, options); !config.empty())
+				{
+					arguments.push_back("-DCMAKE_BUILD_TYPE=" + config);
+				}
+			}
+			if (!dependencies.toolchain.empty())
+			{
+				arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + dependencies.toolchain.string());
+			}
+			for (const auto& definition : options.definitions)
+			{
+				arguments.push_back("-D" + definition);
+			}
+			return arguments;
+		}
+
+		bool IsCacheAllowed(const Session& session)
+		{
+			const auto& manifest = session.project.manifest;
+			return session.options.isCacheAllowed && (!manifest || manifest->cache);
+		}
+
+		// Environment variables initialise the launcher without overriding the project's own setting.
+		Environment LauncherEnvironment(const Session& session)
+		{
+			Environment environment;
+			if (!IsCacheAllowed(session))
+			{
+				return environment;
+			}
+			auto tool = Which("ccache");
+			if (!tool)
+			{
+				tool = Which("sccache");
+			}
+			for (const auto* const name : { "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER" })
+			{
+				if (tool && GetEnvironment(name).empty())
+				{
+					environment[name] = tool->string();
+				}
+			}
+			return environment;
+		}
+
+		std::string PresetInputs(const Session& session)
+		{
+			std::string inputs;
+			if (session.options.preset.empty())
+			{
+				return inputs;
+			}
+			for (const auto* const file : { "CMakePresets.json", "CMakeUserPresets.json" })
+			{
+				const auto text = ReadFile(session.project.root / file).value_or("");
+				inputs += text + '\0';
+				// Included preset files are not tracked, so never treat them as unchanged.
+				if (text.contains("\"include\""))
+				{
+					inputs += std::to_string(Clock::now().time_since_epoch().count());
+				}
+			}
+			return inputs;
+		}
+
+		// Everything CX controls. The build system CMake generated re-runs configure by itself
+		// when CMakeLists.txt or an included file changes.
+		std::string ConfigureInputs(const Session& session,
+			const std::vector<std::string>& arguments,
+			const Environment& launcher,
+			const Dependencies& dependencies)
+		{
+			auto inputs = FileStamp(session.cmake);
+			inputs += IsCacheAllowed(session) ? "cache" : "nocache";
+			for (const auto& argument : arguments)
+			{
+				inputs += '\0' + argument;
+			}
+			for (const auto& [name, value] : launcher)
+			{
+				inputs += '\0';
+				inputs += name;
+				inputs += value;
+			}
+			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_GENERATOR",
+					 "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER",
+					 "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
+			{
+				inputs += '\0' + GetEnvironment(name);
+			}
+			std::error_code error;
+			inputs += Fs::read_symlink("/var/db/xcode_select_link", error).string();
+			inputs += PresetInputs(session);
+			if (!dependencies.toolchain.empty())
+			{
+				inputs += ReadFile(dependencies.toolchain).value_or("");
+			}
+			return inputs;
+		}
+
+		std::string Stamp(const std::string& inputs, const std::string& cache)
+		{
+			auto stamp = Sha256(inputs);
+			for (const auto* const name : { "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER" })
+			{
+				if (const auto compiler = CacheValue(cache, name); !compiler.empty())
+				{
+					stamp += "\n" + FileStamp(compiler);
+				}
+			}
+			return stamp;
+		}
+
+		bool IsConfigureNeeded(const Session& session, const std::string& inputs)
+		{
+			if (session.isUserConfigured)
+			{
+				return !session.options.definitions.empty() || !session.options.preset.empty();
+			}
+			const auto isGenerated =
+				Fs::exists(session.directory / "build.ninja") || Fs::exists(session.directory / "Makefile");
+			return session.cache.empty() || !isGenerated ||
+				(ReadFile(session.directory / "cx-configure.stamp") != Stamp(inputs, session.cache));
+		}
+
+		Result<> Configure(Session& session, const Dependencies& dependencies, Report& report)
+		{
+			auto source = session.project.root;
+			if (session.project.IsGenerated())
+			{
+				CX_TRY(generated, GenerateCMakeLists(session.project, dependencies.direct));
+				source = generated;
+			}
+			const auto arguments = ConfigureArguments(session, source, dependencies);
+			const auto launcher = LauncherEnvironment(session);
+			const auto inputs = ConfigureInputs(session, arguments, launcher, dependencies);
+			if (!IsConfigureNeeded(session, inputs))
+			{
+				return {};
+			}
+			std::vector<std::string> command{ session.cmake.string() };
+			command.insert(command.end(), arguments.begin(), arguments.end());
+			// CMake ignores a new CC, CXXFLAGS or compiler on an existing cache, so CX starts its own over.
+			if (session.isOwned && !session.cache.empty())
+			{
+				command.emplace_back("--fresh");
+			}
+			CX_CHECK(WriteFile(session.directory / ".cmake/api/v1/query/codemodel-v2", ""));
+			const auto stampFile = session.directory / "cx-configure.stamp";
+			std::error_code error;
+			Fs::remove(stampFile, error);
+			const auto start = Clock::now();
+			CX_TRY(code,
+				Run({ .arguments = command,
+					.environment = launcher,
+					.isStdoutToStderr = session.options.isLoggingToStderr }));
+			if (code != 0)
+			{
+				return Fail("cmake configure failed", ErrorKind::Failed);
+			}
+			report.configureSeconds = SecondsSince(start);
+			report.isConfigured = true;
+			session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
+			if (!session.isUserConfigured)
+			{
+				CX_CHECK(WriteFile(stampFile, Stamp(inputs, session.cache)));
+			}
+			return {};
+		}
+
+		int ParallelJobs(const Session& session, const bool isNinja)
+		{
+			auto jobs = session.options.jobs;
+			if ((jobs == 0) && session.project.manifest)
+			{
+				jobs = session.project.manifest->jobs;
+			}
+			// Make is serial by default; Ninja is not.
+			if ((jobs == 0) && !isNinja && GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty())
+			{
+				jobs = static_cast<int>(std::max(1U, std::thread::hardware_concurrency()));
+			}
+			return jobs;
+		}
+
+		// Ninja is run directly: going through `cmake --build` adds a process to every no-op build.
+		std::vector<std::string> BuildCommand(const Session& session, const bool isNinja)
+		{
+			const auto ninja = CacheValue(session.cache, "CMAKE_MAKE_PROGRAM");
+			const auto isDirect =
+				isNinja && !ninja.empty() && GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty();
+			std::vector<std::string> command;
+			if (isDirect)
+			{
+				command = { ninja, "-C", session.directory.string() };
+			}
+			else
+			{
+				command = { session.cmake.string(), "--build", session.directory.string() };
+			}
+			if (!session.options.target.empty())
+			{
+				if (!isDirect)
+				{
+					command.emplace_back("--target");
+				}
+				command.push_back(session.options.target);
+			}
+			if (const auto jobs = ParallelJobs(session, isNinja); jobs != 0)
+			{
+				command.insert(command.end(), { isDirect ? "-j" : "--parallel", std::to_string(jobs) });
+			}
+			return command;
+		}
+
+		Result<std::optional<CacheStatistics>>
+		ReadStatistics(const std::string& launcher, const Environment& environment)
+		{
+			std::string output;
+			CX_TRY(code,
+				Run({ .arguments = { launcher, "--print-log-stats" },
+					.environment = environment,
+					.capture = &output }));
+			if (code != 0)
+			{
+				return std::nullopt;
+			}
+			const auto lines = "\n" + output;
+			const auto counter = [&](const std::string_view name) {
+				const auto key = "\n" + std::string{ name } + '\t';
+				const auto at = lines.find(key);
+				// NOLINTNEXTLINE(cert-err34-c): a missing counter means zero
+				return (at == std::string::npos) ? 0L : std::atol(lines.substr(at + key.size()).c_str());
+			};
+			return CacheStatistics{ .hits = counter("direct_cache_hit") + counter("preprocessed_cache_hit"),
+				.misses = counter("cache_miss") };
+		}
+
+		Result<> Compile(const Session& session, Report& report)
+		{
+			auto launcher = CacheValue(session.cache, "CMAKE_CXX_COMPILER_LAUNCHER");
+			if (launcher.empty())
+			{
+				launcher = CacheValue(session.cache, "CMAKE_C_COMPILER_LAUNCHER");
+			}
+			report.compilerCache = Fs::path{ launcher }.filename().string();
+			report.isNinja = CacheValue(session.cache, "CMAKE_GENERATOR").starts_with("Ninja");
+
+			Environment environment;
+			const auto statisticsLog = session.directory / "cx-ccache-stats.log";
+			if (report.compilerCache == "ccache")
+			{
+				std::error_code error;
+				Fs::remove(statisticsLog, error);
+				environment["CCACHE_STATSLOG"] = statisticsLog.string();
+			}
+			const auto ninjaLog = session.directory / ".ninja_log";
+			const auto before = ReadFile(ninjaLog).value_or("");
+			const auto start = Clock::now();
+			CX_TRY(code,
+				Run({ .arguments = BuildCommand(session, report.isNinja),
+					.environment = environment,
+					.isStdoutToStderr = session.options.isLoggingToStderr }));
+			report.buildSeconds = SecondsSince(start);
+			if (code != 0)
+			{
+				return Fail("build failed", ErrorKind::Failed);
+			}
+			if (report.isNinja)
+			{
+				report.steps = NewNinjaSteps(before, ReadFile(ninjaLog).value_or(""));
+			}
+			if ((report.compilerCache == "ccache") && Fs::exists(statisticsLog))
+			{
+				CX_TRY(statistics, ReadStatistics(launcher, environment));
+				report.statistics = statistics;
+			}
+			return {};
+		}
+	}
+
+	Result<Report> Build(const Project& project, const BuildOptions& options)
+	{
+		const auto cmake = Which("cmake");
+		if (!cmake)
+		{
+			return Fail("cmake not found on PATH");
+		}
+		if (!options.preset.empty() && !IsValidName(options.preset))
+		{
+			return Fail("invalid preset name", ErrorKind::Usage);
+		}
+		Session session{ .project = project,
+			.options = options,
+			.cmake = *cmake,
+			.directory = BuildDirectory(project, options),
+			.isOwned = options.buildDirectory.empty() };
+		CX_CHECK(PrepareDirectories(session));
+		const FileLock lock{ project.state / "lock" };
+		session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
+		session.isUserConfigured = !session.isOwned && !session.cache.empty();
+
+		Report report{ .buildDirectory = session.directory };
+		CX_TRY(dependencies, PrepareDependencies(session, report));
+		CX_CHECK(Configure(session, dependencies, report));
+		CX_CHECK(Compile(session, report));
+		report.peakChildKib = PeakChildMemoryKib();
+		return report;
+	}
+}

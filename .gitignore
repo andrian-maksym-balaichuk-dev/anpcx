@@ -1,0 +1,8 @@
+.DS_Store
+.idea/
+/build/
+build-coverage/
+cmake-build-*/
+CMakeUserPresets.json
+.claude/settings.local.json
+.cx/
