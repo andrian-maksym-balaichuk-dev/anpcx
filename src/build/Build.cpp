@@ -1,7 +1,10 @@
 #include <anpcx/build/Build.h>
 
+#include <Meson.h>
+
 #include <anpcx/core/Sha256.h>
 #include <anpcx/core/Text.h>
+#include <anpcx/package/Vcpkg.h>
 #include <anpcx/system/FileSystem.h>
 #include <anpcx/system/Process.h>
 
@@ -122,6 +125,29 @@ namespace anpcx
 			return {};
 		}
 
+		// The toolchain that runs vcpkg, or empty when this build does not use vcpkg.
+		Result<fs::path> VcpkgToolchain(const Session& session)
+		{
+			ANPCX_TRY(isVcpkg, IsVcpkgProject(session.project, session.options));
+			const auto chosen = UserToolchain(session);
+			const auto isExplicit = !session.options.provider.empty();
+			// The user's own vcpkg setup, by -D, environment or preset, is left as it is.
+			if (!isVcpkg || (chosen.filename() == "vcpkg.cmake") || (!isExplicit && !session.options.preset.empty()))
+			{
+				return fs::path{};
+			}
+			if (session.options.isOffline)
+			{
+				return Fail("--offline is not supported with vcpkg", ErrorKind::NotImplemented);
+			}
+			const auto toolchain = FindVcpkgToolchain();
+			if (!toolchain && isExplicit)
+			{
+				return Fail("vcpkg not found: set VCPKG_ROOT or put vcpkg on PATH");
+			}
+			return toolchain.value_or(fs::path{});
+		}
+
 		Result<Dependencies> PrepareDependencies(const Session& session, Report& report)
 		{
 			if (session.isUserConfigured)
@@ -131,7 +157,12 @@ namespace anpcx
 			ANPCX_TRY(request, CreateDependencyRequest(session.project, session.options));
 			if (request.conanfile.empty())
 			{
-				return Dependencies{};
+				ANPCX_TRY(vcpkg, VcpkgToolchain(session));
+				if (!vcpkg.empty())
+				{
+					ANPCX_CHECK(CheckPresetToolchain(session));
+				}
+				return Dependencies{ .toolchain = vcpkg };
 			}
 			ANPCX_CHECK(CheckPresetToolchain(session));
 			request.userToolchain = UserToolchain(session);
@@ -152,7 +183,7 @@ namespace anpcx
 			}
 			else if (!session.isUserConfigured)
 			{
-				if (GetEnvironment("CMAKE_GENERATOR").empty() && Which("ninja"))
+				if (options.generator.empty() && GetEnvironment("CMAKE_GENERATOR").empty() && Which("ninja"))
 				{
 					arguments.insert(arguments.end(), { "-G", "Ninja" });
 				}
@@ -161,9 +192,18 @@ namespace anpcx
 					arguments.push_back("-DCMAKE_BUILD_TYPE=" + config);
 				}
 			}
+			if (!options.generator.empty())
+			{
+				arguments.insert(arguments.end(), { "-G", options.generator });
+			}
 			if (!dependencies.toolchain.empty())
 			{
 				arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + dependencies.toolchain.string());
+				// vcpkg includes the user's toolchain this way; Conan was asked to when it installed.
+				if (const auto own = UserToolchain(session); !own.empty() && (dependencies.toolchain.filename() == "vcpkg.cmake"))
+				{
+					arguments.push_back("-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=" + own.string());
+				}
 			}
 			for (const auto& definition : options.definitions)
 			{
@@ -239,9 +279,10 @@ namespace anpcx
 				inputs += name;
 				inputs += value;
 			}
-			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_GENERATOR",
-			                                "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER",
-			                                "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
+			for (const auto* const name :
+			     { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_GENERATOR", "CMAKE_TOOLCHAIN_FILE",
+			       "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR",
+			       "MACOSX_DEPLOYMENT_TARGET", "VCPKG_ROOT", "VCPKG_DEFAULT_TRIPLET", "VCPKG_DEFAULT_HOST_TRIPLET" })
 			{
 				inputs += '\0' + GetEnvironment(name);
 			}
@@ -281,6 +322,12 @@ namespace anpcx
 
 		Result<> Configure(Session& session, const Dependencies& dependencies, Report& report)
 		{
+			const auto configured = CacheValue(session.cache, "CMAKE_GENERATOR");
+			if (!session.isOwned && !configured.empty() && !session.options.generator.empty() &&
+			    (configured != session.options.generator))
+			{
+				return Fail("this --build-dir is configured for " + configured);
+			}
 			auto source = session.project.root;
 			if (session.project.IsGenerated())
 			{
@@ -445,14 +492,33 @@ namespace anpcx
 
 	Result<Report> Build(const Project& project, const BuildOptions& options)
 	{
+		ANPCX_TRY(isMeson, IsMesonBuild(project, options));
 		const auto cmake = Which("cmake");
+		if (!options.preset.empty() && !IsValidName(options.preset))
+		{
+			return Fail("invalid preset name", ErrorKind::Usage);
+		}
+		if (isMeson)
+		{
+			ANPCX_CHECK(PrepareState(project));
+			auto meson = FileLock::Acquire(CacheUseLock(), FileLock::Mode::Shared);
+			ANPCX_TRY(projectLock, FileLock::Acquire(project.state / "lock"));
+			static_cast<void>(projectLock); // held to the end of the scope
+			auto report = BuildWithMeson(project, options);
+			if (report && meson)
+			{
+				report->lease = std::move(*meson);
+			}
+			return report;
+		}
 		if (!cmake)
 		{
 			return Fail("cmake not found on PATH");
 		}
-		if (!options.preset.empty() && !IsValidName(options.preset))
+		ANPCX_TRY(isVcpkg, IsVcpkgProject(project, options));
+		if (isVcpkg && project.IsGenerated())
 		{
-			return Fail("invalid preset name", ErrorKind::Usage);
+			return Fail("anpcx.toml projects get dependencies from Conan only", ErrorKind::NotImplemented);
 		}
 		Session session{ .project = project,
 			             .options = options,

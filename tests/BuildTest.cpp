@@ -453,3 +453,23 @@ TEST_F(Build, GivenASingleConfigProjectThatCachesConfigurationTypesWhenBuiltThen
 	ASSERT_TRUE(report.has_value()) << report.error().message;
 	EXPECT_EQ(report->configuration, "");
 }
+
+TEST_F(Build, GivenAChosenGeneratorWhenBuiltThenCMakeUsesItAndAUsersDirectoryKeepsItsOwn)
+{
+	// Given
+	CMakeApp();
+	const anpcx::BuildOptions mine{ .generator = "Ninja", .buildDirectory = Root() / "mine", .isLoggingToStderr = true };
+	ASSERT_TRUE(Run(mine).has_value());
+
+	// When
+	const auto make = Run({ .generator = "Unix Makefiles", .isLoggingToStderr = true });
+	auto other = mine;
+	other.generator = "Unix Makefiles";
+	const auto conflict = Run(other);
+
+	// Then
+	ASSERT_TRUE(make.has_value()) << make.error().message;
+	EXPECT_FALSE(make->isNinja);
+	ASSERT_FALSE(conflict.has_value());
+	EXPECT_TRUE(conflict.error().message.contains("Ninja"));
+}

@@ -17,11 +17,12 @@ namespace anpcx
 		std::filesystem::path state; // files Anpcx owns; normally root/.anpcx
 		std::optional<Manifest> manifest;
 		bool hasCMakeLists{ false };
+		bool hasMesonBuild{ false };
 
 		// Anpcx writes the CMakeLists.txt itself.
 		[[nodiscard]] bool IsGenerated() const
 		{
-			return !hasCMakeLists && manifest.has_value();
+			return !hasCMakeLists && !hasMesonBuild && manifest.has_value();
 		}
 	};
 
@@ -30,6 +31,9 @@ namespace anpcx
 		std::string config; // "", "Debug" or "Release"
 		std::string preset;
 		std::string target;
+		std::string provider;                 // "", "conan" or "vcpkg"
+		std::string system;                   // "", "cmake" or "meson"
+		std::string generator;                // CMake's -G
 		std::filesystem::path buildDirectory; // a directory the user owns; Anpcx never wipes it
 		std::vector<std::string> definitions;
 		int jobs{ 0 };
@@ -50,6 +54,12 @@ namespace anpcx
 	[[nodiscard]] std::string InspectJson(const std::filesystem::path& from);
 
 	[[nodiscard]] std::string ConfigName(const Project& project, const BuildOptions& options);
+
+	// Whether Meson builds the project: `system`, or a meson.build and no CMakeLists.txt.
+	[[nodiscard]] Result<bool> IsMesonBuild(const Project& project, const BuildOptions& options);
+
+	// Whether vcpkg provides the dependencies: `provider`, or a vcpkg.json and no conanfile.
+	[[nodiscard]] Result<bool> IsVcpkgProject(const Project& project, const BuildOptions& options);
 
 	// `conanfile` is left empty when the project has no dependencies Anpcx manages.
 	[[nodiscard]] Result<DependencyRequest> CreateDependencyRequest(const Project& project, const BuildOptions& options);

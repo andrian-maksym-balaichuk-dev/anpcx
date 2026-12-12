@@ -12,8 +12,9 @@ anpcx_add_module(core core/Sha256.cpp core/Manifest.cpp core/NinjaLog.cpp core/T
 anpcx_add_module(system system/Process.cpp system/FileSystem.cpp)
 target_link_libraries(anpcx_system PUBLIC anpcx::core)
 
-anpcx_add_module(package package/Conan.cpp)
+anpcx_add_module(package package/Conan.cpp package/Vcpkg.cpp)
 target_link_libraries(anpcx_package PUBLIC anpcx::system PRIVATE nlohmann_json::nlohmann_json)
 
-anpcx_add_module(build build/Project.cpp build/Build.cpp build/FileApi.cpp build/Script.cpp)
+anpcx_add_module(build build/Project.cpp build/Build.cpp build/FileApi.cpp build/Script.cpp build/Meson.cpp)
+target_include_directories(anpcx_build PRIVATE build)
 target_link_libraries(anpcx_build PUBLIC anpcx::package PRIVATE nlohmann_json::nlohmann_json)

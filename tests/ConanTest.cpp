@@ -417,3 +417,18 @@ TEST_F(Conan, GivenAChangedPackageManifestWhenInstalledAgainThenConanRunsAgain)
 	// Then
 	EXPECT_EQ(CallCount(), 2);
 }
+
+TEST_F(Conan, GivenACrossBuildForMesonWhenInstalledThenReturnsTheCrossFile)
+{
+	// Given
+	SetEnvironment("FAKE_MESON", "cross");
+	auto request = Request();
+	request.isMeson = true;
+
+	// When
+	const auto installed = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(installed.has_value()) << installed.error().message;
+	EXPECT_EQ(installed->toolchain.filename(), "conan_meson_cross.ini");
+}

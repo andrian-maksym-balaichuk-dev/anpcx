@@ -21,6 +21,7 @@ namespace anpcx
 		bool isLocked{ false };
 		bool isOffline{ false };
 		bool isForced{ false }; // run Conan even when an environment for these inputs exists
+		bool isMeson{ false };  // Meson machine files and pkg-config instead of CMake's
 	};
 
 	struct DependencyTarget
@@ -31,7 +32,7 @@ namespace anpcx
 
 	struct Dependencies
 	{
-		std::filesystem::path toolchain;
+		std::filesystem::path toolchain; // or Meson's native or cross file
 		std::vector<DependencyTarget> direct;
 		std::filesystem::path makeDependencies; // conandeps.mk: flags for direct compilation
 		bool isFreshInstall{ false };

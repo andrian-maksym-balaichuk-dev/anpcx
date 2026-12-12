@@ -35,8 +35,26 @@ namespace anpcx
 			return newest;
 		}
 
+		// Meson writes this at setup; no process is needed to read it.
+		Executables ReadMesonExecutables(const Json& targets)
+		{
+			Executables executables;
+			for (const auto& target : targets)
+			{
+				if (target.value("type", "") == "executable")
+				{
+					executables[target.value("name", "")] = target.at("filename").at(0).get<std::string>();
+				}
+			}
+			return executables;
+		}
+
 		Executables ReadExecutables(const fs::path& buildDirectory, const std::string& configuration)
 		{
+			if (const auto meson = Load(buildDirectory / "meson-info/intro-targets.json"); !meson.is_discarded())
+			{
+				return ReadMesonExecutables(meson);
+			}
 			const auto reply = buildDirectory / ".cmake/api/v1/reply";
 			const auto index = Load(NewestIndex(reply));
 			Executables executables;

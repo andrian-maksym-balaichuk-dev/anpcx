@@ -124,6 +124,7 @@ namespace anpcx
 				}
 			}
 			add(request.userToolchain.string());
+			add(request.isMeson ? "meson" : "cmake");
 			for (const auto& [name, value] : EnvironmentWithPrefix("CONAN_"))
 			{
 				add(name);
@@ -145,7 +146,10 @@ namespace anpcx
 			Json stamps = Json::object();
 			const auto add = [&](const fs::path& file) { stamps[file.string()] = FileStamp(file); };
 			add(dependencies.toolchain);
-			add(dependencies.makeDependencies);
+			if (!dependencies.makeDependencies.empty())
+			{
+				add(dependencies.makeDependencies);
+			}
 			for (const auto& folder : folders) { add(fs::path{ folder.get<std::string>() } / "conanmanifest.txt"); }
 			return stamps;
 		}
@@ -156,7 +160,7 @@ namespace anpcx
 		{
 			const auto stamp = Json::parse(ReadFile(stampFile).value_or(""), nullptr, false);
 			if (stamp.is_discarded() || !fs::exists(stamp.value("toolchain", "")) ||
-			    !fs::exists(stamp.value("makeDependencies", "")))
+			    (!stamp.value("makeDependencies", "").empty() && !fs::exists(stamp.value("makeDependencies", ""))))
 			{
 				return std::nullopt;
 			}
@@ -186,7 +190,9 @@ namespace anpcx
 				                                "--output-folder=" + request.output.string(), "--build=missing", "--format=json",
 				                                // never write CMakeUserPresets.json into the source tree
 				                                "-c", "tools.cmake.cmaketoolchain:user_presets=" };
-			for (const auto* const generator : { "CMakeDeps", "CMakeToolchain", "MakeDeps" })
+			const auto generators = request.isMeson ? std::vector{ "PkgConfigDeps", "MesonToolchain" } :
+			                                          std::vector{ "CMakeDeps", "CMakeToolchain", "MakeDeps" };
+			for (const auto* const generator : generators)
 			{
 				if (!recipe.contains(generator))
 				{
@@ -286,9 +292,20 @@ namespace anpcx
 			}
 			ANPCX_TRY(graph, ReadGraph(output));
 			auto& [dependencies, folders] = graph;
-			dependencies.toolchain = FindGenerated(request.output, "conan_toolchain.cmake");
-			dependencies.makeDependencies = FindGenerated(request.output, "conandeps.mk");
-			if (dependencies.toolchain.empty() || dependencies.makeDependencies.empty())
+			if (request.isMeson)
+			{
+				dependencies.toolchain = FindGenerated(request.output, "conan_meson_native.ini");
+				if (dependencies.toolchain.empty())
+				{
+					dependencies.toolchain = FindGenerated(request.output, "conan_meson_cross.ini");
+				}
+			}
+			else
+			{
+				dependencies.toolchain = FindGenerated(request.output, "conan_toolchain.cmake");
+				dependencies.makeDependencies = FindGenerated(request.output, "conandeps.mk");
+			}
+			if (dependencies.toolchain.empty() || (!request.isMeson && dependencies.makeDependencies.empty()))
 			{
 				return Fail("conan did not generate the expected files");
 			}

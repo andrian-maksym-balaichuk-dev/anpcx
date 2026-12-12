@@ -44,6 +44,9 @@ options:
   --preset <name>        CMake configure preset
   --build-dir <dir>      use your own build directory (never wiped)
   --target <name>        build or run one target
+  --provider <name>      conan or vcpkg
+  --system <name>        cmake or meson
+  --generator <name>     CMake generator
   -D<VAR=value>          pass a definition to CMake
   -j <n>                 parallel jobs
   --with <pkg[@version]> dependency for single-file run
@@ -263,6 +266,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
 			static_cast<void>(lock); // held to the end of the scope
 			ANPCX_TRY(request, CreateDependencyRequest(project, options.build));
+			ANPCX_TRY(isVcpkg, IsVcpkgProject(project, options.build));
+			if (isVcpkg && ((command != "sync") || !options.build.provider.empty()))
+			{
+				return Fail("vcpkg installs during `anpcx build`; `" + command + "` is not implemented for it", ErrorKind::NotImplemented);
+			}
 			if (request.conanfile.empty())
 			{
 				std::println("no dependencies managed by anpcx");
@@ -306,16 +314,30 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		// A single file: everything goes to the Anpcx cache; nothing is written next to the file.
 		Result<int> RunFile(const Options& options)
 		{
-			if (!options.build.preset.empty() || !options.build.target.empty() || !options.build.buildDirectory.empty())
+			const auto& build = options.build;
+			if (!build.preset.empty() || !build.target.empty() || !build.buildDirectory.empty() || !build.system.empty() ||
+			    !build.generator.empty() || (!build.provider.empty() && (build.provider != "conan")))
 			{
-				return Fail("--preset, --target and --build-dir do not apply to a single file", ErrorKind::Usage);
+				return Fail("--preset, --target, --build-dir, --system, --generator and vcpkg do not apply to a single file", ErrorKind::Usage);
 			}
 			ANPCX_TRY(script, BuildScript(Operands(options).front(), options.packages, options.build));
 			return RunProgram(script.binary, options.passthrough);
 		}
 
+		Result<int> RunMesonTests(const Options& options, const Report& report)
+		{
+			std::vector<std::string> arguments{ "test", "-C", report.buildDirectory.string(), "--no-rebuild", "--print-errorlogs" };
+			arguments.insert(arguments.end(), options.passthrough.begin(), options.passthrough.end());
+			ANPCX_TRY(code, RunProgram("meson", arguments));
+			return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
+		}
+
 		Result<int> RunTests(const Options& options, const Report& report)
 		{
+			if (fs::exists(report.buildDirectory / "meson-info"))
+			{
+				return RunMesonTests(options, report);
+			}
 			const auto ctest = Which("ctest");
 			if (!ctest)
 			{

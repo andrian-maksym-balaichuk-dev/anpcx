@@ -27,6 +27,7 @@ namespace anpcx
 		fs::path FindRoot(const fs::path& from)
 		{
 			fs::path outermost;
+			fs::path meson; // used only when there is no CMakeLists.txt
 			for (auto directory = from;; directory = directory.parent_path())
 			{
 				if (fs::exists(directory / "anpcx.toml"))
@@ -37,9 +38,13 @@ namespace anpcx
 				{
 					outermost = directory;
 				}
+				if (fs::exists(directory / "meson.build"))
+				{
+					meson = directory;
+				}
 				if (fs::exists(directory / ".git"))
 				{
-					return outermost;
+					return outermost.empty() ? meson : outermost;
 				}
 				if (directory == directory.root_path())
 				{
@@ -47,7 +52,7 @@ namespace anpcx
 				}
 			}
 			// Without a repository boundary, never climb into a directory that may be unrelated.
-			return fs::exists(from / "CMakeLists.txt") ? from : fs::path{};
+			return (fs::exists(from / "CMakeLists.txt") || fs::exists(from / "meson.build")) ? from : fs::path{};
 		}
 
 		std::string Quote(const std::string_view text)
@@ -137,7 +142,8 @@ namespace anpcx
 				notes.push_back(project.error().message);
 				return;
 			}
-			out["kind"] = project->hasCMakeLists ? "cmake" : "anpcx";
+			const auto* const other = project->hasMesonBuild ? "meson" : "anpcx";
+			out["kind"] = project->hasCMakeLists ? "cmake" : other;
 			out["confidence"] = "high";
 			const auto lists = ReadFile(project->root / "CMakeLists.txt").value_or("");
 			if (project->hasCMakeLists && !lists.contains("project("))
@@ -172,6 +178,7 @@ namespace anpcx
 			project.manifest = manifest;
 		}
 		project.hasCMakeLists = fs::exists(project.root / "CMakeLists.txt");
+		project.hasMesonBuild = fs::exists(project.root / "meson.build");
 		project.state = StateDirectory(project.root);
 		return project;
 	}
@@ -185,11 +192,11 @@ namespace anpcx
 		DescribeKind(project, out, notes);
 		if (fs::exists(root / "vcpkg.json"))
 		{
-			notes.push_back("vcpkg is not integrated yet: pass its toolchain with -DCMAKE_TOOLCHAIN_FILE=...");
+			notes.push_back("vcpkg.json is used with CMake when VCPKG_ROOT is set or vcpkg is on PATH");
 		}
 		out["packageManifests"] = ExistingFiles(root, { "conanfile.txt", "conanfile.py", "vcpkg.json" });
 		out["unsupportedBuildSystems"] =
-		    ExistingFiles(root, { "meson.build", "Makefile", "MODULE.bazel", "xmake.lua", "configure.ac", "BUILD.gn" });
+		    ExistingFiles(root, { "Makefile", "MODULE.bazel", "xmake.lua", "configure.ac", "BUILD.gn" });
 		out["presets"] = ReadPresets(root, notes);
 		out["buildDirectories"] = BuildDirectories(root);
 		out["gitSubmodules"] = fs::exists(root / ".gitmodules");
@@ -212,6 +219,43 @@ namespace anpcx
 		return hasConanfile ? "Release" : "";
 	}
 
+	Result<bool> IsMesonBuild(const Project& project, const BuildOptions& options)
+	{
+		if (options.system.empty())
+		{
+			return project.hasMesonBuild && !project.hasCMakeLists;
+		}
+		if ((options.system != "cmake") && (options.system != "meson"))
+		{
+			return Fail("--system is cmake or meson", ErrorKind::Usage);
+		}
+		const auto isMeson = options.system == "meson";
+		if (isMeson ? !project.hasMesonBuild : (!project.hasCMakeLists && !project.IsGenerated()))
+		{
+			return Fail(std::string{ "there is no " } + (isMeson ? "meson.build" : "CMakeLists.txt") + " here");
+		}
+		return isMeson;
+	}
+
+	Result<bool> IsVcpkgProject(const Project& project, const BuildOptions& options)
+	{
+		const auto has = [&](const char* const name) { return fs::exists(project.root / name); };
+		if (options.provider.empty())
+		{
+			return has("vcpkg.json") && !has("conanfile.py") && !has("conanfile.txt") && !project.IsGenerated();
+		}
+		if ((options.provider != "conan") && (options.provider != "vcpkg"))
+		{
+			return Fail("--provider is conan or vcpkg", ErrorKind::Usage);
+		}
+		const auto isVcpkg = options.provider == "vcpkg";
+		if (isVcpkg ? !has("vcpkg.json") : (!has("conanfile.py") && !has("conanfile.txt") && !project.manifest))
+		{
+			return Fail(std::string{ "there is no " } + (isVcpkg ? "vcpkg.json" : "conanfile or anpcx.toml") + " here");
+		}
+		return isVcpkg;
+	}
+
 	Result<DependencyRequest> CreateDependencyRequest(const Project& project, const BuildOptions& options)
 	{
 		const auto config = ConfigName(project, options);
@@ -220,8 +264,15 @@ namespace anpcx
 			                       .isLocked = options.isLocked,
 			                       .isOffline = options.isOffline,
 			                       .isForced = options.isRefreshing };
+		ANPCX_TRY(isMeson, IsMesonBuild(project, options));
+		ANPCX_TRY(isVcpkg, IsVcpkgProject(project, options));
+		request.isMeson = isMeson;
+		if (isVcpkg)
+		{
+			return request; // vcpkg installs while CMake configures
+		}
 		request.output = project.state / "deps" / request.buildType;
-		if (project.hasCMakeLists || !project.manifest)
+		if (!project.IsGenerated() || !project.manifest)
 		{
 			// The project's own manifest is authoritative.
 			for (const auto* const name : { "conanfile.py", "conanfile.txt" })

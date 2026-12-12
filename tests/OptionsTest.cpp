@@ -89,3 +89,19 @@ TEST(Options, GivenOnlyFrozenWhenParsedThenIsLockedAndOffline)
 	EXPECT_TRUE(options->build.isLocked);
 	EXPECT_TRUE(options->build.isOffline);
 }
+
+TEST(Options, GivenToolChoicesWhenParsedThenTheyAreKept)
+{
+	// Given
+	const std::vector<std::string> arguments{ "build", "--provider",  "vcpkg", "--system",
+		                                      "cmake", "--generator", "Ninja" };
+
+	// When
+	const auto options = Parse(arguments);
+
+	// Then
+	ASSERT_TRUE(options.has_value());
+	EXPECT_EQ(options->build.provider, "vcpkg");
+	EXPECT_EQ(options->build.system, "cmake");
+	EXPECT_EQ(options->build.generator, "Ninja");
+}

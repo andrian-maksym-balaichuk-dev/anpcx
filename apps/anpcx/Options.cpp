@@ -52,7 +52,8 @@ namespace anpcx
 		bool IsValueOption(const std::string_view argument)
 		{
 			return (argument == "--preset") || (argument == "--target") || (argument == "--build-dir") ||
-			    (argument == "--with") || (argument == "-j");
+			    (argument == "--with") || (argument == "--provider") || (argument == "--system") ||
+			    (argument == "--generator") || (argument == "-j");
 		}
 
 		Result<> ApplyValue(Options& options, const std::string_view argument, const std::string& value)
@@ -69,6 +70,18 @@ namespace anpcx
 			else if (argument == "--build-dir")
 			{
 				build.buildDirectory = value;
+			}
+			else if (argument == "--provider")
+			{
+				build.provider = value;
+			}
+			else if (argument == "--system")
+			{
+				build.system = value;
+			}
+			else if (argument == "--generator")
+			{
+				build.generator = value;
 			}
 			else if (argument == "--with")
 			{

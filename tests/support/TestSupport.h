@@ -184,6 +184,7 @@ done
 [ "$1" = lock ] && exit 0
 mkdir -p "$out"
 [ -z "$FAKE_NO_FILES" ] && printf '%s\n' "$FAKE_TOOLCHAIN" > "$out/conan_toolchain.cmake"
+[ -z "$FAKE_NO_FILES" ] && printf "[binaries]\n" > "$out/conan_meson_${FAKE_MESON:-native}.ini"
 [ -z "$FAKE_NO_FILES" ] && printf 'CONAN_DEFINES = $(CONAN_DEFINE_FLAG)FROM_CONAN=7\nCONAN_FRAMEWORKS = %s\nCONAN_LIB_DIRS = $(CONAN_LIB_DIR_FLAG)/nowhere\n' "$FAKE_FRAMEWORK" > "$out/conandeps.mk"
 [ -n "$FAKE_GARBAGE" ] && { echo nonsense; exit 0; }
 cat <<JSON
