@@ -374,7 +374,9 @@ namespace anpcx
 		std::string Configuration(const Session& session)
 		{
 			const auto types = CacheValue(session.cache, "CMAKE_CONFIGURATION_TYPES");
-			if (types.empty())
+			// A single-configuration project may cache the variable for its own use.
+			const auto generator = CacheValue(session.cache, "CMAKE_GENERATOR");
+			if (types.empty() || (generator == "Ninja") || generator.ends_with("Makefiles"))
 			{
 				return {};
 			}

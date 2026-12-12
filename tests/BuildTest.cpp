@@ -440,3 +440,16 @@ TEST_F(Build, GivenAPresetWithoutAToolchainWhenDependenciesNeedOneThenBuilds)
 	// Then
 	ASSERT_TRUE(report.has_value()) << report.error().message;
 }
+
+TEST_F(Build, GivenASingleConfigProjectThatCachesConfigurationTypesWhenBuiltThenStaysSingleConfig)
+{
+	// Given
+	CMakeApp("x", "set(CMAKE_CONFIGURATION_TYPES \"Debug;Release\" CACHE STRING \"\")\n");
+
+	// When
+	const auto report = Run();
+
+	// Then
+	ASSERT_TRUE(report.has_value()) << report.error().message;
+	EXPECT_EQ(report->configuration, "");
+}
