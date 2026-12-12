@@ -1,11 +1,11 @@
-#include <cx/core/Sha256.h>
+#include <anpcx/core/Sha256.h>
 
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <format>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{

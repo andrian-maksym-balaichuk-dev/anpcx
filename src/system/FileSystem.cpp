@@ -1,6 +1,6 @@
-#include <cx/system/FileSystem.h>
+#include <anpcx/system/FileSystem.h>
 
-#include <cx/system/Process.h>
+#include <anpcx/system/Process.h>
 
 #include <cerrno>
 #include <fcntl.h>
@@ -9,7 +9,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace Fs = std::filesystem;
 
@@ -69,19 +69,19 @@ namespace Cx
 
 	Fs::path CacheRoot()
 	{
-		if (const auto chosen = GetEnvironment("CX_CACHE_DIR"); !chosen.empty())
+		if (const auto chosen = GetEnvironment("ANPCX_CACHE_DIR"); !chosen.empty())
 		{
 			return Fs::absolute(chosen);
 		}
 		const Fs::path home{ GetEnvironment("HOME") };
 #ifdef __APPLE__
-		return home / "Library/Caches/cx";
+		return home / "Library/Caches/anpcx";
 #else
 		if (const auto cache = GetEnvironment("XDG_CACHE_HOME"); !cache.empty())
 		{
-			return Fs::path{ cache } / "cx";
+			return Fs::path{ cache } / "anpcx";
 		}
-		return home / ".cache/cx";
+		return home / ".cache/anpcx";
 #endif
 	}
 

@@ -7,7 +7,7 @@
 // A failed print may terminate the app.
 int main(int argc, char** argv) // NOLINT(bugprone-exception-escape)
 {
-	using namespace Cx;
+	using namespace Anpcx;
 	try
 	{
 		// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the C entry point
@@ -17,12 +17,12 @@ int main(int argc, char** argv) // NOLINT(bugprone-exception-escape)
 		{
 			return *result;
 		}
-		std::println(stderr, "cx: error: {}", result.error().message);
+		std::println(stderr, "anpcx: error: {}", result.error().message);
 		return static_cast<int>(result.error().kind);
 	}
 	catch (const std::exception& error) // filesystem and JSON errors on malformed input
 	{
-		std::println(stderr, "cx: error: {}", error.what());
+		std::println(stderr, "anpcx: error: {}", error.what());
 		return static_cast<int>(ErrorKind::Environment);
 	}
 }

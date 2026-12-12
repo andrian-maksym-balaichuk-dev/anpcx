@@ -1,7 +1,7 @@
 # Architecture
 
 ```text
-apps/cx  ->  build  ->  package  ->  system  ->  core
+apps/anpcx  ->  build  ->  package  ->  system  ->  core
 ```
 
 | Module | Responsibility |
@@ -10,10 +10,10 @@ apps/cx  ->  build  ->  package  ->  system  ->  core
 | `system` | process spawning (no shell), atomic writes, file lock, cache location. |
 | `package` | Conan: install, lock, skip when inputs are unchanged. |
 | `build` | project discovery, CMake configure and build, File API, ccache statistics. |
-| `apps/cx` | options, commands, output. |
+| `apps/anpcx` | options, commands, output. |
 
-`build` flow: find project → lock `.cx/lock` → Conan (skipped if unchanged) → generate
-CMakeLists for `cx.toml` projects and single files → configure if the fingerprint changed →
+`build` flow: find project → lock `.anpcx/lock` → Conan (skipped if unchanged) → generate
+CMakeLists for `anpcx.toml` projects and single files → configure if the fingerprint changed →
 run Ninja (or `cmake --build`) → read ccache statistics.
 
 There are no abstract provider or adapter interfaces yet: with one implementation each they would

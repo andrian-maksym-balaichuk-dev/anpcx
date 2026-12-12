@@ -1,9 +1,9 @@
 #include <Commands.h>
 #include <Report.h>
 
-#include <cx/build/Build.h>
-#include <cx/system/FileSystem.h>
-#include <cx/system/Process.h>
+#include <anpcx/build/Build.h>
+#include <anpcx/system/FileSystem.h>
+#include <anpcx/system/Process.h>
 
 #include <nlohmann/json.hpp>
 
@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <print>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{
@@ -20,21 +20,21 @@ namespace Cx
 
 		constexpr double BytesPerMib{ 1048576.0 };
 
-		constexpr std::string_view Help{ R"(cx - fast, zero-migration driver for C and C++ builds
+		constexpr std::string_view Help{ R"(anpcx - fast, zero-migration driver for C and C++ builds
 
-usage: cx <command> [options]
+usage: anpcx <command> [options]
 
-  init [name]            create a new project (cx.toml, src/main.cpp)
+  init [name]            create a new project (anpcx.toml, src/main.cpp)
   inspect                describe the project without running anything
-  add <pkg[@version]>    add a dependency to cx.toml     (cx projects)
-  remove <pkg>           remove a dependency             (cx projects)
+  add <pkg[@version]>    add a dependency to anpcx.toml     (anpcx projects)
+  remove <pkg>           remove a dependency             (anpcx projects)
   sync                   install dependencies
-  lock | update          write cx.lock, keeping | re-resolving versions
+  lock | update          write anpcx.lock, keeping | re-resolving versions
   build                  configure if needed, then build
   run [file.cpp] [-- args]   build and run a target or a single file
   test                   build, then run ctest
   profile build          build and report where the time went
-  clean                  remove CX build directories
+  clean                  remove Anpcx build directories
   cache stats | clean    show or clear caches
   doctor | env           show tools and environment
 
@@ -46,7 +46,7 @@ options:
   -D<VAR=value>          pass a definition to CMake
   -j <n>                 parallel jobs
   --with <pkg[@version]> dependency for single-file run
-  --locked               fail instead of changing cx.lock
+  --locked               fail instead of changing anpcx.lock
   --offline              do not contact Conan remotes
   --frozen               --locked and --offline
   --no-cache             do not add a compiler cache
@@ -77,21 +77,21 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto name = operands.empty() ? current.filename().string() : operands.front();
 			if (!IsValidName(name))
 			{
-				return Fail("'" + name + "' is not a valid project name; use `cx init <name>`", ErrorKind::Usage);
+				return Fail("'" + name + "' is not a valid project name; use `anpcx init <name>`", ErrorKind::Usage);
 			}
-			for (const auto* const file : { "cx.toml", "CMakeLists.txt" })
+			for (const auto* const file : { "anpcx.toml", "CMakeLists.txt" })
 			{
 				if (Fs::exists(directory / file))
 				{
-					return Fail(std::string{ file } + " already exists; `cx build` works as it is");
+					return Fail(std::string{ file } + " already exists; `anpcx build` works as it is");
 				}
 			}
-			CX_CHECK(WriteFile(directory / "cx.toml", "[project]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nstandard = 23\n\n[dependencies]\n"));
+			ANPCX_CHECK(WriteFile(directory / "anpcx.toml", "[project]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nstandard = 23\n\n[dependencies]\n"));
 			if (!Fs::exists(directory / "src/main.cpp"))
 			{
-				CX_CHECK(WriteFile(directory / "src/main.cpp", "#include <cstdio>\n\nint main()\n{\n\tstd::puts(\"Hello from " + name + "\");\n}\n"));
+				ANPCX_CHECK(WriteFile(directory / "src/main.cpp", "#include <cstdio>\n\nint main()\n{\n\tstd::puts(\"Hello from " + name + "\");\n}\n"));
 			}
-			std::println("created {}", (directory / "cx.toml").string());
+			std::println("created {}", (directory / "anpcx.toml").string());
 			return 0;
 		}
 
@@ -151,7 +151,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 
 		Result<int> ShowEnvironment(const Options& /*options*/)
 		{
-			std::println("CX_CACHE_DIR={}", CacheRoot().string());
+			std::println("ANPCX_CACHE_DIR={}", CacheRoot().string());
 			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_GENERATOR", "CONAN_HOME" })
 			{
 				std::println("{}={}", name, GetEnvironment(name));
@@ -175,7 +175,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 
 		Result<int> CacheStats()
 		{
-			std::println("cx cache: {} ({:.1f} MiB)", CacheRoot().string(), static_cast<double>(DirectoryBytes(CacheRoot())) / BytesPerMib);
+			std::println("anpcx cache: {} ({:.1f} MiB)", CacheRoot().string(), static_cast<double>(DirectoryBytes(CacheRoot())) / BytesPerMib);
 			const auto ccache = Which("ccache");
 			if (!ccache)
 			{
@@ -194,7 +194,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			if (operands != std::vector<std::string>{ "clean" })
 			{
-				return Fail("usage: cx cache stats|clean", ErrorKind::Usage);
+				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
 			}
 			std::error_code error;
 			for (const auto* const sub : { "run", "projects" }) { Fs::remove_all(CacheRoot() / sub, error); }
@@ -209,35 +209,35 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto operands = Operands(options);
 			if (operands.empty())
 			{
-				return Fail("usage: cx " + command + " <package>...", ErrorKind::Usage);
+				return Fail("usage: anpcx " + command + " <package>...", ErrorKind::Usage);
 			}
-			CX_TRY(project, FindProject(Fs::current_path()));
+			ANPCX_TRY(project, FindProject(Fs::current_path()));
 			if (!project.IsGenerated())
 			{
 				return Fail("this project declares dependencies itself (conanfile.txt/py); edit that file instead");
 			}
-			auto text = ReadFile(project.root / "cx.toml").value_or("");
+			auto text = ReadFile(project.root / "anpcx.toml").value_or("");
 			for (const auto& spec : operands)
 			{
-				CX_TRY(package, ParsePackageSpec(spec));
+				ANPCX_TRY(package, ParsePackageSpec(spec));
 				if (!isAdding && !project.manifest.value_or(Manifest{}).dependencies.contains(package.name))
 				{
 					return Fail(package.name + " is not a dependency");
 				}
 				text = EditDependency(text, package.name, isAdding ? std::optional{ package.version } : std::nullopt);
 			}
-			CX_CHECK(WriteFile(project.root / "cx.toml", text));
-			std::println("updated {}; run `cx sync` or `cx build`", (project.root / "cx.toml").string());
+			ANPCX_CHECK(WriteFile(project.root / "anpcx.toml", text));
+			std::println("updated {}; run `anpcx sync` or `anpcx build`", (project.root / "anpcx.toml").string());
 			return 0;
 		}
 
 		Result<Project> CurrentProject()
 		{
 			const auto current = Fs::current_path();
-			CX_TRY(project, FindProject(current));
+			ANPCX_TRY(project, FindProject(current));
 			if (project.root != current)
 			{
-				std::println(stderr, "cx: project {}", project.root.string());
+				std::println(stderr, "anpcx: project {}", project.root.string());
 			}
 			return project;
 		}
@@ -246,25 +246,25 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		Result<int> Dependency(const Options& options)
 		{
 			const auto& command = options.words.front();
-			CX_TRY(project, CurrentProject());
-			CX_TRY(request, CreateDependencyRequest(project, options.build));
+			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(request, CreateDependencyRequest(project, options.build));
 			if (request.conanfile.empty())
 			{
-				std::println("no dependencies managed by cx");
+				std::println("no dependencies managed by anpcx");
 				return 0;
 			}
 			request.isForced = true;
 			if (command == "sync")
 			{
-				CX_TRY(dependencies, InstallDependencies(request));
+				ANPCX_TRY(dependencies, InstallDependencies(request));
 				std::println("synced {} direct dependencies ({})", dependencies.direct.size(), request.buildType);
 				return 0;
 			}
 			if (options.build.isLocked)
 			{
-				return Fail("`cx " + command + "` changes cx.lock and cannot be --locked", ErrorKind::Usage);
+				return Fail("`anpcx " + command + "` changes anpcx.lock and cannot be --locked", ErrorKind::Usage);
 			}
-			CX_CHECK(LockDependencies(request, command == "lock"));
+			ANPCX_CHECK(LockDependencies(request, command == "lock"));
 			std::println("wrote {}", request.lockfile.string());
 			return 0;
 		}
@@ -273,9 +273,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		{
 			if (!options.build.buildDirectory.empty())
 			{
-				return Fail("cx never deletes a --build-dir; remove it yourself", ErrorKind::Usage);
+				return Fail("anpcx never deletes a --build-dir; remove it yourself", ErrorKind::Usage);
 			}
-			CX_TRY(project, CurrentProject());
+			ANPCX_TRY(project, CurrentProject());
 			std::error_code error;
 			Fs::remove_all(project.state / "build", error);
 			if (error)
@@ -286,12 +286,12 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
-		// A single file: everything goes to the CX cache; nothing is written next to the file.
+		// A single file: everything goes to the Anpcx cache; nothing is written next to the file.
 		Result<int> RunFile(const Options& options)
 		{
-			CX_TRY(project, CreateScriptProject(Operands(options).front(), options.packages));
-			CX_TRY(report, Build(project, options.build));
-			CX_TRY(program, FindExecutable(report.buildDirectory, ""));
+			ANPCX_TRY(project, CreateScriptProject(Operands(options).front(), options.packages));
+			ANPCX_TRY(report, Build(project, options.build));
+			ANPCX_TRY(program, FindExecutable(report.buildDirectory, ""));
 			return RunProgram(program, options.passthrough);
 		}
 
@@ -308,7 +308,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				arguments.insert(arguments.end(), { "-j", std::to_string(options.build.jobs) });
 			}
 			arguments.insert(arguments.end(), options.passthrough.begin(), options.passthrough.end());
-			CX_TRY(code, RunProgram(*ctest, arguments));
+			ANPCX_TRY(code, RunProgram(*ctest, arguments));
 			return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
 		}
 
@@ -317,14 +317,14 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto& command = options.words.front();
 			if ((command == "profile") && (Operands(options) != std::vector<std::string>{ "build" }))
 			{
-				return Fail("usage: cx profile build", ErrorKind::Usage);
+				return Fail("usage: anpcx profile build", ErrorKind::Usage);
 			}
-			CX_TRY(project, CurrentProject());
+			ANPCX_TRY(project, CurrentProject());
 			if ((command == "test") && project.IsGenerated())
 			{
-				return Fail("tests are not supported for cx.toml projects yet", ErrorKind::NotImplemented);
+				return Fail("tests are not supported for anpcx.toml projects yet", ErrorKind::NotImplemented);
 			}
-			CX_TRY(report, Build(project, options.build));
+			ANPCX_TRY(report, Build(project, options.build));
 			if (options.isJson && ((command == "build") || (command == "profile")))
 			{
 				std::println("{}", ToJson(report));
@@ -342,7 +342,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			if (command == "run")
 			{
-				CX_TRY(program, FindExecutable(report.buildDirectory, options.build.target));
+				ANPCX_TRY(program, FindExecutable(report.buildDirectory, options.build.target));
 				return RunProgram(program, options.passthrough);
 			}
 			return 0;
@@ -385,13 +385,13 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		const auto name = options.words.front();
 		if (name == "version")
 		{
-			std::println("cx {}", CX_VERSION);
+			std::println("anpcx {}", ANPCX_VERSION);
 			return 0;
 		}
 		const auto isRunningFile = (name == "run") && (options.words.size() > 1);
 		if (!options.packages.empty() && !isRunningFile)
 		{
-			return Fail("--with only applies to `cx run <file>`", ErrorKind::Usage);
+			return Fail("--with only applies to `anpcx run <file>`", ErrorKind::Usage);
 		}
 		options.build.isLoggingToStderr = options.isJson || (name == "run");
 		if (isRunningFile)
@@ -405,8 +405,8 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		}
 		if (std::ranges::contains(Planned, name))
 		{
-			return Fail("`cx " + name + "` is not implemented yet", ErrorKind::NotImplemented);
+			return Fail("`anpcx " + name + "` is not implemented yet", ErrorKind::NotImplemented);
 		}
-		return Fail("unknown command " + name + " (see `cx --help`)", ErrorKind::Usage);
+		return Fail("unknown command " + name + " (see `anpcx --help`)", ErrorKind::Usage);
 	}
 }

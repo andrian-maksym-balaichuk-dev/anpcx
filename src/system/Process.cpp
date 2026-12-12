@@ -1,4 +1,4 @@
-#include <cx/system/Process.h>
+#include <anpcx/system/Process.h>
 
 #include <array>
 #include <cerrno>
@@ -11,7 +11,7 @@
 
 extern char** environ; // NOLINT(readability-redundant-declaration): not declared by any macOS header
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{
@@ -132,7 +132,7 @@ namespace Cx
 
 	std::string GetEnvironment(const std::string& name)
 	{
-		const auto* const value = std::getenv(name.c_str()); // NOLINT(concurrency-mt-unsafe): cx never calls setenv
+		const auto* const value = std::getenv(name.c_str()); // NOLINT(concurrency-mt-unsafe): anpcx never calls setenv
 		return (value != nullptr) ? value : "";
 	}
 

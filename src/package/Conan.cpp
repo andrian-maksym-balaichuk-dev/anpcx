@@ -1,15 +1,15 @@
-#include <cx/package/Conan.h>
+#include <anpcx/package/Conan.h>
 
-#include <cx/core/Sha256.h>
-#include <cx/system/FileSystem.h>
-#include <cx/system/Process.h>
+#include <anpcx/core/Sha256.h>
+#include <anpcx/system/FileSystem.h>
+#include <anpcx/system/Process.h>
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <optional>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{
@@ -171,17 +171,17 @@ namespace Cx
 
 	Result<Dependencies> InstallDependencies(const DependencyRequest& request)
 	{
-		CX_TRY(conan, FindConan());
+		ANPCX_TRY(conan, FindConan());
 		if (request.isLocked && !Fs::exists(request.lockfile))
 		{
-			return Fail("--locked needs " + request.lockfile.string() + "; create it with `cx lock`");
+			return Fail("--locked needs " + request.lockfile.string() + "; create it with `anpcx lock`");
 		}
 		const auto recipe = ReadFile(request.conanfile);
 		if (!recipe)
 		{
 			return Fail("cannot read " + request.conanfile.string());
 		}
-		const auto stampFile = request.output / "cx-deps.json";
+		const auto stampFile = request.output / "anpcx-deps.json";
 		if (!request.isForced)
 		{
 			if (auto previous = LoadPrevious(stampFile, InputKey(request, *recipe, conan)))
@@ -190,12 +190,12 @@ namespace Cx
 			}
 		}
 		std::string output;
-		CX_TRY(code, Run({ .arguments = InstallArguments(request, *recipe, conan), .capture = &output }));
+		ANPCX_TRY(code, Run({ .arguments = InstallArguments(request, *recipe, conan), .capture = &output }));
 		if (code != 0)
 		{
 			return Fail("conan install failed (see its output above)", ErrorKind::Failed);
 		}
-		CX_TRY(graph, ReadGraph(output));
+		ANPCX_TRY(graph, ReadGraph(output));
 		auto& [dependencies, folders] = graph;
 		dependencies.toolchain = FindToolchain(request.output);
 		if (dependencies.toolchain.empty())
@@ -209,13 +209,13 @@ namespace Cx
 			              { "toolchain", dependencies.toolchain.string() },
 			              { "folders", folders },
 			              { "direct", direct } };
-		CX_CHECK(WriteFile(stampFile, stamp.dump()));
+		ANPCX_CHECK(WriteFile(stampFile, stamp.dump()));
 		return dependencies;
 	}
 
 	Result<> LockDependencies(const DependencyRequest& request, const bool isKeepingPins)
 	{
-		CX_TRY(conan, FindConan());
+		ANPCX_TRY(conan, FindConan());
 		std::vector<std::string> arguments{ conan.string(), "lock", "create", request.conanfile.string(),
 			                                "--lockfile-out=" + request.lockfile.string() };
 		AppendSettings(arguments, request);
@@ -223,7 +223,7 @@ namespace Cx
 		{
 			arguments.insert(arguments.end(), { "--lockfile=" + request.lockfile.string(), "--lockfile-partial" });
 		}
-		CX_TRY(code, Run({ .arguments = arguments, .isStdoutToStderr = true }));
+		ANPCX_TRY(code, Run({ .arguments = arguments, .isStdoutToStderr = true }));
 		if (code != 0)
 		{
 			return Fail("conan lock create failed (see its output above)", ErrorKind::Failed);

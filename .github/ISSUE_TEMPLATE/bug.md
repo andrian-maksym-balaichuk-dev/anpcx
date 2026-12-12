@@ -5,6 +5,6 @@ about: Something behaves wrongly
 
 **Command and output** (add `--json` where supported)
 
-**`cx doctor` output**
+**`anpcx doctor` output**
 
 **Expected**

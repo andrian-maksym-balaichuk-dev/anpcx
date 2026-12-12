@@ -1,13 +1,13 @@
 #pragma once
 
-#include <cx/core/Error.h>
+#include <anpcx/core/Error.h>
 
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 
-namespace Cx
+namespace Anpcx
 {
 	[[nodiscard]] std::optional<std::string> ReadFile(const std::filesystem::path& path);
 
@@ -21,7 +21,7 @@ namespace Cx
 
 	[[nodiscard]] bool IsWritable(const std::filesystem::path& directory);
 
-	// Exclusive between cx processes; blocks until acquired.
+	// Exclusive between anpcx processes; blocks until acquired.
 	class FileLock
 	{
 	public:

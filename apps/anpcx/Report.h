@@ -1,16 +1,16 @@
 #pragma once
 
-#include <cx/build/Build.h>
+#include <anpcx/build/Build.h>
 
 #include <string>
 
-namespace Cx
+namespace Anpcx
 {
-	// One line for `cx build`, `run` and `test`.
+	// One line for `anpcx build`, `run` and `test`.
 	[[nodiscard]] std::string Summary(const Report& report);
 
 	[[nodiscard]] std::string ToJson(const Report& report);
 
-	// `cx profile build`.
+	// `anpcx profile build`.
 	void PrintProfile(const Report& report);
 }

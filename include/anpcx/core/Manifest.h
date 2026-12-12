@@ -1,13 +1,13 @@
 #pragma once
 
-#include <cx/core/Error.h>
+#include <anpcx/core/Error.h>
 
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 
-namespace Cx
+namespace Anpcx
 {
 	struct Manifest
 	{

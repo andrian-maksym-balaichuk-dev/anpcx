@@ -1,13 +1,13 @@
 #include <Report.h>
 
-#include <cx/system/Process.h>
+#include <anpcx/system/Process.h>
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <print>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{
@@ -31,7 +31,7 @@ namespace Cx
 		{
 			if (steps.empty())
 			{
-				std::println("nothing was rebuilt; run `cx clean` first to profile a full build");
+				std::println("nothing was rebuilt; run `anpcx clean` first to profile a full build");
 				return;
 			}
 			std::ranges::sort(steps, std::greater{}, &Step::milliseconds);
@@ -77,7 +77,7 @@ namespace Cx
 
 	std::string Summary(const Report& report)
 	{
-		auto text = std::format("cx: built in {:.2f}s", report.dependencySeconds + report.configureSeconds + report.buildSeconds);
+		auto text = std::format("anpcx: built in {:.2f}s", report.dependencySeconds + report.configureSeconds + report.buildSeconds);
 		text += report.isConfigured ? std::format(" (configure {:.2f}s", report.configureSeconds) :
 		                              std::string{ " (configure skipped" };
 		if (report.hasInstalledDependencies)

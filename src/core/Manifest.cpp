@@ -1,6 +1,6 @@
-#include <cx/core/Manifest.h>
+#include <anpcx/core/Manifest.h>
 
-#include <cx/core/Text.h>
+#include <anpcx/core/Text.h>
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <format>
 #include <vector>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{
@@ -132,7 +132,7 @@ namespace Cx
 				return Fail("expected key = value");
 			}
 			const auto key = Trim(line.substr(0, equals));
-			CX_TRY(value, ParseValue(Trim(line.substr(equals + 1))));
+			ANPCX_TRY(value, ParseValue(Trim(line.substr(equals + 1))));
 			if (section == "project")
 			{
 				return ApplyProject(manifest, key, value);
@@ -208,18 +208,18 @@ namespace Cx
 				section = line.ends_with(']') ? line.substr(1, line.size() - 2) : std::string_view{};
 				if (!std::ranges::contains(Sections, section))
 				{
-					return Fail(std::format("cx.toml:{}: unknown section {}", number, line));
+					return Fail(std::format("anpcx.toml:{}: unknown section {}", number, line));
 				}
 				continue;
 			}
 			if (const auto applied = Apply(manifest, section, line); !applied)
 			{
-				return Fail(std::format("cx.toml:{}: {}", number, applied.error().message));
+				return Fail(std::format("anpcx.toml:{}: {}", number, applied.error().message));
 			}
 		}
 		if (manifest.name.empty())
 		{
-			return Fail("cx.toml: [project] name is required");
+			return Fail("anpcx.toml: [project] name is required");
 		}
 		return manifest;
 	}

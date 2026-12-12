@@ -5,4 +5,4 @@ build-coverage/
 cmake-build-*/
 CMakeUserPresets.json
 .claude/settings.local.json
-.cx/
+.anpcx/

@@ -8,8 +8,8 @@ description: Use when writing, refactoring or reviewing C++ in this repo - namin
 `.clang-format` and `.clang-tidy` enforce much of this. Follow the rest by hand. Existing code wins over a general habit.
 
 ## Files
-- Declarations in `include/cx/`, definitions in `src/`. Only templates and `constexpr` bodies stay in headers.
-- PascalCase names: `include/cx/Turns.h`, `src/Turns.cpp`, `tests/TurnsTest.cpp`.
+- Declarations in `include/anpcx/`, definitions in `src/`. Only templates and `constexpr` bodies stay in headers.
+- PascalCase names: `include/anpcx/Turns.h`, `src/Turns.cpp`, `tests/TurnsTest.cpp`.
 - `#pragma once` in every header.
 - Angle-bracket includes, in blocks separated by one blank line:
   1. `<pch.h>` (only if the project has one), then the file's own header.
@@ -20,7 +20,7 @@ description: Use when writing, refactoring or reviewing C++ in this repo - namin
 ## Naming
 | What | Style | Example |
 |---|---|---|
-| Namespace, type, enum value | PascalCase | `Cx::Turns`, `Turn::Unknown` |
+| Namespace, type, enum value | PascalCase | `Anpcx::Turns`, `Turn::Unknown` |
 | Function | PascalCase, a verb or a question | `Classify`, `HasAny`, `ArrowsOf` |
 | Constant | PascalCase with the unit | `HalfTurnDegrees`, `StraightMaxDegrees` |
 | Local, parameter | camelCase | `fromStart`, `toEnd` |

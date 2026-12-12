@@ -3,7 +3,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Cx
+namespace Anpcx
 {
 	[[nodiscard]] std::string_view Trim(std::string_view text);
 

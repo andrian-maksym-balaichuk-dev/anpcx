@@ -1,12 +1,12 @@
-#include <cx/core/NinjaLog.h>
+#include <anpcx/core/NinjaLog.h>
 
-#include <cx/core/Text.h>
+#include <anpcx/core/Text.h>
 
 #include <array>
 #include <charconv>
 #include <set>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{

@@ -2,7 +2,7 @@
 
 #include <charconv>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{
@@ -105,7 +105,7 @@ namespace Cx
 				{
 					return Fail(argument + " needs a value", ErrorKind::Usage);
 				}
-				CX_CHECK(ApplyValue(options, argument, arguments[++i]));
+				ANPCX_CHECK(ApplyValue(options, argument, arguments[++i]));
 			}
 			else if (argument.starts_with("-D") && (argument.size() > 2))
 			{
@@ -113,7 +113,7 @@ namespace Cx
 			}
 			else if (argument.starts_with('-'))
 			{
-				return Fail("unknown option " + argument + " (see `cx --help`)", ErrorKind::Usage);
+				return Fail("unknown option " + argument + " (see `anpcx --help`)", ErrorKind::Usage);
 			}
 			else
 			{

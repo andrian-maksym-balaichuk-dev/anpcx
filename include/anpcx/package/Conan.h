@@ -1,19 +1,19 @@
 #pragma once
 
-#include <cx/core/Error.h>
+#include <anpcx/core/Error.h>
 
 #include <filesystem>
 #include <string>
 #include <vector>
 
 // One package provider today. An interface is extracted when a second one is implemented.
-namespace Cx
+namespace Anpcx
 {
 	struct DependencyRequest
 	{
-		std::filesystem::path conanfile; // the project's own, or one generated from cx.toml
+		std::filesystem::path conanfile; // the project's own, or one generated from anpcx.toml
 		std::filesystem::path output;    // generators go here
-		std::filesystem::path lockfile;  // cx.lock
+		std::filesystem::path lockfile;  // anpcx.lock
 		std::string buildType;
 		int standard{ 0 }; // 0 = leave to the Conan profile
 		bool isWritingLock{ false };
@@ -37,6 +37,6 @@ namespace Cx
 
 	[[nodiscard]] Result<Dependencies> InstallDependencies(const DependencyRequest& request);
 
-	// Writes cx.lock. Without `isKeepingPins` every version is resolved again.
+	// Writes anpcx.lock. Without `isKeepingPins` every version is resolved again.
 	[[nodiscard]] Result<> LockDependencies(const DependencyRequest& request, bool isKeepingPins);
 }

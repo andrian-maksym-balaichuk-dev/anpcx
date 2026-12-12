@@ -1,13 +1,13 @@
 #pragma once
 
-#include <cx/build/Project.h>
-#include <cx/core/NinjaLog.h>
+#include <anpcx/build/Project.h>
+#include <anpcx/core/NinjaLog.h>
 
 #include <optional>
 #include <string>
 #include <vector>
 
-namespace Cx
+namespace Anpcx
 {
 	struct CacheStatistics
 	{

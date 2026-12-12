@@ -1,14 +1,14 @@
-#include <cx/build/Build.h>
+#include <anpcx/build/Build.h>
 
-#include <cx/core/Sha256.h>
-#include <cx/system/FileSystem.h>
-#include <cx/system/Process.h>
+#include <anpcx/core/Sha256.h>
+#include <anpcx/system/FileSystem.h>
+#include <anpcx/system/Process.h>
 
 #include <chrono>
 #include <cstdlib>
 #include <thread>
 
-namespace Cx
+namespace Anpcx
 {
 	namespace
 	{
@@ -66,7 +66,7 @@ namespace Cx
 
 		Result<> PrepareDirectories(const Session& session)
 		{
-			CX_CHECK(PrepareState(session.project));
+			ANPCX_CHECK(PrepareState(session.project));
 			std::error_code error;
 			std::filesystem::create_directories(session.directory, error);
 			if (error)
@@ -82,13 +82,13 @@ namespace Cx
 			{
 				return Dependencies{};
 			}
-			CX_TRY(request, CreateDependencyRequest(session.project, session.options));
+			ANPCX_TRY(request, CreateDependencyRequest(session.project, session.options));
 			if (request.conanfile.empty())
 			{
 				return Dependencies{};
 			}
 			const auto start = Clock::now();
-			CX_TRY(dependencies, InstallDependencies(request));
+			ANPCX_TRY(dependencies, InstallDependencies(request));
 			report.dependencySeconds = SecondsSince(start);
 			report.hasInstalledDependencies = dependencies.isFreshInstall;
 			return dependencies;
@@ -174,7 +174,7 @@ namespace Cx
 			return inputs;
 		}
 
-		// Everything CX controls. The build system CMake generated re-runs configure by itself
+		// Everything Anpcx controls. The build system CMake generated re-runs configure by itself
 		// when CMakeLists.txt or an included file changes.
 		std::string ConfigureInputs(const Session& session,
 			const std::vector<std::string>& arguments,
@@ -231,7 +231,7 @@ namespace Cx
 			const auto isGenerated =
 				Fs::exists(session.directory / "build.ninja") || Fs::exists(session.directory / "Makefile");
 			return session.cache.empty() || !isGenerated ||
-				(ReadFile(session.directory / "cx-configure.stamp") != Stamp(inputs, session.cache));
+				(ReadFile(session.directory / "anpcx-configure.stamp") != Stamp(inputs, session.cache));
 		}
 
 		Result<> Configure(Session& session, const Dependencies& dependencies, Report& report)
@@ -239,7 +239,7 @@ namespace Cx
 			auto source = session.project.root;
 			if (session.project.IsGenerated())
 			{
-				CX_TRY(generated, GenerateCMakeLists(session.project, dependencies.direct));
+				ANPCX_TRY(generated, GenerateCMakeLists(session.project, dependencies.direct));
 				source = generated;
 			}
 			const auto arguments = ConfigureArguments(session, source, dependencies);
@@ -251,17 +251,17 @@ namespace Cx
 			}
 			std::vector<std::string> command{ session.cmake.string() };
 			command.insert(command.end(), arguments.begin(), arguments.end());
-			// CMake ignores a new CC, CXXFLAGS or compiler on an existing cache, so CX starts its own over.
+			// CMake ignores a new CC, CXXFLAGS or compiler on an existing cache, so Anpcx starts its own over.
 			if (session.isOwned && !session.cache.empty())
 			{
 				command.emplace_back("--fresh");
 			}
-			CX_CHECK(WriteFile(session.directory / ".cmake/api/v1/query/codemodel-v2", ""));
-			const auto stampFile = session.directory / "cx-configure.stamp";
+			ANPCX_CHECK(WriteFile(session.directory / ".cmake/api/v1/query/codemodel-v2", ""));
+			const auto stampFile = session.directory / "anpcx-configure.stamp";
 			std::error_code error;
 			Fs::remove(stampFile, error);
 			const auto start = Clock::now();
-			CX_TRY(code,
+			ANPCX_TRY(code,
 				Run({ .arguments = command,
 					.environment = launcher,
 					.isStdoutToStderr = session.options.isLoggingToStderr }));
@@ -274,7 +274,7 @@ namespace Cx
 			session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
 			if (!session.isUserConfigured)
 			{
-				CX_CHECK(WriteFile(stampFile, Stamp(inputs, session.cache)));
+				ANPCX_CHECK(WriteFile(stampFile, Stamp(inputs, session.cache)));
 			}
 			return {};
 		}
@@ -328,7 +328,7 @@ namespace Cx
 		ReadStatistics(const std::string& launcher, const Environment& environment)
 		{
 			std::string output;
-			CX_TRY(code,
+			ANPCX_TRY(code,
 				Run({ .arguments = { launcher, "--print-log-stats" },
 					.environment = environment,
 					.capture = &output }));
@@ -358,7 +358,7 @@ namespace Cx
 			report.isNinja = CacheValue(session.cache, "CMAKE_GENERATOR").starts_with("Ninja");
 
 			Environment environment;
-			const auto statisticsLog = session.directory / "cx-ccache-stats.log";
+			const auto statisticsLog = session.directory / "anpcx-ccache-stats.log";
 			if (report.compilerCache == "ccache")
 			{
 				std::error_code error;
@@ -368,7 +368,7 @@ namespace Cx
 			const auto ninjaLog = session.directory / ".ninja_log";
 			const auto before = ReadFile(ninjaLog).value_or("");
 			const auto start = Clock::now();
-			CX_TRY(code,
+			ANPCX_TRY(code,
 				Run({ .arguments = BuildCommand(session, report.isNinja),
 					.environment = environment,
 					.isStdoutToStderr = session.options.isLoggingToStderr }));
@@ -383,7 +383,7 @@ namespace Cx
 			}
 			if ((report.compilerCache == "ccache") && Fs::exists(statisticsLog))
 			{
-				CX_TRY(statistics, ReadStatistics(launcher, environment));
+				ANPCX_TRY(statistics, ReadStatistics(launcher, environment));
 				report.statistics = statistics;
 			}
 			return {};
@@ -406,15 +406,15 @@ namespace Cx
 			.cmake = *cmake,
 			.directory = BuildDirectory(project, options),
 			.isOwned = options.buildDirectory.empty() };
-		CX_CHECK(PrepareDirectories(session));
+		ANPCX_CHECK(PrepareDirectories(session));
 		const FileLock lock{ project.state / "lock" };
 		session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
 		session.isUserConfigured = !session.isOwned && !session.cache.empty();
 
 		Report report{ .buildDirectory = session.directory };
-		CX_TRY(dependencies, PrepareDependencies(session, report));
-		CX_CHECK(Configure(session, dependencies, report));
-		CX_CHECK(Compile(session, report));
+		ANPCX_TRY(dependencies, PrepareDependencies(session, report));
+		ANPCX_CHECK(Configure(session, dependencies, report));
+		ANPCX_CHECK(Compile(session, report));
 		report.peakChildKib = PeakChildMemoryKib();
 		return report;
 	}

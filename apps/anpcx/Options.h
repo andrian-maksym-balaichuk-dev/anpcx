@@ -1,12 +1,12 @@
 #pragma once
 
-#include <cx/build/Project.h>
+#include <anpcx/build/Project.h>
 
 #include <span>
 #include <string>
 #include <vector>
 
-namespace Cx
+namespace Anpcx
 {
 	struct Options
 	{

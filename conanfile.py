@@ -2,8 +2,8 @@ from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 
 
-class CxConan(ConanFile):
-    name = "cx"
+class AnpcxConan(ConanFile):
+    name = "anpcx"
     version = "0.1.0"
     package_type = "application"
 
@@ -23,8 +23,8 @@ class CxConan(ConanFile):
 
     def generate(self):
         toolchain = CMakeToolchain(self)
-        toolchain.variables["CX_BUILD_TESTS"] = False
-        toolchain.variables["CX_BUILD_BENCHMARKS"] = False
+        toolchain.variables["ANPCX_BUILD_TESTS"] = False
+        toolchain.variables["ANPCX_BUILD_BENCHMARKS"] = False
         toolchain.generate()
 
         dependencies = CMakeDeps(self)

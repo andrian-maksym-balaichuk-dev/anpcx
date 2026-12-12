@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cx/core/Error.h>
+#include <anpcx/core/Error.h>
 
 #include <filesystem>
 #include <map>
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Cx
+namespace Anpcx
 {
 	using Environment = std::map<std::string, std::string>;
 

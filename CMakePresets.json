@@ -11,7 +11,7 @@
       "hidden": true,
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CX_WARNINGS_AS_ERRORS": "ON"
+        "ANPCX_WARNINGS_AS_ERRORS": "ON"
       }
     },
     {
@@ -20,7 +20,7 @@
       "binaryDir": "${sourceDir}/cmake-build-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CX_BUILD_TESTS": "ON"
+        "ANPCX_BUILD_TESTS": "ON"
       }
     },
     {
@@ -29,7 +29,7 @@
       "binaryDir": "${sourceDir}/cmake-build-release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CX_BUILD_TESTS": "OFF"
+        "ANPCX_BUILD_TESTS": "OFF"
       }
     },
     {
@@ -38,8 +38,8 @@
       "binaryDir": "${sourceDir}/cmake-build-asan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CX_BUILD_TESTS": "ON",
-        "CX_ENABLE_SANITIZERS": "ON"
+        "ANPCX_BUILD_TESTS": "ON",
+        "ANPCX_ENABLE_SANITIZERS": "ON"
       }
     },
     {
@@ -48,8 +48,8 @@
       "binaryDir": "${sourceDir}/cmake-build-tidy",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CX_BUILD_TESTS": "ON",
-        "CX_ENABLE_CLANG_TIDY": "ON"
+        "ANPCX_BUILD_TESTS": "ON",
+        "ANPCX_ENABLE_CLANG_TIDY": "ON"
       }
     }
   ],

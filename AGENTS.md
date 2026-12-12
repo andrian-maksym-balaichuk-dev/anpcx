@@ -5,28 +5,28 @@ Style: [.clang-format](.clang-format), [.clang-tidy](.clang-tidy), [.editorconfi
 
 ## Layout
 
-- `include/cx/<module>/`: public headers.
+- `include/anpcx/<module>/`: public headers.
 - `src/<module>/`: sources. Modules: `core` (no I/O) <- `system` <- `package` <- `build`.
-- `apps/cx/`: the CLI. Parsing, output and the small commands (`init`, `add`, `cache`, `clean`).
+- `apps/anpcx/`: the CLI. Parsing, output and the small commands (`init`, `add`, `cache`, `clean`).
   Move logic into `src/` when a second caller appears.
 - `tests/`: `<Unit>Test.cpp` per unit, `e2e.sh`, `e2e_conan.sh` (network).
-- `benchmarks/`: `std::chrono` program comparing CX with raw CMake.
+- `benchmarks/`: `std::chrono` program comparing anpcx with raw CMake.
 
 ## Commands
 
 ```bash
 cmake --workflow --preset debug   # configure, build, test; also asan, tidy
-tests/e2e_conan.sh cmake-build-release/apps/cx
-cmake --build --preset release --target cx_run_benchmarks   # set -DCX_BENCHMARK_PROJECT first
+tests/e2e_conan.sh cmake-build-release/apps/anpcx
+cmake --build --preset release --target anpcx_run_benchmarks   # set -DANPCX_BENCHMARK_PROJECT first
 ```
 
 On macOS use `CXX=/usr/bin/clang++` with `CXXFLAGS` and `LDFLAGS` unset for `asan`.
 
 ## Code rules
 
-- Namespace `Cx`. Style is in the `cpp-code` skill and `.clang-format`.
+- Namespace `anpcx`. Style is in the `cpp-code` skill and `.clang-format`.
 - Warnings are errors in every preset. A `NOLINT` needs the check name and a reason.
-- Never build a shell command from strings; use `Cx::Run` with an argument vector.
+- Never build a shell command from strings; use `anpcx::Run` with an argument vector.
 - Never skip work unless every input that can change its result is in the fingerprint.
 - Never delete or `--fresh` a directory the user owns.
 - Do not document what is not implemented.
