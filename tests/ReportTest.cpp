@@ -14,7 +14,11 @@ namespace
 			     .configureSeconds = 1,
 			     .compilerCache = "ccache",
 			     .statistics = anpcx::CacheStatistics{ .hits = 2, .misses = 3 },
-			     .steps = std::vector<anpcx::Step>{ { "slow.o", 900 }, { "a.o", 10 }, { "b.obj", 10 }, { "c.pcm", 10 }, { "app", 50 } } };
+			     .steps = std::vector<anpcx::Step>{ { .output = "slow.o", .milliseconds = 900 },
+			                                        { .output = "a.o", .milliseconds = 10 },
+			                                        { .output = "b.obj", .milliseconds = 10 },
+			                                        { .output = "c.pcm", .milliseconds = 10 },
+			                                        { .output = "app", .milliseconds = 50 } } };
 	}
 
 	std::string Profile(const anpcx::Report& report)

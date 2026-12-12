@@ -48,7 +48,12 @@ TEST_F(Script, GivenAPackageWhenBuiltThenUsesConansFlags)
 	// Given
 	File("value.h", "");
 	const auto source = Program("printf(\"%d\", FROM_CONAN);");
-	SetEnvironment("FAKE_TOOLCHAIN", "-stdlib=libc++ _GLIBCXX_USE_CXX11_ABI=0");
+#ifdef __APPLE__
+	const std::string standardLibrary{ "-stdlib=libc++ " };
+#else
+	const std::string standardLibrary; // libc++ is usually not installed
+#endif
+	SetEnvironment("FAKE_TOOLCHAIN", standardLibrary + "_GLIBCXX_USE_CXX11_ABI=0");
 	SetEnvironment("CPPFLAGS", "-DUNUSED_ONE");
 
 	// When

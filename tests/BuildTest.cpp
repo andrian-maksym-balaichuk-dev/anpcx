@@ -156,7 +156,8 @@ TEST_F(Build, GivenAUserBuildDirectoryWhenBuiltThenItIsNotReconfiguredUnlessAske
 	const auto asked = Run({ .buildDirectory = mine, .definitions = { "MORE=1" }, .isLoggingToStderr = true });
 
 	// Then
-	ASSERT_TRUE(plain.has_value() && asked.has_value());
+	ASSERT_TRUE(plain.has_value());
+	ASSERT_TRUE(asked.has_value());
 	EXPECT_FALSE(plain->isConfigured);
 	EXPECT_TRUE(asked->isConfigured);
 	EXPECT_TRUE(anpcx::ReadFile(mine / "CMakeCache.txt").value_or("").contains("KEEP:"));

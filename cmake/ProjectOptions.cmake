@@ -25,6 +25,7 @@ function(anpcx_configure_target target_name)
         -Wswitch-enum -Wnon-virtual-dtor -Wold-style-cast -Wimplicit-fallthrough
         # clang-tidy rejects the `{}` this warning asks for on class members.
         $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wno-missing-designated-field-initializers>
+        $<$<CXX_COMPILER_ID:GNU>:-Wno-missing-field-initializers>
         $<$<BOOL:${ANPCX_WARNINGS_AS_ERRORS}>:-Werror>)
     if(ANPCX_ENABLE_CLANG_TIDY)
         set_target_properties(${target_name} PROPERTIES CXX_CLANG_TIDY "${ANPCX_CLANG_TIDY}")

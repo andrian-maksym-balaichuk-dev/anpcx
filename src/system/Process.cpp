@@ -188,7 +188,7 @@ namespace anpcx
 		constexpr long BytesPerKib{ 1024 };
 		return usage.ru_maxrss / BytesPerKib; // macOS reports bytes, Linux kibibytes
 #else
-		return usage.ru_maxrss;
+		return usage.ru_maxrss; // NOLINT(cppcoreguidelines-pro-type-union-access): glibc declares it in a union
 #endif
 	}
 }
