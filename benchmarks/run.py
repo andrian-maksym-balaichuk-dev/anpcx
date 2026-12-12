@@ -99,8 +99,10 @@ def main():
         def setup(command, cwd=work):
             subprocess.run(command, cwd=cwd, env=env, check=True, capture_output=True, timeout=1800)
 
-        conan = ["conan", "install", ".", "--build=missing", "-s", "build_type=Debug", "-s", "compiler.cppstd=20",
-                 "-g", "CMakeDeps", "-g", "CMakeToolchain", "-c", "tools.cmake.cmaketoolchain:user_presets="]
+        # The arguments anpcx passes to Conan for this conanfile project, so both sides do the same work.
+        conan = ["conan", "install", ".", "--build=missing", "--format=json", "-s", "build_type=Release",
+                 "-g", "CMakeDeps", "-g", "CMakeToolchain", "-g", "MakeDeps",
+                 "-c", "tools.cmake.cmaketoolchain:user_presets=", "--lockfile-out=" + str(work / "direct.lock")]
         setup(["conan", "profile", "detect"])
         setup(conan + ["--output-folder=" + str(work / "direct")], app)
         setup([anpcx, "build"], app)

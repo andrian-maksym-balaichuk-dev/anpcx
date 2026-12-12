@@ -21,6 +21,9 @@ running** (load average 5 to 8), so treat small differences as noise.
 | cached single file, anpcx run | 6.1 | 7.9 | 9.4 | 2 |
 | cached single file with fmt, anpcx run | 12.9 | 16.8 | 21.6 | 3 |
 
+- The `conan install` rows above used a Debug build with C++20 while anpcx resolved Release, so they
+  are not a like-for-like comparison. `benchmarks/run.py` now passes the same settings; the table has
+  not been re-recorded yet.
 - The `sync` gain is anpcx's own: when its recorded inputs are unchanged it does not start Conan.
   It is not a faster Conan, and Conan re-checks things on each run that anpcx takes from its record
   ([known limits](STATUS.md)).
