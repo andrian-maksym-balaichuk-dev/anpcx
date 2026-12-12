@@ -18,6 +18,9 @@ namespace anpcx
 	// `path` with a suffix no other writer uses, for staging next to the target.
 	[[nodiscard]] std::filesystem::path TemporarySibling(const std::filesystem::path& path);
 
+	// Identity of the toolchain behind a compiler: the file, what an Apple shim forwards to, and the SDK.
+	[[nodiscard]] std::string CompilerStamp(const std::filesystem::path& compiler);
+
 	// Identity of an installed tool: resolved path, size and modification time.
 	[[nodiscard]] std::string FileStamp(const std::filesystem::path& path);
 

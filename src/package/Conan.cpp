@@ -100,7 +100,7 @@ namespace anpcx
 				key += part;
 				key += '\0';
 			};
-			add("anpcx env 2"); // bump when what an environment holds changes
+			add("anpcx env 3"); // bump when what an environment holds changes
 			add(recipe);
 			add(ReadFile(request.lockfile).value_or(""));
 			add(request.buildType);
@@ -113,8 +113,16 @@ namespace anpcx
 			}
 			add(ReadTree(ConanHome() / "profiles"));
 			add(ReadTree(ConanHome() / "extensions"));
-			add(GetEnvironment("CC"));
-			add(GetEnvironment("CXX"));
+			// The compiler itself, not only its name: an upgrade in place must reinstall.
+			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
+			{
+				const auto name = GetEnvironment(variable);
+				add(name);
+				if (const auto compiler = Which(name.empty() ? std::string{ fallback } : name))
+				{
+					add(CompilerStamp(*compiler));
+				}
+			}
 			for (const auto& [name, value] : EnvironmentWithPrefix("CONAN_"))
 			{
 				add(name);

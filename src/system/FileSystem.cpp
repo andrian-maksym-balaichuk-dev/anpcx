@@ -66,6 +66,29 @@ namespace anpcx
 		return temporary;
 	}
 
+	std::string CompilerStamp(const fs::path& compiler)
+	{
+		auto stamp = FileStamp(compiler);
+		// On macOS /usr/bin/c++ is a shim: stamp the toolchain it forwards to as well.
+		std::error_code error;
+		auto developer = fs::path{ GetEnvironment("DEVELOPER_DIR") };
+		if (developer.empty())
+		{
+			developer = fs::read_symlink("/var/db/xcode_select_link", error);
+		}
+		if (!developer.empty())
+		{
+			stamp += FileStamp(developer / "usr/bin/clang");
+			stamp += FileStamp(developer / "Toolchains/XcodeDefault.xctoolchain/usr/bin/clang");
+		}
+		for (const auto* const variable : { "SDKROOT", "MACOSX_DEPLOYMENT_TARGET" })
+		{
+			stamp += '\0';
+			stamp += GetEnvironment(variable);
+		}
+		return stamp;
+	}
+
 	std::string FileStamp(const fs::path& path)
 	{
 		std::error_code error;

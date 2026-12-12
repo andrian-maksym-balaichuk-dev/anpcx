@@ -373,3 +373,18 @@ TEST_F(Conan, GivenAnUnusableEnvironmentLockWhenInstalledThenFails)
 	EXPECT_TRUE(again.error().message.contains("cannot lock"));
 }
 
+TEST_F(Conan, GivenAReplacedCompilerWhenInstalledAgainThenConanRunsAgain)
+{
+	// Given
+	SetEnvironment("CXX", Tool("chosen-c++", "true\n").string());
+	const auto request = Request();
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+
+	// When
+	Tool("chosen-c++", "true # upgraded\n");
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+
+	// Then
+	EXPECT_EQ(CallCount(), 2);
+}
+
