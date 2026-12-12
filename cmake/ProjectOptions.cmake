@@ -10,6 +10,14 @@ if(ANPCX_ENABLE_CLANG_TIDY)
     find_program(ANPCX_CLANG_TIDY clang-tidy HINTS /opt/homebrew/opt/llvm/bin REQUIRED)
 endif()
 
+if(ANPCX_ENABLE_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "ANPCX_ENABLE_COVERAGE requires Clang/LLVM tools.")
+    endif()
+    add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+    add_link_options(-fprofile-instr-generate)
+endif()
+
 # Call on every target this project owns. The flags never reach consumers.
 function(anpcx_configure_target target_name)
     target_compile_options(${target_name} PRIVATE

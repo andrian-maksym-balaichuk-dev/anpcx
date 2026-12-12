@@ -9,13 +9,13 @@ Style: [.clang-format](.clang-format), [.clang-tidy](.clang-tidy), [.editorconfi
 - `src/<module>/`: sources. Modules: `core` (no I/O) <- `system` <- `package` <- `build`.
 - `apps/anpcx/`: the CLI. Parsing, output and the small commands (`init`, `add`, `cache`, `clean`).
   Move logic into `src/` when a second caller appears.
-- `tests/`: `<Unit>Test.cpp` per unit, `e2e.sh`, `e2e_conan.sh` (network).
+- `tests/`: `<Unit>Test.cpp` per unit, shared fixtures in `support/`, `e2e.sh`, `e2e_conan.sh` (network).
 - `benchmarks/`: `std::chrono` program comparing anpcx with raw CMake.
 
 ## Commands
 
 ```bash
-cmake --workflow --preset debug   # configure, build, test; also asan, tidy
+cmake --workflow --preset debug   # configure, build, test; also asan, tidy, coverage
 tests/e2e_conan.sh cmake-build-release/apps/anpcx
 cmake --build --preset release --target anpcx_run_benchmarks   # set -DANPCX_BENCHMARK_PROJECT first
 ```

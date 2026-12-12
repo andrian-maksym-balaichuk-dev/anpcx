@@ -1,0 +1,190 @@
+#include <TestSupport.h>
+
+#include <anpcx/build/Script.h>
+
+namespace
+{
+	namespace fs = std::filesystem;
+
+	class Script : public anpcx::test::ConanSandboxTest
+	{
+	protected:
+		static std::string OutputOf(const anpcx::Result<anpcx::Script>& script)
+		{
+			EXPECT_TRUE(script.has_value()) << (script ? "" : script.error().message);
+			std::string output;
+			EXPECT_TRUE(anpcx::Run({ .arguments = { script->binary.string() }, .capture = &output }).has_value());
+			return output;
+		}
+
+		fs::path Program(const std::string& body, const std::string& name = "main.cpp")
+		{
+			return File(name, "#include <stdio.h>\n#include \"value.h\"\nint main() { " + body + " }\n");
+		}
+	};
+}
+
+TEST_F(Script, GivenACompiledScriptWhenBuiltAgainThenTheBinaryIsReusedUntilAHeaderChanges)
+{
+	// Given
+	File("value.h", "#define VALUE 1\n");
+	const auto source = Program("printf(\"%d\", VALUE);");
+	const auto first = anpcx::BuildScript(source, {}, {});
+
+	// When
+	const auto again = anpcx::BuildScript(source, {}, {});
+	File("value.h", "#define VALUE 22\n");
+	const auto changed = anpcx::BuildScript(source, {}, {});
+
+	// Then
+	EXPECT_TRUE(first->isCompiled);
+	EXPECT_FALSE(again->isCompiled);
+	EXPECT_TRUE(changed->isCompiled);
+	EXPECT_EQ(OutputOf(changed), "22");
+}
+
+TEST_F(Script, GivenAPackageWhenBuiltThenUsesConansFlags)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("printf(\"%d\", FROM_CONAN);");
+	SetEnvironment("FAKE_TOOLCHAIN", "-stdlib=libc++ _GLIBCXX_USE_CXX11_ABI=0");
+	SetEnvironment("CPPFLAGS", "-DUNUSED_ONE");
+
+	// When
+	const auto script = anpcx::BuildScript(source, { "demo@1.0" }, { .config = "Release" });
+
+	// Then
+	EXPECT_EQ(OutputOf(script), "7");
+	EXPECT_TRUE(anpcx::ReadFile(Calls()).value_or("").contains("build_type=Release"));
+}
+
+TEST_F(Script, GivenACFileWithMetadataWhenBuiltThenUsesTheCCompiler)
+{
+	// Given
+	File("value.h", "");
+	const auto source = File(
+	    "main.c",
+	    "// /// script\n// [dependencies]\n// demo = \"*\"\n// ///\n#include <stdio.h>\n"
+	    "int main(void) { printf(\"%d %d\", FROM_CONAN, EXTRA); return 0; }\n");
+
+	// When
+	const auto script = anpcx::BuildScript(source, {}, { .definitions = { "EXTRA=3" } });
+
+	// Then
+	EXPECT_EQ(OutputOf(script), "7 3");
+}
+
+TEST_F(Script, GivenAFrameworkFromConanWhenItIsUnknownThenTheLinkFails)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("");
+	SetEnvironment("FAKE_FRAMEWORK", "AnpcxNoSuchFramework");
+
+	// When
+	const auto script = anpcx::BuildScript(source, { "demo" }, {});
+
+	// Then
+	ASSERT_FALSE(script.has_value());
+	EXPECT_EQ(script.error().kind, anpcx::ErrorKind::Failed);
+}
+
+TEST_F(Script, GivenBadInputWhenBuiltThenEachProblemIsReported)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("");
+	const auto broken = File("broken.cpp", "// /// script\nint x;\n");
+
+	// When
+	const auto absent = anpcx::BuildScript(Root() / "absent.cpp", {}, {});
+	const auto badSpec = anpcx::BuildScript(source, { "@" }, {});
+	const auto badMetadata = anpcx::BuildScript(broken, {}, {});
+	SetEnvironment("FAKE_FAIL", "1");
+	const auto conanFailure = anpcx::BuildScript(source, { "demo" }, {});
+	SetEnvironment("CXX", "anpcx-no-such-compiler");
+	const auto noCompiler = anpcx::BuildScript(source, {}, {});
+
+	// Then
+	EXPECT_FALSE(absent.has_value());
+	EXPECT_FALSE(badSpec.has_value());
+	EXPECT_FALSE(badMetadata.has_value());
+	EXPECT_FALSE(conanFailure.has_value());
+	EXPECT_FALSE(noCompiler.has_value());
+}
+
+TEST_F(Script, GivenDefaultCompilersAndAChosenToolchainWhenBuiltThenStillCompiles)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("");
+	SetEnvironment("CC", std::nullopt);
+	SetEnvironment("CXX", std::nullopt);
+	SetEnvironment("DEVELOPER_DIR", std::nullopt);
+
+	// When
+	const auto script = anpcx::BuildScript(source, {}, {});
+
+	// Then
+	EXPECT_TRUE(script.has_value()) << script.error().message;
+}
+
+TEST_F(Script, GivenAnUnusableCacheOrOutputWhenBuiltThenFails)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("");
+	const auto built = anpcx::BuildScript(source, {}, {});
+	File("value.h", "// changed\n");
+	fs::remove(built->binary);
+	fs::create_directories(built->binary / "in-the-way");
+
+	// When
+	const auto blockedOutput = anpcx::BuildScript(source, {}, {});
+	File("plain", "");
+	SetEnvironment("ANPCX_CACHE_DIR", (Root() / "plain").string());
+	const auto blockedCache = anpcx::BuildScript(source, {}, {});
+
+	// Then
+	EXPECT_FALSE(blockedOutput.has_value());
+	EXPECT_FALSE(blockedCache.has_value());
+}
+
+TEST_F(Script, GivenAChosenToolchainWhenItsCompilerChangesThenTheScriptIsRebuilt)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("");
+	File("xcode/usr/bin/clang", "1");
+	SetEnvironment("DEVELOPER_DIR", (Root() / "xcode").string());
+	// The real compiler must not see the fake toolchain directory.
+	auto compiler = anpcx::GetEnvironment("CXX");
+	compiler = compiler.empty() ? "c++" : compiler;
+	SetEnvironment("CXX", Tool("wrapped-c++", "unset DEVELOPER_DIR\nexec \"" + compiler + "\" \"$@\"\n").string());
+	ASSERT_TRUE(anpcx::BuildScript(source, {}, {}).has_value());
+
+	// When
+	File("xcode/usr/bin/clang", "22");
+	const auto rebuilt = anpcx::BuildScript(source, {}, {});
+
+	// Then
+	ASSERT_TRUE(rebuilt.has_value()) << rebuilt.error().message;
+	EXPECT_TRUE(rebuilt->isCompiled);
+}
+
+TEST_F(Script, GivenADeletedBinaryWhenBuiltAgainThenItIsRebuilt)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("");
+	const auto first = anpcx::BuildScript(source, {}, {});
+	fs::remove(first->binary);
+
+	// When
+	const auto second = anpcx::BuildScript(source, {}, {});
+
+	// Then
+	EXPECT_TRUE(second->isCompiled);
+	EXPECT_TRUE(fs::exists(second->binary));
+}
