@@ -295,6 +295,10 @@ namespace anpcx
 			{
 				command = { session.cmake.string(), "--build", session.directory.string() };
 			}
+			if (const auto jobs = ParallelJobs(session, isNinja); jobs != 0)
+			{
+				command.insert(command.end(), { isDirect ? "-j" : "--parallel", std::to_string(jobs) });
+			}
 			if (!session.options.target.empty())
 			{
 				if (!isDirect)
@@ -302,10 +306,6 @@ namespace anpcx
 					command.emplace_back("--target");
 				}
 				command.push_back(session.options.target);
-			}
-			if (const auto jobs = ParallelJobs(session, isNinja); jobs != 0)
-			{
-				command.insert(command.end(), { isDirect ? "-j" : "--parallel", std::to_string(jobs) });
 			}
 			return command;
 		}
