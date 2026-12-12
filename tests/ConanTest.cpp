@@ -402,3 +402,18 @@ TEST_F(Conan, GivenAModifiedGeneratorFileWhenInstalledAgainThenConanRunsAgain)
 	// Then
 	EXPECT_EQ(CallCount(), 2);
 }
+
+TEST_F(Conan, GivenAChangedPackageManifestWhenInstalledAgainThenConanRunsAgain)
+{
+	// Given
+	File("package/conanmanifest.txt", "1");
+	const auto request = Request();
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+
+	// When
+	File("package/conanmanifest.txt", "22");
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+
+	// Then
+	EXPECT_EQ(CallCount(), 2);
+}
