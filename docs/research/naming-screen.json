@@ -1,0 +1,1089 @@
+{
+ "date": "2026-12-12",
+ "names": {
+  "zuvo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 134,
+    "exact": [
+     {
+      "repo": "greglas75/zuvo",
+      "stars": 8,
+      "language": "Shell",
+      "description": "Auto-activating, multi-agent skill ecosystem for Claude Code, Codex, and Cursor. 51 skills, 26 agents, quality gates, kn"
+     },
+     {
+      "repo": "muneeb12011/zuvo",
+      "stars": 5,
+      "language": "Python",
+      "description": "An AI agent that runs your Windows PC like a careful human operator. It reads the screen, acts in real apps, and proves "
+     },
+     {
+      "repo": "0-hello-studios/zuvo",
+      "stars": 0,
+      "language": "HTML",
+      "description": ""
+     }
+    ]
+   }
+  },
+  "kivu": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 596,
+    "exact": []
+   }
+  },
+  "vasko": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 332,
+    "exact": []
+   }
+  },
+  "quorra": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 101,
+    "exact": [
+     {
+      "repo": "quorrajs/Quorra",
+      "stars": 234,
+      "language": "JavaScript",
+      "description": "A full fledged, open-source NodeJS MVC framework"
+     },
+     {
+      "repo": "L1ghtmann/Quorra",
+      "stars": 23,
+      "language": "Logos",
+      "description": "iOS 14's indicator dots for iOS 12 & 13"
+     },
+     {
+      "repo": "tanepiper/quorra",
+      "stars": 15,
+      "language": "JavaScript",
+      "description": "Hapi route handler that makes react-router your isomorphic server side router."
+     },
+     {
+      "repo": "deathbyknowledge/quorra",
+      "stars": 7,
+      "language": "TypeScript",
+      "description": "An intelligent system companion."
+     }
+    ]
+   }
+  },
+  "tarv": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 845,
+    "exact": []
+   }
+  },
+  "brimo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 604,
+    "exact": [
+     {
+      "repo": "s-moffett/brimo",
+      "stars": 3,
+      "language": "Rust",
+      "description": "CDP gateway and security policy layer"
+     }
+    ]
+   }
+  },
+  "velt": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": true,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 3967,
+    "exact": [
+     {
+      "repo": "XingLingQAQ/Velt",
+      "stars": 87,
+      "language": "Rust",
+      "description": "\u4e0d\u5230 1 MB \u7684\u539f\u751f Rust + Direct2D Windows \u4efb\u52a1\u7ba1\u7406\u5668\uff0c\u96c6\u6210\u5185\u5b58\u6e05\u7406\u3001\u6587\u4ef6\u5360\u7528\u6392\u67e5\u3001\u684c\u9762\u6d6e\u7a97\u4e0e\u5386\u53f2\u56de\u6eaf"
+     }
+    ]
+   }
+  },
+  "kelvo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 130,
+    "exact": [
+     {
+      "repo": "seyhankokcu/kelvo",
+      "stars": 2,
+      "language": "Rust",
+      "description": "Control smart lights on your local network from Linux, without a cloud. A fast daemon (kelvod) and a CLI (kelvoctl) for "
+     }
+    ]
+   }
+  },
+  "ostra": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 1176,
+    "exact": []
+   }
+  },
+  "ferrix": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": false,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 136,
+    "exact": [
+     {
+      "repo": "mehranTaslimi/Ferrix",
+      "stars": 82,
+      "language": "TypeScript",
+      "description": "Fast, modern, cross-platform download manager built with Rust and Tauri, supports resumable downloads, clean UI, and bla"
+     },
+     {
+      "repo": "DavidLiedle/Ferrix",
+      "stars": 34,
+      "language": "Rust",
+      "description": "Ferrix: A Terminal Multiplexer in Rust"
+     },
+     {
+      "repo": "ferrix-os/ferrix",
+      "stars": 14,
+      "language": "Rust",
+      "description": "Experimental Rust operating system running unmodified Linux apps on its own kernel, with restartable userland drivers an"
+     },
+     {
+      "repo": "Bezerra00/Ferrix",
+      "stars": 9,
+      "language": "Rust",
+      "description": "Fast async port scanner in Rust"
+     }
+    ]
+   }
+  },
+  "zyra": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 1833,
+    "exact": []
+   }
+  },
+  "pravo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 965,
+    "exact": []
+   }
+  },
+  "kovan": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": true,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 506,
+    "exact": [
+     {
+      "repo": "vertexclique/kovan",
+      "stars": 126,
+      "language": "Rust",
+      "description": "High-performance wait-free memory reclamation for wait-free data structures (ASMR). Bounded memory usage, predictable la"
+     }
+    ]
+   }
+  },
+  "lumo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": true,
+   "pypi": true,
+   "npm": true,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 9654,
+    "exact": [
+     {
+      "repo": "anmonteiro/lumo",
+      "stars": 1871,
+      "language": "Clojure",
+      "description": "Fast, cross-platform, standalone ClojureScript environment"
+     }
+    ]
+   }
+  },
+  "vexa": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 1980,
+    "exact": [
+     {
+      "repo": "Vexa-ai/vexa",
+      "stars": 3076,
+      "language": "Python",
+      "description": "Open-source meeting transcription API for Google Meet, Microsoft Teams & Zoom. Auto-join bots, real-time WebSocket trans"
+     },
+     {
+      "repo": "mmert11/vexa",
+      "stars": 125,
+      "language": "C++",
+      "description": "x86-64 Symbolic Execution & LLVM IR Lifting Framework for Deobfuscation"
+     }
+    ]
+   }
+  },
+  "kuznia": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 91,
+    "exact": []
+   }
+  },
+  "koval": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 3371,
+    "exact": []
+   }
+  },
+  "yarvo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 13,
+    "exact": [
+     {
+      "repo": "ahmadrezajahanii/yarvo",
+      "stars": 0,
+      "language": "HTML",
+      "description": "Your Life. One Companion."
+     }
+    ]
+   }
+  },
+  "zelm": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 202,
+    "exact": []
+   }
+  },
+  "orvix": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 382,
+    "exact": [
+     {
+      "repo": "ish4ra/Orvix",
+      "stars": 16,
+      "language": "Dart",
+      "description": "A cross-platform cinematic media platform built with Flutter, featuring movie and TV discovery, configurable multi-provi"
+     },
+     {
+      "repo": "lightningpixel/orvix",
+      "stars": 14,
+      "language": "TypeScript",
+      "description": "A token-saving CLI for AI coding agents: query symbols and call graphs instead of grepping and reading files"
+     },
+     {
+      "repo": "abbasmir12/orvix",
+      "stars": 3,
+      "language": "TypeScript",
+      "description": "A self-organizing AI engineering company that creates dynamic specialist on-demand to plan, build, negotiate and ship so"
+     }
+    ]
+   }
+  },
+  "tovik": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 19,
+    "exact": [
+     {
+      "repo": "toviksiton/tovik",
+      "stars": 0,
+      "language": "Swift",
+      "description": ""
+     },
+     {
+      "repo": "sparc-coop/tovik",
+      "stars": 0,
+      "language": "JavaScript",
+      "description": "Tovik - Your site, multilingual in minutes "
+     }
+    ]
+   }
+  },
+  "relvo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 31,
+    "exact": [
+     {
+      "repo": "YaFanny6/Relvo",
+      "stars": 0,
+      "language": null,
+      "description": "Relvo"
+     },
+     {
+      "repo": "miracletsaka/relvo",
+      "stars": 0,
+      "language": "TypeScript",
+      "description": "official relvo frontend"
+     },
+     {
+      "repo": "PascalKraupner/relvo",
+      "stars": 0,
+      "language": "Go",
+      "description": "Terminal database browser for MySQL and MariaDB"
+     }
+    ]
+   }
+  },
+  "skarb": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 349,
+    "exact": [
+     {
+      "repo": "skarb/skarb",
+      "stars": 4,
+      "language": "Ruby",
+      "description": "An experimental Ruby to C compiler."
+     }
+    ]
+   }
+  },
+  "vatra": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 170,
+    "exact": [
+     {
+      "repo": "RazvanR1/Vatra",
+      "stars": 39,
+      "language": "Python",
+      "description": "Vatra \u2013 the local brain for Home Assistant: learns your habits, spots what\u2019s unusual, cleans up dead devices, Jarvis by "
+     },
+     {
+      "repo": "Zmirzz/vatra",
+      "stars": 2,
+      "language": "Rust",
+      "description": "A calm desktop assistant that brings your AI tools together"
+     }
+    ]
+   }
+  },
+  "rukh": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 779,
+    "exact": []
+   }
+  },
+  "klyn": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 383,
+    "exact": []
+   }
+  },
+  "varto": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 263,
+    "exact": []
+   }
+  },
+  "mavka": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 122,
+    "exact": [
+     {
+      "repo": "mavka-ukr/mavka",
+      "stars": 88,
+      "language": "Shell",
+      "description": "\u0421\u0443\u0447\u0430\u0441\u043d\u0430 \u0443\u043a\u0440\u0430\u0457\u043d\u0441\u044c\u043a\u0430 \u043c\u043e\u0432\u0430 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u0443\u0432\u0430\u043d\u043d\u044f"
+     },
+     {
+      "repo": "MozgAI/MavKa",
+      "stars": 9,
+      "language": "Shell",
+      "description": "AI bot for Telegram. Free, self-hosted, 5 min setup."
+     },
+     {
+      "repo": "bugewuge/Mavka",
+      "stars": 5,
+      "language": null,
+      "description": "A modern interactive Dynamic Island for Windows with a Ukrainian soul \ud83d\udc99\ud83d\udc9b"
+     }
+    ]
+   }
+  },
+  "zorya": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 158,
+    "exact": [
+     {
+      "repo": "doitintl/zorya",
+      "stars": 145,
+      "language": "JavaScript",
+      "description": "Google Cloud Instance Scheduler helping to reduce costs by 60% on average for non-production environments."
+     },
+     {
+      "repo": "Ledger-Donjon/zorya",
+      "stars": 57,
+      "language": "Rust",
+      "description": "Zorya: Automated Concolic Execution Engine optimized for Go Binaries analysis, using Ghidra's P-Code as IR, and written "
+     },
+     {
+      "repo": "mihaipora/zorya",
+      "stars": 5,
+      "language": "TypeScript",
+      "description": "NanoClaw based personal assistant preconfigured for bringing order into inboxes"
+     }
+    ]
+   }
+  },
+  "zyvro": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 37,
+    "exact": [
+     {
+      "repo": "xansar1/zyvro",
+      "stars": 3,
+      "language": "HTML",
+      "description": ""
+     }
+    ]
+   }
+  },
+  "kovra": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": false,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 52,
+    "exact": [
+     {
+      "repo": "Bersulang/kovra",
+      "stars": 5,
+      "language": "TypeScript",
+      "description": "Local process & git worktree control center with built-in Rust MCP server & CLI for AI coding agents \u2014 zero port conflic"
+     }
+    ]
+   }
+  },
+  "tavro": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 91,
+    "exact": [
+     {
+      "repo": "TavroOrg/tavro",
+      "stars": 9,
+      "language": "TypeScript",
+      "description": "Open Source Platform to support agent adoption at scale"
+     }
+    ]
+   }
+  },
+  "fuvo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 23,
+    "exact": [
+     {
+      "repo": "ridge1100/fuvo",
+      "stars": 0,
+      "language": null,
+      "description": "content"
+     }
+    ]
+   }
+  },
+  "velbo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 22,
+    "exact": []
+   }
+  },
+  "kestro": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 73,
+    "exact": [
+     {
+      "repo": "techlinn/kestro",
+      "stars": 21,
+      "language": "Rust",
+      "description": "Static x86/x64 disassembler that isn't fooled by anti-disassembly tricks"
+     },
+     {
+      "repo": "Starz099/kestro",
+      "stars": 5,
+      "language": "TypeScript",
+      "description": "Platform to practice typing speed for code, not just text. Helps developers build muscle memory for syntax using a smoot"
+     }
+    ]
+   }
+  },
+  "druv": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 552,
+    "exact": [
+     {
+      "repo": "prinzpiuz/Druv",
+      "stars": 6,
+      "language": "Python",
+      "description": "My HomeLab"
+     }
+    ]
+   }
+  },
+  "kumi": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 2218,
+    "exact": [
+     {
+      "repo": "RwandanMtGorilla/Kumi",
+      "stars": 164,
+      "language": "Python",
+      "description": "A Knowledge Base Testing Tool Utilizing Heatmap Visualization"
+     },
+     {
+      "repo": "amuta/kumi",
+      "stars": 74,
+      "language": "Ruby",
+      "description": "Kumi is a declarative rules-and-calculation DSL for Ruby that staticaly analyzes and compiles your business logic."
+     }
+    ]
+   }
+  },
+  "vyro": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": true,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 1708,
+    "exact": [
+     {
+      "repo": "tserg/vyro",
+      "stars": 30,
+      "language": "Python",
+      "description": "Vyro - Vyper to Cairo transpiler for the Ethereum and StarkNet ecosystems."
+     }
+    ]
+   }
+  },
+  "tessk": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": false,
+   "npm": false,
+   "crates": false,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": false,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 47,
+    "exact": [
+     {
+      "repo": "Rustem200/tessk",
+      "stars": 0,
+      "language": "TypeScript",
+      "description": ""
+     },
+     {
+      "repo": "AhmedMamdou7/tessk",
+      "stars": 0,
+      "language": null,
+      "description": ""
+     }
+    ]
+   }
+  },
+  "rivet": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": true,
+   "pypi": true,
+   "npm": true,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": true,
+   "debian": true,
+   "github": {
+    "total": 1859,
+    "exact": [
+     {
+      "repo": "rivet-dev/rivet",
+      "stars": 7066,
+      "language": "Rust",
+      "description": "The orchestrator for agentic workloads. A fast, high-density and scalable orchestrator for every workload an agent needs"
+     },
+     {
+      "repo": "Ironclad/rivet",
+      "stars": 4744,
+      "language": "TypeScript",
+      "description": "The open-source visual AI programming environment and TypeScript library"
+     }
+    ]
+   }
+  },
+  "orzo": {
+   "local_command": false,
+   "brew_formula": false,
+   "brew_cask": false,
+   "pypi": true,
+   "npm": true,
+   "crates": true,
+   "vcpkg": false,
+   "conan_center": false,
+   "domain_dev_registered": true,
+   "domain_com_registered": true,
+   "aur": false,
+   "debian": false,
+   "github": {
+    "total": 133,
+    "exact": [
+     {
+      "repo": "martinschneider/orzo",
+      "stars": 4,
+      "language": "Java",
+      "description": "Java compiler written in Java"
+     },
+     {
+      "repo": "luchiniatwork/orzo",
+      "stars": 2,
+      "language": "Clojure",
+      "description": "Collection of composable functions for easily setting up any version strategy for your project."
+     },
+     {
+      "repo": "hpcgroup/orzo",
+      "stars": 2,
+      "language": "C++",
+      "description": "rank-select data structure with Elias-Fano encoded L2 indices"
+     }
+    ]
+   }
+  }
+ }
+}
