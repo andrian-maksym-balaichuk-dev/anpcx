@@ -23,6 +23,12 @@ namespace anpcx
 			return home.empty() ? fs::path{ GetEnvironment("HOME") } / ".conan2" : fs::path{ home };
 		}
 
+		// Conan's cache is not safe for concurrent use, so anpcx processes take turns.
+		fs::path ConanLock()
+		{
+			return ConanHome() / "anpcx.lock";
+		}
+
 		Result<fs::path> FindConan()
 		{
 			const auto conan = Which("conan");
@@ -94,6 +100,7 @@ namespace anpcx
 				key += part;
 				key += '\0';
 			};
+			add("anpcx env 2"); // bump when what an environment holds changes
 			add(recipe);
 			add(ReadFile(request.lockfile).value_or(""));
 			add(request.buildType);
@@ -125,6 +132,7 @@ namespace anpcx
 
 		// A finished environment, if all of it still exists.
 		std::optional<Installed> Load(const fs::path& stampFile)
+		try
 		{
 			const auto stamp = Json::parse(ReadFile(stampFile).value_or(""), nullptr, false);
 			if (stamp.is_discarded() || !fs::exists(stamp.value("toolchain", "")) ||
@@ -145,6 +153,10 @@ namespace anpcx
 				installed.dependencies.direct.push_back({ .findName = entry.at(0), .target = entry.at(1) });
 			}
 			return installed;
+		}
+		catch (const Json::exception&) // a damaged record is a cache miss
+		{
+			return std::nullopt;
 		}
 
 		std::vector<std::string> InstallArguments(const DependencyRequest& request, const std::string& recipe, const fs::path& conan)
@@ -237,6 +249,7 @@ namespace anpcx
 		Install(const DependencyRequest& request, const std::string& recipe, const fs::path& conan, const fs::path& stamp)
 		{
 			std::string output;
+			const FileLock conanCache{ ConanLock() };
 			ANPCX_TRY(code, Run({ .arguments = InstallArguments(request, recipe, conan), .capture = &output }));
 			if (code != 0)
 			{
@@ -284,6 +297,10 @@ namespace anpcx
 			const auto key = InputKey(request, recipe, conan);
 			const auto stamp = root / (key + ".json");
 			const FileLock lock{ root / (key + ".lock") };
+			if (!lock.IsLocked())
+			{
+				return Fail("cannot lock " + (root / (key + ".lock")).string());
+			}
 			if (!request.isForced)
 			{
 				if (const auto existing = Load(stamp))
@@ -292,9 +309,14 @@ namespace anpcx
 				}
 			}
 			auto shared = request;
+			// Never rewrite an environment in place: another project's build may be reading it.
+			// shortcut: replaced directories stay until `anpcx cache clean`; collect by reachability if they add up.
 			shared.output = root / "generators" / key;
+			for (auto generation = 2; fs::exists(shared.output); ++generation)
+			{
+				shared.output = root / "generators" / (key + "-" + std::to_string(generation));
+			}
 			fs::remove(stamp, error);
-			fs::remove_all(shared.output, error);
 			ANPCX_TRY(installed, Install(shared, recipe, conan, stamp));
 			ANPCX_TRY(dependencies, Publish(request, installed));
 			// The next run of this project sees the new lockfile, so file the environment under that key too.
@@ -339,6 +361,7 @@ namespace anpcx
 		{
 			arguments.insert(arguments.end(), { "--lockfile=" + request.lockfile.string(), "--lockfile-partial" });
 		}
+		const FileLock conanCache{ ConanLock() };
 		ANPCX_TRY(code, Run({ .arguments = arguments, .isStdoutToStderr = true }));
 		if (code != 0)
 		{

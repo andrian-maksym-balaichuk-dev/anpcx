@@ -386,7 +386,13 @@ namespace anpcx
 			             .directory = BuildDirectory(project, options),
 			             .isOwned = options.buildDirectory.empty() };
 		ANPCX_CHECK(PrepareDirectories(session));
+		// Best effort: with no usable cache there is nothing in it to protect.
+		const FileLock inUse{ CacheUseLock(), FileLock::Mode::Shared };
 		const FileLock lock{ project.state / "lock" };
+		if (!lock.IsLocked())
+		{
+			return Fail("cannot lock " + (project.state / "lock").string());
+		}
 		session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
 		session.isUserConfigured = !session.isOwned && !session.cache.empty();
 

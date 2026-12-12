@@ -258,6 +258,7 @@ namespace anpcx
 	{
 		ANPCX_TRY(source, ReadSource(file, packages));
 		ANPCX_TRY(compiler, FindCompiler(source.isC));
+		const FileLock inUse{ CacheUseLock(), FileLock::Mode::Shared };
 
 		// One directory per file holds its lockfile and binaries.
 		const auto directory = CacheRoot() / "scripts" / Sha256(source.path.string()).substr(0, IdentityLength);
@@ -267,6 +268,8 @@ namespace anpcx
 		{
 			return Fail("cannot create " + directory.string() + ": " + error.message());
 		}
+		// Runs of one file share a conanfile and lockfile here, and need compiling only once.
+		const FileLock lock{ directory / "lock" };
 		ANPCX_TRY(flags, CollectFlags(source, options, directory));
 
 		Arguments command{ compiler.first.string() };

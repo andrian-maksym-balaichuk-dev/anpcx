@@ -2,6 +2,7 @@
 
 #include <anpcx/core/Error.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -21,18 +22,34 @@ namespace anpcx
 
 	[[nodiscard]] bool IsWritable(const std::filesystem::path& directory);
 
-	// Exclusive between anpcx processes; blocks until acquired.
+	// Held between anpcx processes; blocks until acquired.
 	class FileLock
 	{
 	public:
-		explicit FileLock(const std::filesystem::path& path);
+		enum class Mode : std::uint8_t
+		{
+			Exclusive,
+			Shared
+		};
+
+		explicit FileLock(const std::filesystem::path& path, Mode mode = Mode::Exclusive);
 		~FileLock();
 		FileLock(const FileLock&) = delete;
 		FileLock& operator=(const FileLock&) = delete;
 		FileLock(FileLock&&) = delete;
 		FileLock& operator=(FileLock&&) = delete;
 
+		// False when the lock file cannot be opened or locked.
+		[[nodiscard]] bool IsLocked() const
+		{
+			return m_isLocked;
+		}
+
 	private:
 		int m_descriptor;
+		bool m_isLocked{ false };
 	};
+
+	// Shared while cached files are in use; exclusive to delete them.
+	[[nodiscard]] std::filesystem::path CacheUseLock();
 }

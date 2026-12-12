@@ -311,3 +311,64 @@ TEST_F(Conan, GivenOfflineWhenUpdatingThenConanIsNotAskedToUpdate)
 	ASSERT_TRUE(locked.has_value()) << locked.error().message;
 	EXPECT_FALSE(anpcx::ReadFile(Calls()).value_or("").contains("--update"));
 }
+
+TEST_F(Conan, GivenAForcedInstallWhenAnEarlierEnvironmentIsInUseThenItsFilesStay)
+{
+	// Given
+	auto request = Request();
+	request.isWritingLock = false; // both installs then describe the same environment
+	const auto first = anpcx::InstallDependencies(request);
+
+	// When
+	request.isForced = true;
+	const auto second = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(second.has_value()) << second.error().message;
+	EXPECT_NE(second->toolchain, first->toolchain);
+	EXPECT_TRUE(fs::exists(first->toolchain));
+}
+
+TEST_F(Conan, GivenADamagedRecordWhenInstalledAgainThenConanRunsAgain)
+{
+	// Given
+	const auto request = Request();
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+	for (const auto& entry : fs::directory_iterator{ Root() / "cache/envs" })
+	{
+		if (entry.path().extension() == ".json")
+		{
+			File("cache/envs/" + entry.path().filename().string(), R"({"toolchain": 1})");
+		}
+	}
+
+	// When
+	const auto again = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(again.has_value()) << again.error().message;
+	EXPECT_EQ(CallCount(), 2);
+}
+
+TEST_F(Conan, GivenAnUnusableEnvironmentLockWhenInstalledThenFails)
+{
+	// Given
+	auto request = Request();
+	request.isWritingLock = false;
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+	for (const auto& entry : fs::directory_iterator{ Root() / "cache/envs" })
+	{
+		if (entry.path().extension() == ".lock")
+		{
+			fs::remove(entry.path());
+			fs::create_directory(entry.path()); // a directory cannot be opened for locking
+		}
+	}
+
+	// When
+	const auto again = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_FALSE(again.has_value());
+	EXPECT_TRUE(again.error().message.contains("cannot lock"));
+}

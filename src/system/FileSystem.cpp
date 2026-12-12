@@ -90,11 +90,25 @@ namespace anpcx
 		return access(directory.c_str(), W_OK) == 0;
 	}
 
-	FileLock::FileLock(const fs::path& path)
+	fs::path CacheUseLock()
+	{
+		std::error_code error;
+		fs::create_directories(CacheRoot(), error);
+		return CacheRoot() / "use.lock";
+	}
+
+	FileLock::FileLock(const fs::path& path, const Mode mode)
 	: // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open is the POSIX interface
 	  m_descriptor{ open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644) }
 	{
-		while ((m_descriptor >= 0) && (flock(m_descriptor, LOCK_EX) != 0) && (errno == EINTR)) {}
+		if (m_descriptor < 0)
+		{
+			return;
+		}
+		const auto operation = (mode == Mode::Shared) ? LOCK_SH : LOCK_EX;
+		auto status = 0;
+		while (((status = flock(m_descriptor, operation)) != 0) && (errno == EINTR)) {}
+		m_isLocked = status == 0;
 	}
 
 	FileLock::~FileLock()

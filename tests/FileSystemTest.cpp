@@ -73,16 +73,29 @@ TEST_F(FileSystem, GivenNoOverrideWhenAskedForTheCacheThenUsesTheUserDirectory)
 	EXPECT_EQ(root.filename(), "anpcx");
 }
 
-TEST_F(FileSystem, GivenALockFileThatCannotBeOpenedWhenLockedThenDoesNothing)
+TEST_F(FileSystem, GivenALockFileThatCannotBeOpenedWhenLockedThenSaysSo)
 {
 	// Given
 	const auto path = Root() / "absent/lock";
 
 	// When
-	{
-		const anpcx::FileLock lock{ path };
-	}
+	const anpcx::FileLock lock{ path };
 
 	// Then
+	EXPECT_FALSE(lock.IsLocked());
 	EXPECT_FALSE(fs::exists(path));
+}
+
+TEST_F(FileSystem, GivenASharedLockWhenSharedAgainThenBothHoldIt)
+{
+	// Given
+	const auto path = Root() / "lock";
+	const anpcx::FileLock first{ path, anpcx::FileLock::Mode::Shared };
+
+	// When
+	const anpcx::FileLock second{ path, anpcx::FileLock::Mode::Shared };
+
+	// Then
+	EXPECT_TRUE(first.IsLocked());
+	EXPECT_TRUE(second.IsLocked());
 }

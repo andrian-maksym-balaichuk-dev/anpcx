@@ -363,3 +363,18 @@ TEST_F(Build, GivenNoCompilerCacheInstalledWhenBuiltThenNoLauncherIsUsed)
 	ASSERT_TRUE(report.has_value()) << report.error().message;
 	EXPECT_EQ(report->compilerCache, "");
 }
+
+TEST_F(Build, GivenAnUnusableProjectLockWhenBuiltThenFails)
+{
+	// Given
+	CMakeApp();
+	std::filesystem::create_directories(Root() / ".anpcx/lock"); // a directory cannot be opened for locking
+	const auto project = anpcx::FindProject(Root());
+
+	// When
+	const auto report = anpcx::Build(*project, {});
+
+	// Then
+	ASSERT_FALSE(report.has_value());
+	EXPECT_TRUE(report.error().message.contains("cannot lock"));
+}
