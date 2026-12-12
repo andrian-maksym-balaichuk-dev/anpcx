@@ -9,6 +9,19 @@ namespace
 	class Script : public anpcx::test::ConanSandboxTest
 	{
 	protected:
+		// libvalue.a whose value() returns `value`.
+		void Library(const std::string& value)
+		{
+			File("value.c", "int value(void) { return " + value + "; }\n");
+			ASSERT_EQ(anpcx::Run({ .arguments = { "cc", "-c", "value.c", "-o", "value.o" } }), 0);
+			ASSERT_EQ(anpcx::Run({ .arguments = { "ar", "rcs", "libvalue.a", "value.o" } }), 0);
+		}
+
+		fs::path ProgramUsingLibrary()
+		{
+			return File("main.c", "#include <stdio.h>\nint value(void);\nint main(void) { printf(\"%d\", value()); }\n");
+		}
+
 		static std::string OutputOf(const anpcx::Result<anpcx::Script>& script)
 		{
 			EXPECT_TRUE(script.has_value()) << (script ? "" : script.error().message);
@@ -233,4 +246,45 @@ TEST_F(Script, GivenAReadOnlyOutputDirectoryWhenRebuiltThenFails)
 	// Then
 	ASSERT_FALSE(rebuilt.has_value());
 	EXPECT_TRUE(rebuilt.error().message.contains("cannot create"));
+}
+
+TEST_F(Script, GivenALinkedLibraryWhenItChangesThenTheScriptIsRebuilt)
+{
+	// Given
+	Library("1");
+	const auto source = ProgramUsingLibrary();
+	SetEnvironment("LDFLAGS", "-L. -lvalue"); // the sandbox path has spaces
+	const auto first = anpcx::BuildScript(source, {}, {});
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+
+	// When
+	const auto again = anpcx::BuildScript(source, {}, {});
+	Library("22");
+	const auto changed = anpcx::BuildScript(source, {}, {});
+
+	// Then
+	EXPECT_FALSE(again->isCompiled);
+	EXPECT_TRUE(changed->isCompiled);
+	EXPECT_EQ(OutputOf(changed), "22");
+}
+
+TEST_F(Script, GivenALibraryNamedByPathOrSeparateWordsWhenItChangesThenTheScriptIsRebuilt)
+{
+	// Given
+	Library("1");
+	const auto source = ProgramUsingLibrary();
+
+	for (const auto* const flags : { "-L . -l value", "libvalue.a" })
+	{
+		SetEnvironment("LDFLAGS", flags);
+		Library("1");
+		ASSERT_TRUE(anpcx::BuildScript(source, {}, {}).has_value()) << flags;
+
+		// When
+		Library("333");
+		const auto changed = anpcx::BuildScript(source, {}, {});
+
+		// Then
+		EXPECT_EQ(OutputOf(changed), "333") << flags;
+	}
 }

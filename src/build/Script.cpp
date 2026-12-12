@@ -176,7 +176,57 @@ namespace anpcx
 			return flags;
 		}
 
-		// True when every header recorded by the last compilation is unchanged.
+		// The libraries and objects the link arguments name, so that replacing one relinks the script.
+		// shortcut: libraries found only on the linker's default path (or LIBRARY_PATH) are not tracked;
+		// ask the linker for a dependency file if that matters.
+		std::vector<fs::path> LinkedFiles(const Arguments& link)
+		{
+			std::vector<fs::path> directories;
+			std::vector<std::string> names;
+			std::vector<fs::path> files;
+			std::error_code error;
+			for (std::size_t i{ 0 }; i < link.size(); ++i)
+			{
+				const std::string_view argument{ link[i] };
+				if (argument.starts_with("-L") || argument.starts_with("-l"))
+				{
+					auto value = std::string{ argument.substr(2) };
+					if (value.empty() && (i + 1 < link.size()))
+					{
+						value = link[++i];
+					}
+					if (argument.starts_with("-L"))
+					{
+						directories.emplace_back(value);
+					}
+					else
+					{
+						names.push_back(value);
+					}
+				}
+				else if (fs::is_regular_file(argument, error))
+				{
+					files.emplace_back(fs::absolute(argument, error));
+				}
+			}
+			for (const auto& name : names)
+			{
+				for (const auto& directory : directories)
+				{
+					for (const auto* const extension : { ".dylib", ".tbd", ".so", ".a" })
+					{
+						const auto library = directory / ("lib" + name + extension);
+						if (fs::exists(library, error))
+						{
+							files.push_back(fs::absolute(library, error));
+						}
+					}
+				}
+			}
+			return files;
+		}
+
+		// True when every header and library recorded by the last compilation is unchanged.
 		bool IsUpToDate(const fs::path& binary, const fs::path& stampFile)
 		{
 			const auto stamp = Json::parse(ReadFile(stampFile).value_or(""), nullptr, false);
@@ -184,8 +234,8 @@ namespace anpcx
 			{
 				return false;
 			}
-			return std::ranges::all_of(stamp.items(), [](const auto& header) {
-				return header.value() == Json(FileStamp(header.key()));
+			return std::ranges::all_of(stamp.items(), [](const auto& input) {
+				return input.value() == Json(FileStamp(input.key()));
 			});
 		}
 
@@ -208,7 +258,7 @@ namespace anpcx
 			return {};
 		}
 
-		Result<> Compile(const Arguments& command, const fs::path& binary, const fs::path& stampFile)
+		Result<> Compile(const Arguments& command, const Arguments& link, const fs::path& binary, const fs::path& stampFile)
 		{
 			// Compile in a private directory, then publish: a concurrent run never sees a partial binary.
 			const auto staging = TemporarySibling(binary);
@@ -227,6 +277,7 @@ namespace anpcx
 			{
 				headers[header] = FileStamp(header);
 			}
+			for (const auto& library : LinkedFiles(link)) { headers[library.string()] = FileStamp(library); }
 			const auto published = (code == 0) ? Publish(staging, binary) : Fail("compilation failed", ErrorKind::Failed);
 			fs::remove_all(staging, error);
 			ANPCX_CHECK(published);
@@ -277,7 +328,7 @@ namespace anpcx
 		{
 			return script;
 		}
-		ANPCX_CHECK(Compile(command, script.binary, stampFile));
+		ANPCX_CHECK(Compile(command, flags.link, script.binary, stampFile));
 		script.isCompiled = true;
 		return script;
 	}
