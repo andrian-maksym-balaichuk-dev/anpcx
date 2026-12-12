@@ -20,7 +20,8 @@ description: Use when writing, refactoring or reviewing C++ in this repo - namin
 ## Naming
 | What | Style | Example |
 |---|---|---|
-| Namespace, type, enum value | PascalCase | `Anpcx::Turns`, `Turn::Unknown` |
+| Namespace | lowercase, always | `anpcx`, `anpcx::detail` |
+| Type, enum value | PascalCase | `anpcx::Turns`, `Turn::Unknown` |
 | Function | PascalCase, a verb or a question | `Classify`, `HasAny`, `ArrowsOf` |
 | Constant | PascalCase with the unit | `HalfTurnDegrees`, `StraightMaxDegrees` |
 | Local, parameter | camelCase | `fromStart`, `toEnd` |
@@ -28,7 +29,7 @@ description: Use when writing, refactoring or reviewing C++ in this repo - namin
 
 ## Layout
 - Tabs. Allman braces. 120 columns.
-- Indent namespace contents. Write nested namespaces as `A::B::C`.
+- Indent namespace contents. Write nested namespaces as `a::b::c`.
 - Braces on every `if`, `for` and `while`. A tiny loop may be one line: `while (x > max) { x -= step; }`.
 - Parenthesise each comparison in a compound condition: `if ((a < 2) || (b < 2))`.
 - Parenthesise a ternary condition: `return (turn > 0.0) ? Turn::Left : Turn::Right;`.

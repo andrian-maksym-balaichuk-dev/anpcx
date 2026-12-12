@@ -82,10 +82,40 @@ check "user configures" cmake -S . -B "$T/mine" -DMINE=keep
 check "anpcx builds it" anpcxrun build --build-dir "$T/mine"
 check "cache kept" grep -q '^MINE:.*=keep' "$T/mine/CMakeCache.txt"
 
+# skip rules: every kind of change must reach the build
+V="$T/inv"; mkdir -p "$V/cmake"; cd "$V" || exit 1
+cat > CMakeLists.txt <<'X'
+cmake_minimum_required(VERSION 3.20)
+project(inv CXX)
+include(cmake/extra.cmake)
+add_custom_command(OUTPUT gen.cpp COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/gen.in gen.cpp DEPENDS gen.in)
+add_executable(inv main.cpp gen.cpp)
+target_compile_definitions(inv PRIVATE A=${A} P=${P} T=${TC})
+X
+echo 'set(A 1)' > cmake/extra.cmake
+echo 'int gen() { return 1; }' > gen.in
+printf '#include <cstdio>\nint gen();\nint main() { std::printf("%%d %%d %%d %%d\\n", A, P, T, gen()); }\n' > main.cpp
+echo 'set(TC 1)' > "$T/tc.cmake"
+# Make compares whole seconds; Ninja does not.
+generator=Unix\ Makefiles; command -v ninja >/dev/null && generator=Ninja
+preset() { echo '{"version":3,"configurePresets":[{"name":"p","generator":"'"$generator"'","cacheVariables":{"P":"'"$1"'","CMAKE_TOOLCHAIN_FILE":"'"$T"'/tc.cmake"}}]}' > CMakePresets.json; }
+prints() { test "$("$Anpcx" run --preset p 2>/dev/null)" = "$1"; }
+preset 1
+check "baseline" prints "1 1 1 1"
+echo 'set(A 2)' > cmake/extra.cmake;         check "included file change" prints "2 1 1 1"
+preset 2;                                    check "preset change" prints "2 2 1 1"
+echo 'set(TC 2)' > "$T/tc.cmake";            check "toolchain file change" prints "2 2 2 1"
+echo 'int gen() { return 2; }' > gen.in;     check "generated source change" prints "2 2 2 2"
+rm .anpcx/build/preset-p/inv;                   check "removed artifact" prints "2 2 2 2"
+mkdir "$T/cc1"; printf '#!/bin/sh\nexec c++ "$@"\n' > "$T/cc1/cxx"; chmod +x "$T/cc1/cxx"
+check "compiler by path" env CXX="$T/cc1/cxx" "$Anpcx" build --preset p
+printf '#!/bin/sh\nexec c++ -DUNUSED_CHANGED "$@"\n' > "$T/cc1/cxx"
+check "changed compiler executable" env CXX="$T/cc1/cxx" "$Anpcx" build --preset p
+check "changed compiler reconfigures" has "(configure "
+
 # failures
 echo 'int main() { return oops; }' > main.cpp
 check "compile error exits 1" expect 1 build
-git checkout -q .
 check "unknown option exits 2" expect 2 build --nope
 check "planned command exits 4" expect 4 tree
 mkdir "$T/empty"; cd "$T/empty" || exit 1
@@ -113,6 +143,16 @@ echo '#define V 7' > v.h
 check "local header edit rebuilds; exit code passes through" expect 7 run one.cpp
 echo 'int main(void) { return 0; }' > c.c
 check "single C file" anpcxrun run c.c
+printf '#include <cstdio>\n// /// script\n// [project]\n// standard = 20\n// ///\nint main() { std::printf("%%ld %%d\\n", __cplusplus / 100, X); }\n' > std.cpp
+check "script metadata and -D" test "$("$Anpcx" run std.cpp -DX=5 2>/dev/null)" = "2020 5"
+check "changed -D recompiles" test "$("$Anpcx" run std.cpp -DX=6 2>/dev/null)" = "2020 6"
+check "release defines NDEBUG" bash -c 'printf "#include <cassert>\nint main() { assert(false); }\n" > a.cpp && "$1" run a.cpp --release' _ "$Anpcx"
+check "script writes nothing beside the file" test ! -e .anpcx
+check "single-file compile error exits 1" bash -c 'echo "int main( {" > bad.cpp; "$1" run bad.cpp; [ $? = 1 ]' _ "$Anpcx"
+
+mkdir "$T/gone"
+check "vanished working directory is an error, not a crash" \
+    bash -c 'cd "$1" && rmdir "$1" && { "$2" build; [ $? = 3 ]; }' _ "$T/gone" "$Anpcx"
 
 [ $failures = 0 ] && echo "all end-to-end tests passed"
 exit $((failures > 0))

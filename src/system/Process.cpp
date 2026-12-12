@@ -11,7 +11,7 @@
 
 extern char** environ; // NOLINT(readability-redundant-declaration): not declared by any macOS header
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{
@@ -128,6 +128,22 @@ namespace Anpcx
 			    "cannot run '" + command.arguments.front() + "': " + std::error_code{ status, std::generic_category() }.message());
 		}
 		return Wait(process);
+	}
+
+	Environment EnvironmentWithPrefix(const std::string_view prefix)
+	{
+		Environment found;
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): environ is a C array
+		for (char** entry = environ; *entry != nullptr; ++entry)
+		{
+			const std::string_view variable{ *entry };
+			const auto equals = variable.find('=');
+			if (variable.starts_with(prefix) && (equals != std::string_view::npos))
+			{
+				found.emplace(variable.substr(0, equals), variable.substr(equals + 1));
+			}
+		}
+		return found;
 	}
 
 	std::string GetEnvironment(const std::string& name)

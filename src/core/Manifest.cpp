@@ -8,7 +8,7 @@
 #include <format>
 #include <vector>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{
@@ -175,6 +175,12 @@ namespace Anpcx
 		return !version.empty() && IsAllOf(version, "_-.+*<>=~^ ,|");
 	}
 
+	std::string RequirementLine(const std::string& name, const std::string& version)
+	{
+		const auto isRange = version.find_first_of("*<>=~^ ,|") != std::string::npos;
+		return name + "/" + (isRange ? "[" + version + "]" : version) + "\n";
+	}
+
 	Result<PackageSpec> ParsePackageSpec(const std::string_view spec)
 	{
 		const auto at = spec.find('@');
@@ -222,6 +228,36 @@ namespace Anpcx
 			return Fail("anpcx.toml: [project] name is required");
 		}
 		return manifest;
+	}
+
+	Result<Manifest> ParseScriptMetadata(const std::string_view source)
+	{
+		std::string block{ "[project]\nname = \"script\"\n" };
+		auto isInside = false;
+		for (const auto line : SplitLines(source))
+		{
+			const auto text = Trim(line);
+			if (!isInside)
+			{
+				isInside = text == "// /// script";
+				continue;
+			}
+			if (text == "// ///")
+			{
+				return ParseManifest(block);
+			}
+			if (!text.starts_with("//"))
+			{
+				return Fail("script metadata: every line until `// ///` must be a comment");
+			}
+			block += text.substr(2);
+			block += '\n';
+		}
+		if (isInside)
+		{
+			return Fail("script metadata: missing closing `// ///`");
+		}
+		return ParseManifest(block);
 	}
 
 	std::string EditDependency(const std::string_view text, const std::string& name, const std::optional<std::string>& version)

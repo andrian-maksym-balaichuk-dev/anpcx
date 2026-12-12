@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace Anpcx
+namespace anpcx
 {
 	struct Project
 	{
@@ -17,7 +17,6 @@ namespace Anpcx
 		std::filesystem::path state; // files Anpcx owns; normally root/.anpcx
 		std::optional<Manifest> manifest;
 		bool hasCMakeLists{ false };
-		std::vector<std::filesystem::path> sources; // explicit sources, for a single file
 
 		// Anpcx writes the CMakeLists.txt itself.
 		[[nodiscard]] bool IsGenerated() const
@@ -37,6 +36,7 @@ namespace Anpcx
 		bool isCacheAllowed{ true };
 		bool isLocked{ false };
 		bool isOffline{ false };
+		bool isRefreshing{ false };      // run Conan even if nothing changed
 		bool isLoggingToStderr{ false }; // keeps stdout for JSON or the program being run
 	};
 
@@ -45,9 +45,6 @@ namespace Anpcx
 
 	// The nearest anpcx.toml, else the outermost CMakeLists.txt inside the enclosing Git repository.
 	[[nodiscard]] Result<Project> FindProject(const std::filesystem::path& from);
-
-	[[nodiscard]] Result<Project>
-	CreateScriptProject(const std::filesystem::path& file, const std::vector<std::string>& packages);
 
 	// Read-only: never runs CMake or any code from the repository.
 	[[nodiscard]] std::string InspectJson(const std::filesystem::path& from);

@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace Anpcx
+namespace anpcx
 {
 	// One line for `anpcx build`, `run` and `test`.
 	[[nodiscard]] std::string Summary(const Report& report);

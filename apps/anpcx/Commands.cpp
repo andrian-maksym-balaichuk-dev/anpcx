@@ -2,6 +2,7 @@
 #include <Report.h>
 
 #include <anpcx/build/Build.h>
+#include <anpcx/build/Script.h>
 #include <anpcx/system/FileSystem.h>
 #include <anpcx/system/Process.h>
 
@@ -11,11 +12,11 @@
 #include <cstdio>
 #include <print>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{
-		namespace Fs = std::filesystem;
+		namespace fs = std::filesystem;
 		using Json = nlohmann::json;
 
 		constexpr double BytesPerMib{ 1048576.0 };
@@ -48,6 +49,7 @@ options:
   --with <pkg[@version]> dependency for single-file run
   --locked               fail instead of changing anpcx.lock
   --offline              do not contact Conan remotes
+  --refresh              run Conan even when nothing changed
   --frozen               --locked and --offline
   --no-cache             do not add a compiler cache
   --json                 machine-readable output (build, inspect, profile, doctor)
@@ -61,7 +63,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		}
 
 		// Flushes first so the child's output does not overtake ours.
-		Result<int> RunProgram(const Fs::path& program, const std::vector<std::string>& arguments)
+		Result<int> RunProgram(const fs::path& program, const std::vector<std::string>& arguments)
 		{
 			std::vector<std::string> command{ program.string() };
 			command.insert(command.end(), arguments.begin(), arguments.end());
@@ -72,7 +74,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		Result<int> Init(const Options& options)
 		{
 			const auto operands = Operands(options);
-			const auto current = Fs::current_path();
+			const auto current = fs::current_path();
 			const auto directory = operands.empty() ? current : current / operands.front();
 			const auto name = operands.empty() ? current.filename().string() : operands.front();
 			if (!IsValidName(name))
@@ -81,13 +83,13 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			for (const auto* const file : { "anpcx.toml", "CMakeLists.txt" })
 			{
-				if (Fs::exists(directory / file))
+				if (fs::exists(directory / file))
 				{
 					return Fail(std::string{ file } + " already exists; `anpcx build` works as it is");
 				}
 			}
 			ANPCX_CHECK(WriteFile(directory / "anpcx.toml", "[project]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nstandard = 23\n\n[dependencies]\n"));
-			if (!Fs::exists(directory / "src/main.cpp"))
+			if (!fs::exists(directory / "src/main.cpp"))
 			{
 				ANPCX_CHECK(WriteFile(directory / "src/main.cpp", "#include <cstdio>\n\nint main()\n{\n\tstd::puts(\"Hello from " + name + "\");\n}\n"));
 			}
@@ -97,7 +99,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 
 		Result<int> Inspect(const Options& options)
 		{
-			const auto text = InspectJson(Fs::current_path());
+			const auto text = InspectJson(fs::current_path());
 			if (options.isJson)
 			{
 				std::println("{}", text);
@@ -159,11 +161,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
-		std::uintmax_t DirectoryBytes(const Fs::path& directory)
+		std::uintmax_t DirectoryBytes(const fs::path& directory)
 		{
 			std::uintmax_t bytes{ 0 };
 			std::error_code error;
-			for (Fs::recursive_directory_iterator it{ directory, error }, end; !error && (it != end); it.increment(error))
+			for (fs::recursive_directory_iterator it{ directory, error }, end; !error && (it != end); it.increment(error))
 			{
 				if (it->is_regular_file(error) && !it->is_symlink(error))
 				{
@@ -197,7 +199,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
 			}
 			std::error_code error;
-			for (const auto* const sub : { "run", "projects" }) { Fs::remove_all(CacheRoot() / sub, error); }
+			for (const auto* const sub : { "scripts", "envs", "projects" })
+			{
+				fs::remove_all(CacheRoot() / sub, error);
+			}
 			std::println("cleared {} (ccache and Conan caches are left to their own tools)", CacheRoot().string());
 			return 0;
 		}
@@ -211,7 +216,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("usage: anpcx " + command + " <package>...", ErrorKind::Usage);
 			}
-			ANPCX_TRY(project, FindProject(Fs::current_path()));
+			ANPCX_TRY(project, FindProject(fs::current_path()));
 			if (!project.IsGenerated())
 			{
 				return Fail("this project declares dependencies itself (conanfile.txt/py); edit that file instead");
@@ -233,7 +238,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 
 		Result<Project> CurrentProject()
 		{
-			const auto current = Fs::current_path();
+			const auto current = fs::current_path();
 			ANPCX_TRY(project, FindProject(current));
 			if (project.root != current)
 			{
@@ -253,7 +258,6 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				std::println("no dependencies managed by anpcx");
 				return 0;
 			}
-			request.isForced = true;
 			if (command == "sync")
 			{
 				ANPCX_TRY(dependencies, InstallDependencies(request));
@@ -277,7 +281,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			ANPCX_TRY(project, CurrentProject());
 			std::error_code error;
-			Fs::remove_all(project.state / "build", error);
+			fs::remove_all(project.state / "build", error);
 			if (error)
 			{
 				return Fail("cannot clean: " + error.message());
@@ -289,10 +293,12 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		// A single file: everything goes to the Anpcx cache; nothing is written next to the file.
 		Result<int> RunFile(const Options& options)
 		{
-			ANPCX_TRY(project, CreateScriptProject(Operands(options).front(), options.packages));
-			ANPCX_TRY(report, Build(project, options.build));
-			ANPCX_TRY(program, FindExecutable(report.buildDirectory, ""));
-			return RunProgram(program, options.passthrough);
+			if (!options.build.preset.empty() || !options.build.target.empty() || !options.build.buildDirectory.empty())
+			{
+				return Fail("--preset, --target and --build-dir do not apply to a single file", ErrorKind::Usage);
+			}
+			ANPCX_TRY(script, BuildScript(Operands(options).front(), options.packages, options.build));
+			return RunProgram(script.binary, options.passthrough);
 		}
 
 		Result<int> RunTests(const Options& options, const Report& report)

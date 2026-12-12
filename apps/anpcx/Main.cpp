@@ -7,7 +7,7 @@
 // A failed print may terminate the app.
 int main(int argc, char** argv) // NOLINT(bugprone-exception-escape)
 {
-	using namespace Anpcx;
+	using namespace anpcx;
 	try
 	{
 		// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the C entry point

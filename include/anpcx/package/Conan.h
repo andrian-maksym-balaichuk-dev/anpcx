@@ -7,19 +7,19 @@
 #include <vector>
 
 // One package provider today. An interface is extracted when a second one is implemented.
-namespace Anpcx
+namespace anpcx
 {
 	struct DependencyRequest
 	{
 		std::filesystem::path conanfile; // the project's own, or one generated from anpcx.toml
-		std::filesystem::path output;    // generators go here
+		std::filesystem::path output;    // generators, when the environment cannot be shared
 		std::filesystem::path lockfile;  // anpcx.lock
 		std::string buildType;
 		int standard{ 0 }; // 0 = leave to the Conan profile
 		bool isWritingLock{ false };
 		bool isLocked{ false };
 		bool isOffline{ false };
-		bool isForced{ false }; // run Conan even when no tracked input changed
+		bool isForced{ false }; // run Conan even when an environment for these inputs exists
 	};
 
 	struct DependencyTarget
@@ -32,6 +32,7 @@ namespace Anpcx
 	{
 		std::filesystem::path toolchain;
 		std::vector<DependencyTarget> direct;
+		std::filesystem::path makeDependencies; // conandeps.mk: flags for direct compilation
 		bool isFreshInstall{ false };
 	};
 

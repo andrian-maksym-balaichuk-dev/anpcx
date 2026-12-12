@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace Anpcx
+namespace anpcx
 {
 	struct CacheStatistics
 	{
@@ -32,6 +32,5 @@ namespace Anpcx
 
 	[[nodiscard]] Result<Report> Build(const Project& project, const BuildOptions& options);
 
-	[[nodiscard]] Result<std::filesystem::path>
-	FindExecutable(const std::filesystem::path& buildDirectory, const std::string& target);
+	[[nodiscard]] Result<std::filesystem::path> FindExecutable(const std::filesystem::path& buildDirectory, const std::string& target);
 }

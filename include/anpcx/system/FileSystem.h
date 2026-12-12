@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace Anpcx
+namespace anpcx
 {
 	[[nodiscard]] std::optional<std::string> ReadFile(const std::filesystem::path& path);
 

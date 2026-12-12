@@ -5,16 +5,16 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{
-		namespace Fs = std::filesystem;
+		namespace fs = std::filesystem;
 		using Json = nlohmann::json;
 
 		constexpr std::size_t IdentityLength{ 16 };
 
-		Fs::path StateDirectory(const Fs::path& root)
+		fs::path StateDirectory(const fs::path& root)
 		{
 			auto state = root / ".anpcx";
 			if (!IsWritable(root) && !IsWritable(state))
@@ -24,20 +24,20 @@ namespace Anpcx
 			return state;
 		}
 
-		Fs::path FindRoot(const Fs::path& from)
+		fs::path FindRoot(const fs::path& from)
 		{
-			Fs::path outermost;
+			fs::path outermost;
 			for (auto directory = from;; directory = directory.parent_path())
 			{
-				if (Fs::exists(directory / "anpcx.toml"))
+				if (fs::exists(directory / "anpcx.toml"))
 				{
 					return directory;
 				}
-				if (Fs::exists(directory / "CMakeLists.txt"))
+				if (fs::exists(directory / "CMakeLists.txt"))
 				{
 					outermost = directory;
 				}
-				if (Fs::exists(directory / ".git"))
+				if (fs::exists(directory / ".git"))
 				{
 					return outermost;
 				}
@@ -47,7 +47,7 @@ namespace Anpcx
 				}
 			}
 			// Without a repository boundary, never climb into a directory that may be unrelated.
-			return Fs::exists(from / "CMakeLists.txt") ? from : Fs::path{};
+			return fs::exists(from / "CMakeLists.txt") ? from : fs::path{};
 		}
 
 		std::string Quote(const std::string_view text)
@@ -66,27 +66,15 @@ namespace Anpcx
 
 		std::string SourceList(const Project& project)
 		{
-			std::string text;
-			if (project.sources.empty())
+			std::string text{ "file(GLOB_RECURSE sources CONFIGURE_DEPENDS" };
+			for (const auto* const extension : { "c", "cc", "cpp", "cxx" })
 			{
-				text = "file(GLOB_RECURSE sources CONFIGURE_DEPENDS";
-				for (const auto* const extension : { "c", "cc", "cpp", "cxx" })
-				{
-					text += " " + Quote((project.root / "src/*.").string() + extension);
-				}
-			}
-			else
-			{
-				text = "set(sources";
-				for (const auto& source : project.sources)
-				{
-					text += " " + Quote(source.string());
-				}
+				text += " " + Quote((project.root / "src/*.").string() + extension);
 			}
 			return text + ")\n";
 		}
 
-		Json ReadPresets(const Fs::path& root, Json& notes)
+		Json ReadPresets(const fs::path& root, Json& notes)
 		{
 			Json presets = Json::array();
 			for (const auto* const file : { "CMakePresets.json", "CMakeUserPresets.json" })
@@ -113,12 +101,12 @@ namespace Anpcx
 			return presets;
 		}
 
-		Json ExistingFiles(const Fs::path& root, const std::initializer_list<const char*> names)
+		Json ExistingFiles(const fs::path& root, const std::initializer_list<const char*> names)
 		{
 			Json found = Json::array();
 			for (const auto* const name : names)
 			{
-				if (Fs::exists(root / name))
+				if (fs::exists(root / name))
 				{
 					found.push_back(name);
 				}
@@ -126,13 +114,13 @@ namespace Anpcx
 			return found;
 		}
 
-		Json BuildDirectories(const Fs::path& root)
+		Json BuildDirectories(const fs::path& root)
 		{
 			Json found = Json::array();
 			std::error_code error;
-			for (Fs::directory_iterator it{ root, error }, end; !error && (it != end); it.increment(error))
+			for (fs::directory_iterator it{ root, error }, end; !error && (it != end); it.increment(error))
 			{
-				if (Fs::exists(it->path() / "CMakeCache.txt", error))
+				if (fs::exists(it->path() / "CMakeCache.txt", error))
 				{
 					found.push_back(it->path().filename().string());
 				}
@@ -171,7 +159,7 @@ namespace Anpcx
 		return WriteFile(project.state / ".gitignore", "*\n");
 	}
 
-	Result<Project> FindProject(const Fs::path& from)
+	Result<Project> FindProject(const fs::path& from)
 	{
 		Project project{ .root = FindRoot(from) };
 		if (project.root.empty())
@@ -183,54 +171,28 @@ namespace Anpcx
 			ANPCX_TRY(manifest, ParseManifest(*text));
 			project.manifest = manifest;
 		}
-		project.hasCMakeLists = Fs::exists(project.root / "CMakeLists.txt");
+		project.hasCMakeLists = fs::exists(project.root / "CMakeLists.txt");
 		project.state = StateDirectory(project.root);
 		return project;
 	}
 
-	Result<Project> CreateScriptProject(const Fs::path& file, const std::vector<std::string>& packages)
-	{
-		std::error_code error;
-		const auto source = Fs::canonical(file, error);
-		if (error)
-		{
-			return Fail("no such file: " + file.string());
-		}
-		Manifest manifest{ .name = "script" };
-		for (const auto& spec : packages)
-		{
-			ANPCX_TRY(package, ParsePackageSpec(spec));
-			manifest.dependencies[package.name] = package.version;
-		}
-		auto identity = source.string();
-		for (const auto& [name, version] : manifest.dependencies)
-		{
-			identity += '\0';
-			identity += name;
-			identity += '@';
-			identity += version;
-		}
-		const auto root = CacheRoot() / "run" / Sha256(identity).substr(0, IdentityLength);
-		return Project{ .root = root, .state = root, .manifest = manifest, .sources = { source } };
-	}
-
-	std::string InspectJson(const Fs::path& from)
+	std::string InspectJson(const fs::path& from)
 	{
 		const auto project = FindProject(from);
 		const auto root = project ? project->root : from;
 		Json out{ { "directory", from.string() }, { "root", root.string() } };
 		Json notes = Json::array();
 		DescribeKind(project, out, notes);
-		if (Fs::exists(root / "vcpkg.json"))
+		if (fs::exists(root / "vcpkg.json"))
 		{
 			notes.push_back("vcpkg is not integrated yet: pass its toolchain with -DCMAKE_TOOLCHAIN_FILE=...");
 		}
 		out["packageManifests"] = ExistingFiles(root, { "conanfile.txt", "conanfile.py", "vcpkg.json" });
 		out["unsupportedBuildSystems"] =
-			ExistingFiles(root, { "meson.build", "Makefile", "MODULE.bazel", "xmake.lua", "configure.ac", "BUILD.gn" });
+		    ExistingFiles(root, { "meson.build", "Makefile", "MODULE.bazel", "xmake.lua", "configure.ac", "BUILD.gn" });
 		out["presets"] = ReadPresets(root, notes);
 		out["buildDirectories"] = BuildDirectories(root);
-		out["gitSubmodules"] = Fs::exists(root / ".gitmodules");
+		out["gitSubmodules"] = fs::exists(root / ".gitmodules");
 		out["notes"] = notes;
 		return out.dump(2);
 	}
@@ -246,8 +208,7 @@ namespace Anpcx
 			return "Debug";
 		}
 		// Conan's CMake packages need a build type to link against.
-		const auto hasConanfile =
-			Fs::exists(project.root / "conanfile.txt") || Fs::exists(project.root / "conanfile.py");
+		const auto hasConanfile = fs::exists(project.root / "conanfile.txt") || fs::exists(project.root / "conanfile.py");
 		return hasConanfile ? "Release" : "";
 	}
 
@@ -255,16 +216,17 @@ namespace Anpcx
 	{
 		const auto config = ConfigName(project, options);
 		DependencyRequest request{ .lockfile = project.root / "anpcx.lock",
-			.buildType = config.empty() ? "Release" : config,
-			.isLocked = options.isLocked,
-			.isOffline = options.isOffline };
+			                       .buildType = config.empty() ? "Release" : config,
+			                       .isLocked = options.isLocked,
+			                       .isOffline = options.isOffline,
+			                       .isForced = options.isRefreshing };
 		request.output = project.state / "deps" / request.buildType;
 		if (project.hasCMakeLists || !project.manifest)
 		{
 			// The project's own manifest is authoritative.
 			for (const auto* const name : { "conanfile.py", "conanfile.txt" })
 			{
-				if (Fs::exists(project.root / name))
+				if (fs::exists(project.root / name))
 				{
 					ANPCX_CHECK(PrepareState(project));
 					request.conanfile = project.root / name;
@@ -278,11 +240,7 @@ namespace Anpcx
 			return request;
 		}
 		std::string text{ "[requires]\n" };
-		for (const auto& [name, version] : project.manifest->dependencies)
-		{
-			const auto isRange = version.find_first_of("*<>=~^ ,|") != std::string::npos;
-			text += name + "/" + (isRange ? "[" + version + "]" : version) + "\n";
-		}
+		for (const auto& [name, version] : project.manifest->dependencies) { text += RequirementLine(name, version); }
 		ANPCX_CHECK(PrepareState(project));
 		request.conanfile = project.state / "conanfile.txt";
 		ANPCX_CHECK(WriteFile(request.conanfile, text));
@@ -291,8 +249,7 @@ namespace Anpcx
 		return request;
 	}
 
-	Result<Fs::path>
-	GenerateCMakeLists(const Project& project, const std::vector<DependencyTarget>& dependencies)
+	Result<fs::path> GenerateCMakeLists(const Project& project, const std::vector<DependencyTarget>& dependencies)
 	{
 		if (!project.manifest)
 		{
@@ -300,20 +257,20 @@ namespace Anpcx
 		}
 		const auto& manifest = *project.manifest;
 		const auto name = Quote(manifest.name);
-		auto text = "# Generated by anpcx from anpcx.toml. Do not edit.\ncmake_minimum_required(VERSION 3.21)\nproject(" +
-			name + " LANGUAGES C CXX)\nset(CMAKE_CXX_STANDARD " + std::to_string(manifest.standard) +
-			")\nset(CMAKE_CXX_STANDARD_REQUIRED ON)\nset(CMAKE_CXX_EXTENSIONS OFF)\n";
+		auto text =
+		    "# Generated by anpcx from anpcx.toml. Do not edit.\ncmake_minimum_required(VERSION 3.21)\nproject(" +
+		    name + " LANGUAGES C CXX)\nset(CMAKE_CXX_STANDARD " + std::to_string(manifest.standard) +
+		    ")\nset(CMAKE_CXX_STANDARD_REQUIRED ON)\nset(CMAKE_CXX_EXTENSIONS OFF)\n";
 		text += SourceList(project);
 		text += "add_executable(" + name + " ${sources})\n";
-		if (project.sources.empty() && Fs::is_directory(project.root / "include"))
+		if (fs::is_directory(project.root / "include"))
 		{
-			text += "target_include_directories(" + name + " PRIVATE " +
-				Quote((project.root / "include").string()) + ")\n";
+			text += "target_include_directories(" + name + " PRIVATE " + Quote((project.root / "include").string()) + ")\n";
 		}
 		for (const auto& dependency : dependencies)
 		{
 			text += "find_package(" + Quote(dependency.findName) + " REQUIRED)\ntarget_link_libraries(" + name +
-				" PRIVATE " + Quote(dependency.target) + ")\n";
+			    " PRIVATE " + Quote(dependency.target) + ")\n";
 		}
 		ANPCX_CHECK(WriteFile(project.state / "gen/CMakeLists.txt", text));
 		return project.state / "gen";

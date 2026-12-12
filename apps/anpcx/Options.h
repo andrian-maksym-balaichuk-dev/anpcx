@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace Anpcx
+namespace anpcx
 {
 	struct Options
 	{

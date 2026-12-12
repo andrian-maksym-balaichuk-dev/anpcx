@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Anpcx
+namespace anpcx
 {
 	using Environment = std::map<std::string, std::string>;
 
@@ -28,6 +28,9 @@ namespace Anpcx
 
 	// Empty when unset.
 	[[nodiscard]] std::string GetEnvironment(const std::string& name);
+
+	// Inherited variables whose name starts with `prefix`.
+	[[nodiscard]] Environment EnvironmentWithPrefix(std::string_view prefix);
 
 	// Peak resident set of the largest child process waited for so far.
 	[[nodiscard]] long PeakChildMemoryKib();

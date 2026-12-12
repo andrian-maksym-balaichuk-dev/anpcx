@@ -6,7 +6,7 @@
 #include <charconv>
 #include <set>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{

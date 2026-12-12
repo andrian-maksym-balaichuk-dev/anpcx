@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <print>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{

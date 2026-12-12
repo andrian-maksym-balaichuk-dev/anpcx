@@ -8,62 +8,182 @@ namespace
 {
 	const std::string Base{ "[project]\nname = \"x\"\n\n[dependencies]\n# keep\nfmt = \"*\"\n\n[build]\ncache = "
 		                    "true\n" };
+
+	class InvalidManifest : public ::testing::TestWithParam<const char*>
+	{};
+
+	class InvalidMetadata : public ::testing::TestWithParam<const char*>
+	{};
 }
 
 TEST(Manifest, GivenAFullManifestWhenParsedThenReadsEverySetting)
 {
-	const auto manifest = Anpcx::ParseManifest(
-	    "[project]\nname = \"hi\" # c\nstandard = 20\n[dependencies]\nfmt = \"*\"\n"
-	    "[build]\nbackend = \"auto\"\njobs = 4\ncache = false\n");
+	// Given
+	const auto* const text = "[project]\nname = \"hi\" # c\nversion = \"2.0\"\nstandard = 20\n[dependencies]\n"
+	                         "fmt = \"*\"\n[build]\nbackend = \"auto\"\ncompiler = \"auto\"\njobs = 4\ncache = false\n"
+	                         "[toolchain]\nprofile = \"native\"\n";
 
-	ASSERT_TRUE(manifest.has_value());
+	// When
+	const auto manifest = anpcx::ParseManifest(text);
+
+	// Then
+	ASSERT_TRUE(manifest.has_value()) << manifest.error().message;
 	EXPECT_EQ(manifest->name, "hi");
+	EXPECT_EQ(manifest->version, "2.0");
 	EXPECT_EQ(manifest->standard, 20);
 	EXPECT_EQ(manifest->jobs, 4);
 	EXPECT_FALSE(manifest->cache);
 	EXPECT_EQ(manifest->dependencies.at("fmt"), "*");
 }
 
-TEST(Manifest, GivenInvalidInputWhenParsedThenFails)
+TEST_P(InvalidManifest, GivenInvalidInputWhenParsedThenFails)
 {
-	for (const auto* const text : { "[project]\n", "[project]\nname = \"a b\"\n", "[project]\nname = \"a\"\nstandard = 15\n",
-	                                "[project]\nname = \"a\"\n[build]\ncompiler = \"gcc\"\n",
-	                                "[project]\nname = \"a\"\n[dependencies]\nfmt = 1\n", "[nope]\n", "name = \"a\"\n" })
-	{
-		EXPECT_FALSE(Anpcx::ParseManifest(text).has_value()) << text;
-	}
+	// Given
+	const auto* const text = GetParam();
+
+	// When
+	const auto manifest = anpcx::ParseManifest(text);
+
+	// Then
+	EXPECT_FALSE(manifest.has_value()) << text;
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    Manifest,
+    InvalidManifest,
+    ::testing::Values(
+        "[project]\n",
+        "[nope]\n",
+        "[project\n",
+        "name = \"a\"\n",
+        "[project]\nname\n",
+        "[project]\nname = \"a b\"\n",
+        "[project]\nname = \"a\\\"\n",
+        "[project]\nstandard = 15\n",
+        "[project]\nunknown = 1\n",
+        "[build]\ncompiler = \"gcc\"\n",
+        "[build]\njobs = 0\n",
+        "[toolchain]\nprofile = \"arm\"\n",
+        "[dependencies]\nfmt = 1\n",
+        "[project]\nname = 1\n",
+        "[project]\nversion = 1\n",
+        "[project]\nstandard = x\n",
+        "[project]\nname = \"\n",
+        "[build]\ncache = yes\n",
+        "[build]\ncache = \"true\"\n",
+        "[build]\njobs = x\n",
+        "[toolchain]\nother = 1\n",
+        "[dependencies]\na b = \"1\"\n",
+        "[dependencies]\nfmt = \"[1]\"\n",
+        "[project]\nname = \"{x}\"\n"));
 
 TEST(Manifest, GivenInjectionAttemptsWhenValidatedThenRejects)
 {
-	EXPECT_FALSE(Anpcx::IsValidName("a\nb"));
-	EXPECT_FALSE(Anpcx::IsValidName("../x"));
-	EXPECT_FALSE(Anpcx::IsValidName("-x"));
-	EXPECT_FALSE(Anpcx::IsValidVersion("1\n[requires]"));
-	EXPECT_FALSE(Anpcx::IsValidVersion("[>=10 <12]"));
-	EXPECT_TRUE(Anpcx::IsValidName("nlohmann_json"));
-	EXPECT_TRUE(Anpcx::IsValidVersion(">=10 <12"));
+	// Given
+	const auto* const names = "a\nb";
+
+	// When
+	const auto isAccepted = anpcx::IsValidName(names) || anpcx::IsValidName("../x") || anpcx::IsValidName("-x") ||
+	    anpcx::IsValidName("") || anpcx::IsValidVersion("1\n[requires]") || anpcx::IsValidVersion("[>=10 <12]");
+
+	// Then
+	EXPECT_FALSE(isAccepted);
+	EXPECT_TRUE(anpcx::IsValidName("nlohmann_json"));
+	EXPECT_TRUE(anpcx::IsValidVersion(">=10 <12"));
 }
 
 TEST(Manifest, GivenANewPackageWhenAddedThenKeepsOtherLines)
 {
-	EXPECT_EQ(Anpcx::EditDependency(Base, "zlib", "1.3"), "[project]\nname = \"x\"\n\n[dependencies]\n# keep\nfmt = \"*\"\nzlib = \"1.3\"\n\n[build]\ncache = true\n");
+	// Given
+	const std::string expected{ "[project]\nname = \"x\"\n\n[dependencies]\n# keep\nfmt = \"*\"\nzlib = "
+		                        "\"1.3\"\n\n[build]\ncache = true\n" };
+
+	// When
+	const auto text = anpcx::EditDependency(Base, "zlib", "1.3");
+
+	// Then
+	EXPECT_EQ(text, expected);
 }
 
 TEST(Manifest, GivenAnExistingPackageWhenEditedThenReplacesOrRemovesIt)
 {
-	EXPECT_TRUE(Anpcx::EditDependency(Base, "fmt", "12.0.0").contains("fmt = \"12.0.0\"\n"));
-	EXPECT_FALSE(Anpcx::EditDependency(Base, "fmt", std::nullopt).contains("fmt"));
+	// Given
+	const std::string name{ "fmt" };
+
+	// When
+	const auto replaced = anpcx::EditDependency(Base, name, "12.0.0");
+	const auto removed = anpcx::EditDependency(Base, name, std::nullopt);
+
+	// Then
+	EXPECT_TRUE(replaced.contains("fmt = \"12.0.0\"\n"));
+	EXPECT_FALSE(removed.contains("fmt"));
 }
 
 TEST(Manifest, GivenNoDependencySectionWhenAddedThenCreatesIt)
 {
-	EXPECT_EQ(Anpcx::EditDependency("[project]\nname = \"x\"\n", "fmt", "*"), "[project]\nname = \"x\"\n\n[dependencies]\nfmt = \"*\"\n");
+	// Given
+	const std::string text{ "[project]\nname = \"x\"\n" };
+
+	// When
+	const auto edited = anpcx::EditDependency(text, "fmt", "*");
+
+	// Then
+	EXPECT_EQ(edited, "[project]\nname = \"x\"\n\n[dependencies]\nfmt = \"*\"\n");
 }
 
 TEST(Manifest, GivenAPackageSpecWhenParsedThenSplitsNameAndVersion)
 {
-	EXPECT_EQ(Anpcx::ParsePackageSpec("fmt@1.2")->version, "1.2");
-	EXPECT_EQ(Anpcx::ParsePackageSpec("fmt")->version, "*");
-	EXPECT_FALSE(Anpcx::ParsePackageSpec("@1").has_value());
+	// Given
+	const auto* const versioned = "fmt@1.2";
+
+	// When
+	const auto package = anpcx::ParsePackageSpec(versioned);
+
+	// Then
+	EXPECT_EQ(package->version, "1.2");
+	EXPECT_EQ(anpcx::ParsePackageSpec("fmt")->version, "*");
+	EXPECT_FALSE(anpcx::ParsePackageSpec("@1").has_value());
+}
+
+TEST(Manifest, GivenScriptMetadataWhenParsedThenReadsDependencies)
+{
+	// Given
+	const auto* const source = "// hello\n// /// script\n// [project]\n// standard = 20\n// [dependencies]\n"
+	                           "// fmt = \"*\"\n// ///\nint main() {}\n";
+
+	// When
+	const auto metadata = anpcx::ParseScriptMetadata(source);
+
+	// Then
+	ASSERT_TRUE(metadata.has_value());
+	EXPECT_EQ(metadata->standard, 20);
+	EXPECT_EQ(metadata->dependencies.at("fmt"), "*");
+	EXPECT_TRUE(anpcx::ParseScriptMetadata("int main() {}\n")->dependencies.empty());
+}
+
+TEST_P(InvalidMetadata, GivenBrokenScriptMetadataWhenParsedThenFails)
+{
+	// Given
+	const auto* const source = GetParam();
+
+	// When
+	const auto metadata = anpcx::ParseScriptMetadata(source);
+
+	// Then
+	EXPECT_FALSE(metadata.has_value());
+}
+
+INSTANTIATE_TEST_SUITE_P(Manifest, InvalidMetadata, ::testing::Values("// /// script\n// [dependencies]\n", "// /// script\nint x;\n// ///\n"));
+
+TEST(Manifest, GivenARangeWhenWrittenAsARequirementThenIsBracketed)
+{
+	// Given
+	const std::string range{ ">=10 <12" };
+
+	// When
+	const auto line = anpcx::RequirementLine("fmt", range);
+
+	// Then
+	EXPECT_EQ(line, "fmt/[>=10 <12]\n");
+	EXPECT_EQ(anpcx::RequirementLine("fmt", "12.0.0"), "fmt/12.0.0\n");
 }

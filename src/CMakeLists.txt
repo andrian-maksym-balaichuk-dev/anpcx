@@ -7,7 +7,7 @@ function(anpcx_add_module module)
     anpcx_configure_target(anpcx_${module})
 endfunction()
 
-anpcx_add_module(core core/Sha256.cpp core/Manifest.cpp core/NinjaLog.cpp core/Text.cpp)
+anpcx_add_module(core core/Sha256.cpp core/Manifest.cpp core/NinjaLog.cpp core/Text.cpp core/Makefile.cpp)
 
 anpcx_add_module(system system/Process.cpp system/FileSystem.cpp)
 target_link_libraries(anpcx_system PUBLIC anpcx::core)
@@ -15,5 +15,5 @@ target_link_libraries(anpcx_system PUBLIC anpcx::core)
 anpcx_add_module(package package/Conan.cpp)
 target_link_libraries(anpcx_package PUBLIC anpcx::system PRIVATE nlohmann_json::nlohmann_json)
 
-anpcx_add_module(build build/Project.cpp build/Build.cpp build/FileApi.cpp)
+anpcx_add_module(build build/Project.cpp build/Build.cpp build/FileApi.cpp build/Script.cpp)
 target_link_libraries(anpcx_build PUBLIC anpcx::package PRIVATE nlohmann_json::nlohmann_json)

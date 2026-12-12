@@ -6,25 +6,25 @@
 
 #include <map>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{
-		namespace Fs = std::filesystem;
+		namespace fs = std::filesystem;
 		using Json = nlohmann::json;
-		using Executables = std::map<std::string, Fs::path>;
+		using Executables = std::map<std::string, fs::path>;
 
-		Json Load(const Fs::path& file)
+		Json Load(const fs::path& file)
 		{
 			return Json::parse(ReadFile(file).value_or(""), nullptr, false);
 		}
 
 		// CMake names index files so that the newest one sorts last.
-		Fs::path NewestIndex(const Fs::path& reply)
+		fs::path NewestIndex(const fs::path& reply)
 		{
-			Fs::path newest;
+			fs::path newest;
 			std::error_code error;
-			for (Fs::directory_iterator it{ reply, error }, end; !error && (it != end); it.increment(error))
+			for (fs::directory_iterator it{ reply, error }, end; !error && (it != end); it.increment(error))
 			{
 				if (it->path().filename().string().starts_with("index-") && (it->path() > newest))
 				{
@@ -34,7 +34,7 @@ namespace Anpcx
 			return newest;
 		}
 
-		Executables ReadExecutables(const Fs::path& buildDirectory)
+		Executables ReadExecutables(const fs::path& buildDirectory)
 		{
 			const auto reply = buildDirectory / ".cmake/api/v1/reply";
 			const auto index = Load(NewestIndex(reply));
@@ -55,8 +55,7 @@ namespace Anpcx
 					const auto info = Load(reply / target.value("jsonFile", ""));
 					if (info.value("type", "") == "EXECUTABLE")
 					{
-						executables[info.value("name", "")] =
-							buildDirectory / info.at("artifacts").at(0).value("path", "");
+						executables[info.value("name", "")] = buildDirectory / info.at("artifacts").at(0).value("path", "");
 					}
 				}
 			}
@@ -64,7 +63,7 @@ namespace Anpcx
 		}
 	}
 
-	Result<Fs::path> FindExecutable(const Fs::path& buildDirectory, const std::string& target)
+	Result<fs::path> FindExecutable(const fs::path& buildDirectory, const std::string& target)
 	{
 		const auto executables = ReadExecutables(buildDirectory);
 		if (!target.empty())
@@ -84,10 +83,7 @@ namespace Anpcx
 			return Fail("no executable target found (for a preconfigured --build-dir, reconfigure once)");
 		}
 		std::string names;
-		for (const auto& [name, path] : executables)
-		{
-			names += " " + name;
-		}
+		for (const auto& [name, path] : executables) { names += " " + name; }
 		return Fail("several executables; choose one with --target:" + names, ErrorKind::Usage);
 	}
 }

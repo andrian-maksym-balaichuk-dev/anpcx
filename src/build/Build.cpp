@@ -8,11 +8,11 @@
 #include <cstdlib>
 #include <thread>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{
-		namespace Fs = std::filesystem;
+		namespace fs = std::filesystem;
 		using Clock = std::chrono::steady_clock;
 
 		double SecondsSince(const Clock::time_point start)
@@ -42,19 +42,19 @@ namespace Anpcx
 		{
 			const Project& project;
 			const BuildOptions& options;
-			Fs::path cmake;
-			Fs::path directory;
+			fs::path cmake;
+			fs::path directory;
 			std::string cache; // contents of CMakeCache.txt
 			bool isOwned{ true };
 			bool isUserConfigured{ false };
 		};
 		// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
-		Fs::path BuildDirectory(const Project& project, const BuildOptions& options)
+		fs::path BuildDirectory(const Project& project, const BuildOptions& options)
 		{
 			if (!options.buildDirectory.empty())
 			{
-				return Fs::absolute(options.buildDirectory);
+				return fs::absolute(options.buildDirectory);
 			}
 			auto name = ConfigName(project, options);
 			if (!options.preset.empty())
@@ -94,8 +94,7 @@ namespace Anpcx
 			return dependencies;
 		}
 
-		std::vector<std::string>
-		ConfigureArguments(const Session& session, const Fs::path& source, const Dependencies& dependencies)
+		std::vector<std::string> ConfigureArguments(const Session& session, const fs::path& source, const Dependencies& dependencies)
 		{
 			const auto& options = session.options;
 			std::vector<std::string> arguments{ "-S", source.string(), "-B", session.directory.string() };
@@ -118,10 +117,7 @@ namespace Anpcx
 			{
 				arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + dependencies.toolchain.string());
 			}
-			for (const auto& definition : options.definitions)
-			{
-				arguments.push_back("-D" + definition);
-			}
+			for (const auto& definition : options.definitions) { arguments.push_back("-D" + definition); }
 			return arguments;
 		}
 
@@ -176,17 +172,12 @@ namespace Anpcx
 
 		// Everything Anpcx controls. The build system CMake generated re-runs configure by itself
 		// when CMakeLists.txt or an included file changes.
-		std::string ConfigureInputs(const Session& session,
-			const std::vector<std::string>& arguments,
-			const Environment& launcher,
-			const Dependencies& dependencies)
+		std::string
+		ConfigureInputs(const Session& session, const std::vector<std::string>& arguments, const Environment& launcher, const Dependencies& dependencies)
 		{
 			auto inputs = FileStamp(session.cmake);
 			inputs += IsCacheAllowed(session) ? "cache" : "nocache";
-			for (const auto& argument : arguments)
-			{
-				inputs += '\0' + argument;
-			}
+			for (const auto& argument : arguments) { inputs += '\0' + argument; }
 			for (const auto& [name, value] : launcher)
 			{
 				inputs += '\0';
@@ -194,13 +185,13 @@ namespace Anpcx
 				inputs += value;
 			}
 			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_GENERATOR",
-					 "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER",
-					 "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
+			                                "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER",
+			                                "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
 			{
 				inputs += '\0' + GetEnvironment(name);
 			}
 			std::error_code error;
-			inputs += Fs::read_symlink("/var/db/xcode_select_link", error).string();
+			inputs += fs::read_symlink("/var/db/xcode_select_link", error).string();
 			inputs += PresetInputs(session);
 			if (!dependencies.toolchain.empty())
 			{
@@ -228,10 +219,9 @@ namespace Anpcx
 			{
 				return !session.options.definitions.empty() || !session.options.preset.empty();
 			}
-			const auto isGenerated =
-				Fs::exists(session.directory / "build.ninja") || Fs::exists(session.directory / "Makefile");
+			const auto isGenerated = fs::exists(session.directory / "build.ninja") || fs::exists(session.directory / "Makefile");
 			return session.cache.empty() || !isGenerated ||
-				(ReadFile(session.directory / "anpcx-configure.stamp") != Stamp(inputs, session.cache));
+			    (ReadFile(session.directory / "anpcx-configure.stamp") != Stamp(inputs, session.cache));
 		}
 
 		Result<> Configure(Session& session, const Dependencies& dependencies, Report& report)
@@ -259,12 +249,9 @@ namespace Anpcx
 			ANPCX_CHECK(WriteFile(session.directory / ".cmake/api/v1/query/codemodel-v2", ""));
 			const auto stampFile = session.directory / "anpcx-configure.stamp";
 			std::error_code error;
-			Fs::remove(stampFile, error);
+			fs::remove(stampFile, error);
 			const auto start = Clock::now();
-			ANPCX_TRY(code,
-				Run({ .arguments = command,
-					.environment = launcher,
-					.isStdoutToStderr = session.options.isLoggingToStderr }));
+			ANPCX_TRY(code, Run({ .arguments = command, .environment = launcher, .isStdoutToStderr = session.options.isLoggingToStderr }));
 			if (code != 0)
 			{
 				return Fail("cmake configure failed", ErrorKind::Failed);
@@ -298,8 +285,7 @@ namespace Anpcx
 		std::vector<std::string> BuildCommand(const Session& session, const bool isNinja)
 		{
 			const auto ninja = CacheValue(session.cache, "CMAKE_MAKE_PROGRAM");
-			const auto isDirect =
-				isNinja && !ninja.empty() && GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty();
+			const auto isDirect = isNinja && !ninja.empty() && GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty();
 			std::vector<std::string> command;
 			if (isDirect)
 			{
@@ -324,14 +310,10 @@ namespace Anpcx
 			return command;
 		}
 
-		Result<std::optional<CacheStatistics>>
-		ReadStatistics(const std::string& launcher, const Environment& environment)
+		Result<std::optional<CacheStatistics>> ReadStatistics(const std::string& launcher, const Environment& environment)
 		{
 			std::string output;
-			ANPCX_TRY(code,
-				Run({ .arguments = { launcher, "--print-log-stats" },
-					.environment = environment,
-					.capture = &output }));
+			ANPCX_TRY(code, Run({ .arguments = { launcher, "--print-log-stats" }, .environment = environment, .capture = &output }));
 			if (code != 0)
 			{
 				return std::nullopt;
@@ -344,7 +326,7 @@ namespace Anpcx
 				return (at == std::string::npos) ? 0L : std::atol(lines.substr(at + key.size()).c_str());
 			};
 			return CacheStatistics{ .hits = counter("direct_cache_hit") + counter("preprocessed_cache_hit"),
-				.misses = counter("cache_miss") };
+				                    .misses = counter("cache_miss") };
 		}
 
 		Result<> Compile(const Session& session, Report& report)
@@ -354,7 +336,7 @@ namespace Anpcx
 			{
 				launcher = CacheValue(session.cache, "CMAKE_C_COMPILER_LAUNCHER");
 			}
-			report.compilerCache = Fs::path{ launcher }.filename().string();
+			report.compilerCache = fs::path{ launcher }.filename().string();
 			report.isNinja = CacheValue(session.cache, "CMAKE_GENERATOR").starts_with("Ninja");
 
 			Environment environment;
@@ -362,16 +344,17 @@ namespace Anpcx
 			if (report.compilerCache == "ccache")
 			{
 				std::error_code error;
-				Fs::remove(statisticsLog, error);
+				fs::remove(statisticsLog, error);
 				environment["CCACHE_STATSLOG"] = statisticsLog.string();
 			}
 			const auto ninjaLog = session.directory / ".ninja_log";
 			const auto before = ReadFile(ninjaLog).value_or("");
 			const auto start = Clock::now();
-			ANPCX_TRY(code,
-				Run({ .arguments = BuildCommand(session, report.isNinja),
-					.environment = environment,
-					.isStdoutToStderr = session.options.isLoggingToStderr }));
+			ANPCX_TRY(
+			    code,
+			    Run({ .arguments = BuildCommand(session, report.isNinja),
+			          .environment = environment,
+			          .isStdoutToStderr = session.options.isLoggingToStderr }));
 			report.buildSeconds = SecondsSince(start);
 			if (code != 0)
 			{
@@ -381,7 +364,7 @@ namespace Anpcx
 			{
 				report.steps = NewNinjaSteps(before, ReadFile(ninjaLog).value_or(""));
 			}
-			if ((report.compilerCache == "ccache") && Fs::exists(statisticsLog))
+			if ((report.compilerCache == "ccache") && fs::exists(statisticsLog))
 			{
 				ANPCX_TRY(statistics, ReadStatistics(launcher, environment));
 				report.statistics = statistics;
@@ -402,10 +385,10 @@ namespace Anpcx
 			return Fail("invalid preset name", ErrorKind::Usage);
 		}
 		Session session{ .project = project,
-			.options = options,
-			.cmake = *cmake,
-			.directory = BuildDirectory(project, options),
-			.isOwned = options.buildDirectory.empty() };
+			             .options = options,
+			             .cmake = *cmake,
+			             .directory = BuildDirectory(project, options),
+			             .isOwned = options.buildDirectory.empty() };
 		ANPCX_CHECK(PrepareDirectories(session));
 		const FileLock lock{ project.state / "lock" };
 		session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");

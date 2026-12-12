@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Anpcx
+namespace anpcx
 {
 	struct Step
 	{

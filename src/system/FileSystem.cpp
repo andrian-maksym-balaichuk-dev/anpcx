@@ -9,22 +9,22 @@
 #include <sys/file.h>
 #include <unistd.h>
 
-namespace Anpcx
+namespace anpcx
 {
-	namespace Fs = std::filesystem;
+	namespace fs = std::filesystem;
 
-	std::optional<std::string> ReadFile(const Fs::path& path)
+	std::optional<std::string> ReadFile(const fs::path& path)
 	{
 		std::error_code error;
 		std::ifstream input{ path, std::ios::binary };
-		if (!input || !Fs::is_regular_file(path, error))
+		if (!input || !fs::is_regular_file(path, error))
 		{
 			return std::nullopt;
 		}
 		return std::string{ std::istreambuf_iterator<char>{ input }, {} };
 	}
 
-	Result<> WriteFile(const Fs::path& path, const std::string_view content)
+	Result<> WriteFile(const fs::path& path, const std::string_view content)
 	{
 		if (ReadFile(path) == content)
 		{
@@ -33,7 +33,7 @@ namespace Anpcx
 		std::error_code error;
 		if (path.has_parent_path())
 		{
-			Fs::create_directories(path.parent_path(), error);
+			fs::create_directories(path.parent_path(), error);
 		}
 		auto temporary = path;
 		temporary += ".tmp" + std::to_string(getpid());
@@ -46,7 +46,7 @@ namespace Anpcx
 				return Fail("cannot write " + path.string());
 			}
 		}
-		Fs::rename(temporary, path, error);
+		fs::rename(temporary, path, error);
 		if (error)
 		{
 			return Fail("cannot write " + path.string() + ": " + error.message());
@@ -54,43 +54,43 @@ namespace Anpcx
 		return {};
 	}
 
-	std::string FileStamp(const Fs::path& path)
+	std::string FileStamp(const fs::path& path)
 	{
 		std::error_code error;
-		const auto real = Fs::canonical(path, error);
+		const auto real = fs::canonical(path, error);
 		if (error)
 		{
 			return path.string() + ":missing";
 		}
-		const auto size = Fs::file_size(real, error);
-		const auto time = Fs::last_write_time(real, error).time_since_epoch().count();
+		const auto size = fs::file_size(real, error);
+		const auto time = fs::last_write_time(real, error).time_since_epoch().count();
 		return real.string() + ":" + std::to_string(size) + ":" + std::to_string(static_cast<long long>(time));
 	}
 
-	Fs::path CacheRoot()
+	fs::path CacheRoot()
 	{
 		if (const auto chosen = GetEnvironment("ANPCX_CACHE_DIR"); !chosen.empty())
 		{
-			return Fs::absolute(chosen);
+			return fs::absolute(chosen);
 		}
-		const Fs::path home{ GetEnvironment("HOME") };
+		const fs::path home{ GetEnvironment("HOME") };
 #ifdef __APPLE__
 		return home / "Library/Caches/anpcx";
 #else
 		if (const auto cache = GetEnvironment("XDG_CACHE_HOME"); !cache.empty())
 		{
-			return Fs::path{ cache } / "anpcx";
+			return fs::path{ cache } / "anpcx";
 		}
 		return home / ".cache/anpcx";
 #endif
 	}
 
-	bool IsWritable(const Fs::path& directory)
+	bool IsWritable(const fs::path& directory)
 	{
 		return access(directory.c_str(), W_OK) == 0;
 	}
 
-	FileLock::FileLock(const Fs::path& path)
+	FileLock::FileLock(const fs::path& path)
 	: // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open is the POSIX interface
 	  m_descriptor{ open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644) }
 	{

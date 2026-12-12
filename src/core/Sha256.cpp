@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <format>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{

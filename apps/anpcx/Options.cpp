@@ -2,7 +2,7 @@
 
 #include <charconv>
 
-namespace Anpcx
+namespace anpcx
 {
 	namespace
 	{
@@ -25,6 +25,10 @@ namespace Anpcx
 			else if (argument == "--offline")
 			{
 				build.isOffline = true;
+			}
+			else if (argument == "--refresh")
+			{
+				build.isRefreshing = true;
 			}
 			else if (argument == "--no-cache")
 			{

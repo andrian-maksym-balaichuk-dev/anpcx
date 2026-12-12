@@ -1,6 +1,6 @@
 #include <anpcx/core/Text.h>
 
-namespace Anpcx
+namespace anpcx
 {
 	std::string_view Trim(const std::string_view text)
 	{
