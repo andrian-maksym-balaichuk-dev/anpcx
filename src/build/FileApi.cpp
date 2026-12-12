@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <map>
 
 namespace anpcx
@@ -34,7 +35,7 @@ namespace anpcx
 			return newest;
 		}
 
-		Executables ReadExecutables(const fs::path& buildDirectory)
+		Executables ReadExecutables(const fs::path& buildDirectory, const std::string& configuration)
 		{
 			const auto reply = buildDirectory / ".cmake/api/v1/reply";
 			const auto index = Load(NewestIndex(reply));
@@ -50,7 +51,11 @@ namespace anpcx
 					continue;
 				}
 				const auto model = Load(reply / object.value("jsonFile", ""));
-				for (const auto& target : model.at("configurations").at(0).at("targets"))
+				const auto& configurations = model.at("configurations");
+				const auto chosen = std::ranges::find_if(configurations, [&](const Json& entry) {
+					return entry.value("name", "") == configuration;
+				});
+				for (const auto& target : (chosen != configurations.end() ? *chosen : configurations.at(0)).at("targets"))
 				{
 					const auto info = Load(reply / target.value("jsonFile", ""));
 					if (info.value("type", "") == "EXECUTABLE")
@@ -63,9 +68,9 @@ namespace anpcx
 		}
 	}
 
-	Result<fs::path> FindExecutable(const fs::path& buildDirectory, const std::string& target)
+	Result<fs::path> FindExecutable(const fs::path& buildDirectory, const std::string& target, const std::string& configuration)
 	{
-		const auto executables = ReadExecutables(buildDirectory);
+		const auto executables = ReadExecutables(buildDirectory, configuration);
 		if (!target.empty())
 		{
 			if (!executables.contains(target))

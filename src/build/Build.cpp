@@ -47,6 +47,7 @@ namespace anpcx
 			std::string cache; // contents of CMakeCache.txt
 			bool isOwned{ true };
 			bool isUserConfigured{ false };
+			std::string configuration; // only for multi-configuration generators
 		};
 		// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
@@ -339,7 +340,8 @@ namespace anpcx
 		std::vector<std::string> BuildCommand(const Session& session, const bool isNinja)
 		{
 			const auto ninja = CacheValue(session.cache, "CMAKE_MAKE_PROGRAM");
-			const auto isDirect = isNinja && !ninja.empty() && GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty();
+			const auto isDirect = isNinja && session.configuration.empty() && !ninja.empty() &&
+			    GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty();
 			std::vector<std::string> command;
 			if (isDirect)
 			{
@@ -348,6 +350,10 @@ namespace anpcx
 			else
 			{
 				command = { session.cmake.string(), "--build", session.directory.string() };
+				if (!session.configuration.empty())
+				{
+					command.insert(command.end(), { "--config", session.configuration });
+				}
 			}
 			if (const auto jobs = ParallelJobs(session, isNinja); jobs != 0)
 			{
@@ -362,6 +368,18 @@ namespace anpcx
 				command.push_back(session.options.target);
 			}
 			return command;
+		}
+
+		// Empty for single-configuration generators, which took CMAKE_BUILD_TYPE when configured.
+		std::string Configuration(const Session& session)
+		{
+			const auto types = CacheValue(session.cache, "CMAKE_CONFIGURATION_TYPES");
+			if (types.empty())
+			{
+				return {};
+			}
+			const auto chosen = ConfigName(session.project, session.options);
+			return chosen.empty() ? types.substr(0, types.find(';')) : chosen;
 		}
 
 		// The stats log names one counter per line. Reading it works with every ccache that writes
@@ -450,7 +468,9 @@ namespace anpcx
 		Report report{ .buildDirectory = session.directory };
 		ANPCX_TRY(dependencies, PrepareDependencies(session, report));
 		ANPCX_CHECK(Configure(session, dependencies, report));
+		session.configuration = Configuration(session);
 		ANPCX_CHECK(Compile(session, report));
+		report.configuration = session.configuration;
 		if (inUse)
 		{
 			report.lease = std::move(*inUse);

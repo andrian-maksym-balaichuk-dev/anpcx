@@ -344,3 +344,20 @@ TEST_F(Commands, GivenALockThatCannotBeTakenWhenCleaningOrSyncingThenNothingIsTo
 	EXPECT_TRUE(fs::exists(Root() / "app/.anpcx/build/kept"));
 }
 
+TEST_F(Commands, GivenAMultiConfigBuildWhenRunAndTestedThenUsesTheChosenConfiguration)
+{
+	// Given
+	CMakeApp("unused", "enable_testing()\nadd_test(NAME app COMMAND app)\n");
+	File("main.cpp", "#include <cstdio>\nint main() {\n#ifdef NDEBUG\nreturn 0;\n#else\nreturn 7;\n#endif\n}\n");
+	SetEnvironment("CMAKE_GENERATOR", "Ninja Multi-Config");
+
+	// When
+	const auto release = Execute({ "run", "--release" });
+	const auto debug = Execute({ "run", "--debug" });
+	const auto tested = Execute({ "test", "--release" });
+
+	// Then
+	EXPECT_EQ(release.result.value_or(-1), 0) << release.output;
+	EXPECT_EQ(debug.result.value_or(-1), 7) << debug.output;
+	EXPECT_EQ(tested.result.value_or(-1), 0) << tested.output;
+}

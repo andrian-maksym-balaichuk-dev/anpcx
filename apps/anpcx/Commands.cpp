@@ -322,6 +322,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("ctest not found on PATH");
 			}
 			std::vector<std::string> arguments{ "--test-dir", report.buildDirectory.string(), "--output-on-failure" };
+			if (!report.configuration.empty())
+			{
+				arguments.insert(arguments.end(), { "-C", report.configuration });
+			}
 			if (options.build.jobs != 0)
 			{
 				arguments.insert(arguments.end(), { "-j", std::to_string(options.build.jobs) });
@@ -361,7 +365,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			if (command == "run")
 			{
-				ANPCX_TRY(program, FindExecutable(report.buildDirectory, options.build.target));
+				ANPCX_TRY(program, FindExecutable(report.buildDirectory, options.build.target, report.configuration));
 				return RunProgram(program, options.passthrough);
 			}
 			return 0;
