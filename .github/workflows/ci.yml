@@ -15,13 +15,17 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, cxx: g++-14, preset: debug }
-          - { os: ubuntu-24.04, cxx: clang++, preset: asan }
-          - { os: ubuntu-24.04, cxx: clang++, preset: tidy }
+          - { os: ubuntu-24.04, cxx: clang++-19, preset: asan }
+          - { os: ubuntu-24.04, cxx: clang++-19, preset: tidy }
           - { os: macos-15, cxx: clang++, preset: debug }
     runs-on: ${{ matrix.os }}
     env:
       CXX: ${{ matrix.cxx }}
     steps:
       - uses: actions/checkout@v5
-      - run: ${{ runner.os == 'Linux' && 'sudo apt-get update && sudo apt-get install -y ninja-build ccache' || 'brew install ninja ccache' }}
+      - run: ${{ runner.os == 'Linux' && 'sudo apt-get update && sudo apt-get install -y ninja-build ccache clang-19 clang-tidy-19 libclang-rt-19-dev && sudo ln -sf /usr/bin/clang-tidy-19 /usr/local/bin/clang-tidy' || 'brew install ninja ccache' }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python3 -m pip install pytest==9.1.1
       - run: cmake --workflow --preset ${{ matrix.preset }}
