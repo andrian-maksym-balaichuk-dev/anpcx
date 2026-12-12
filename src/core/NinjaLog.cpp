@@ -34,6 +34,10 @@ namespace anpcx
 
 	std::vector<Step> NewNinjaSteps(const std::string_view before, const std::string_view after)
 	{
+		if (before == after)
+		{
+			return {};
+		}
 		const auto old = SplitLines(before);
 		const std::set<std::string_view> seen{ old.begin(), old.end() };
 		std::vector<Step> steps;
