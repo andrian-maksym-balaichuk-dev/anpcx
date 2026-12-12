@@ -79,3 +79,35 @@ def test_conan_never_runs_twice_at_once(anpcx, environment, tmp_path):
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         results = list(pool.map(lambda project: anpcx("sync", cwd=project, **extra), projects))
     assert [r.returncode for r in results] == [0] * 4, [r.stderr for r in results]
+
+
+WAITS = """#include <cstdio>
+#include <filesystem>
+#include <thread>
+int main(int, char** argv) {
+    std::puts("started"); std::fflush(stdout);
+    while (!std::filesystem::exists("go")) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    return std::filesystem::exists(argv[0]) ? 0 : 9;
+}
+"""
+
+
+def test_cache_clean_waits_for_a_running_script(executable, environment, tmp_path):
+    (tmp_path / "waits.cpp").write_text(WAITS)
+    options = {"cwd": tmp_path, "env": environment, "stdout": subprocess.PIPE, "text": True}
+    with subprocess.Popen([executable, "run", "waits.cpp"], **options) as running:
+        try:
+            assert running.stdout.readline() == "started\n"
+            with subprocess.Popen([executable, "cache", "clean"], **options) as cleaning:
+                try:
+                    with pytest.raises(subprocess.TimeoutExpired):
+                        cleaning.wait(timeout=1)
+                    (tmp_path / "go").touch()
+                    assert running.wait(timeout=60) == 0
+                    assert cleaning.wait(timeout=60) == 0
+                finally:
+                    cleaning.kill()
+        finally:
+            running.kill()
+
+

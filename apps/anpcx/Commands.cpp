@@ -198,7 +198,8 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
 			}
-			const FileLock inUse{ CacheUseLock() };
+			ANPCX_TRY(inUse, FileLock::Acquire(CacheUseLock()));
+			static_cast<void>(inUse); // held to the end of the scope
 			std::error_code error;
 			for (const auto* const sub : { "scripts", "envs", "projects" })
 			{
@@ -253,9 +254,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		{
 			const auto& command = options.words.front();
 			ANPCX_TRY(project, CurrentProject());
-			const FileLock inUse{ CacheUseLock(), FileLock::Mode::Shared };
+			const auto inUse = FileLock::Acquire(CacheUseLock(), FileLock::Mode::Shared); // best effort
 			ANPCX_CHECK(PrepareState(project));
-			const FileLock lock{ project.state / "lock" };
+			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
+			static_cast<void>(lock); // held to the end of the scope
 			ANPCX_TRY(request, CreateDependencyRequest(project, options.build));
 			if (request.conanfile.empty())
 			{
@@ -284,7 +286,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("anpcx never deletes a --build-dir; remove it yourself", ErrorKind::Usage);
 			}
 			ANPCX_TRY(project, CurrentProject());
-			const FileLock lock{ project.state / "lock" }; // waits for a running build
+			ANPCX_CHECK(PrepareState(project));
+			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock")); // waits for a running build
+			static_cast<void>(lock);                                    // held to the end of the scope
 			std::error_code error;
 			fs::remove_all(project.state / "build", error);
 			if (error)

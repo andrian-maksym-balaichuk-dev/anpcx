@@ -79,10 +79,10 @@ TEST_F(FileSystem, GivenALockFileThatCannotBeOpenedWhenLockedThenSaysSo)
 	const auto path = Root() / "absent/lock";
 
 	// When
-	const anpcx::FileLock lock{ path };
+	const auto lock = anpcx::FileLock::Acquire(path);
 
 	// Then
-	EXPECT_FALSE(lock.IsLocked());
+	EXPECT_FALSE(lock.has_value());
 	EXPECT_FALSE(fs::exists(path));
 }
 
@@ -90,12 +90,25 @@ TEST_F(FileSystem, GivenASharedLockWhenSharedAgainThenBothHoldIt)
 {
 	// Given
 	const auto path = Root() / "lock";
-	const anpcx::FileLock first{ path, anpcx::FileLock::Mode::Shared };
+	const auto first = anpcx::FileLock::Acquire(path, anpcx::FileLock::Mode::Shared);
 
 	// When
-	const anpcx::FileLock second{ path, anpcx::FileLock::Mode::Shared };
+	auto second = anpcx::FileLock::Acquire(path, anpcx::FileLock::Mode::Shared);
 
 	// Then
-	EXPECT_TRUE(first.IsLocked());
-	EXPECT_TRUE(second.IsLocked());
+	EXPECT_TRUE(first.has_value());
+	EXPECT_TRUE(second.has_value());
+}
+
+TEST_F(FileSystem, GivenTwoLocksWhenOneIsMovedIntoTheOtherThenItStaysHeldOnce)
+{
+	// Given
+	auto first = anpcx::FileLock::Acquire(Root() / "first");
+	auto second = anpcx::FileLock::Acquire(Root() / "second");
+
+	// When
+	*first = std::move(*second);
+
+	// Then
+	EXPECT_TRUE(first.has_value());
 }

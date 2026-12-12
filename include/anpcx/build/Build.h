@@ -2,6 +2,7 @@
 
 #include <anpcx/build/Project.h>
 #include <anpcx/core/NinjaLog.h>
+#include <anpcx/system/FileSystem.h>
 
 #include <optional>
 #include <string>
@@ -28,6 +29,7 @@ namespace anpcx
 		std::optional<CacheStatistics> statistics; // only when measured
 		std::optional<std::vector<Step>> steps;    // only with Ninja
 		long peakChildKib{ 0 };
+		std::optional<FileLock> lease; // holds `cache clean` off while the build is used
 	};
 
 	[[nodiscard]] Result<Report> Build(const Project& project, const BuildOptions& options);

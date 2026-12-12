@@ -372,3 +372,4 @@ TEST_F(Conan, GivenAnUnusableEnvironmentLockWhenInstalledThenFails)
 	ASSERT_FALSE(again.has_value());
 	EXPECT_TRUE(again.error().message.contains("cannot lock"));
 }
+

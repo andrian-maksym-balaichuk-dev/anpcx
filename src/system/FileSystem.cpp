@@ -8,6 +8,7 @@
 #include <iterator>
 #include <sys/file.h>
 #include <unistd.h>
+#include <utility>
 
 namespace anpcx
 {
@@ -97,18 +98,29 @@ namespace anpcx
 		return CacheRoot() / "use.lock";
 	}
 
-	FileLock::FileLock(const fs::path& path, const Mode mode)
-	: // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open is the POSIX interface
-	  m_descriptor{ open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644) }
+	Result<FileLock> FileLock::Acquire(const fs::path& path, const Mode mode)
 	{
-		if (m_descriptor < 0)
-		{
-			return;
-		}
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open is the POSIX interface
+		FileLock lock{ open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644) };
 		const auto operation = (mode == Mode::Shared) ? LOCK_SH : LOCK_EX;
-		auto status = 0;
-		while (((status = flock(m_descriptor, operation)) != 0) && (errno == EINTR)) {}
-		m_isLocked = status == 0;
+		auto status = -1;
+		if (lock.m_descriptor >= 0)
+		{
+			while (((status = flock(lock.m_descriptor, operation)) != 0) && (errno == EINTR)) {}
+		}
+		if (status != 0)
+		{
+			return Fail("cannot lock " + path.string());
+		}
+		return lock;
+	}
+
+	FileLock::FileLock(FileLock&& other) noexcept : m_descriptor{ std::exchange(other.m_descriptor, -1) } {}
+
+	FileLock& FileLock::operator=(FileLock&& other) noexcept
+	{
+		std::swap(m_descriptor, other.m_descriptor); // `other` closes what this one held
+		return *this;
 	}
 
 	FileLock::~FileLock()

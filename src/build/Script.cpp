@@ -258,7 +258,9 @@ namespace anpcx
 	{
 		ANPCX_TRY(source, ReadSource(file, packages));
 		ANPCX_TRY(compiler, FindCompiler(source.isC));
-		const FileLock inUse{ CacheUseLock(), FileLock::Mode::Shared };
+		// Kept by the caller while the binary runs, so that `cache clean` waits for it. Best effort: a cache
+		// that cannot be locked cannot be cleaned either.
+		auto inUse = FileLock::Acquire(CacheUseLock(), FileLock::Mode::Shared);
 
 		// One directory per file holds its lockfile and binaries.
 		const auto directory = CacheRoot() / "scripts" / Sha256(source.path.string()).substr(0, IdentityLength);
@@ -269,7 +271,8 @@ namespace anpcx
 			return Fail("cannot create " + directory.string() + ": " + error.message());
 		}
 		// Runs of one file share a conanfile and lockfile here, and need compiling only once.
-		const FileLock lock{ directory / "lock" };
+		ANPCX_TRY(lock, FileLock::Acquire(directory / "lock"));
+		static_cast<void>(lock); // held to the end of the scope
 		ANPCX_TRY(flags, CollectFlags(source, options, directory));
 
 		Arguments command{ compiler.first.string() };
@@ -285,6 +288,10 @@ namespace anpcx
 		}
 		const auto key = Sha256(identity).substr(0, IdentityLength);
 		Script script{ .binary = directory / ("app-" + key) };
+		if (inUse)
+		{
+			script.lease = std::move(*inUse);
+		}
 		const auto stampFile = directory / ("app-" + key + ".json");
 		if (IsUpToDate(script.binary, stampFile))
 		{

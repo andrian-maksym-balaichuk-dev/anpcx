@@ -249,7 +249,8 @@ namespace anpcx
 		Install(const DependencyRequest& request, const std::string& recipe, const fs::path& conan, const fs::path& stamp)
 		{
 			std::string output;
-			const FileLock conanCache{ ConanLock() };
+			ANPCX_TRY(conanCache, FileLock::Acquire(ConanLock()));
+			static_cast<void>(conanCache); // held to the end of the scope
 			ANPCX_TRY(code, Run({ .arguments = InstallArguments(request, recipe, conan), .capture = &output }));
 			if (code != 0)
 			{
@@ -296,11 +297,8 @@ namespace anpcx
 			}
 			const auto key = InputKey(request, recipe, conan);
 			const auto stamp = root / (key + ".json");
-			const FileLock lock{ root / (key + ".lock") };
-			if (!lock.IsLocked())
-			{
-				return Fail("cannot lock " + (root / (key + ".lock")).string());
-			}
+			ANPCX_TRY(lock, FileLock::Acquire(root / (key + ".lock")));
+			static_cast<void>(lock); // held to the end of the scope
 			if (!request.isForced)
 			{
 				if (const auto existing = Load(stamp))
@@ -361,7 +359,8 @@ namespace anpcx
 		{
 			arguments.insert(arguments.end(), { "--lockfile=" + request.lockfile.string(), "--lockfile-partial" });
 		}
-		const FileLock conanCache{ ConanLock() };
+		ANPCX_TRY(conanCache, FileLock::Acquire(ConanLock()));
+		static_cast<void>(conanCache); // held to the end of the scope
 		ANPCX_TRY(code, Run({ .arguments = arguments, .isStdoutToStderr = true }));
 		if (code != 0)
 		{

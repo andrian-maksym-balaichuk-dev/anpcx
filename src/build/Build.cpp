@@ -387,12 +387,9 @@ namespace anpcx
 			             .isOwned = options.buildDirectory.empty() };
 		ANPCX_CHECK(PrepareDirectories(session));
 		// Best effort: with no usable cache there is nothing in it to protect.
-		const FileLock inUse{ CacheUseLock(), FileLock::Mode::Shared };
-		const FileLock lock{ project.state / "lock" };
-		if (!lock.IsLocked())
-		{
-			return Fail("cannot lock " + (project.state / "lock").string());
-		}
+		auto inUse = FileLock::Acquire(CacheUseLock(), FileLock::Mode::Shared);
+		ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
+		static_cast<void>(lock); // held to the end of the scope
 		session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
 		session.isUserConfigured = !session.isOwned && !session.cache.empty();
 
@@ -400,6 +397,10 @@ namespace anpcx
 		ANPCX_TRY(dependencies, PrepareDependencies(session, report));
 		ANPCX_CHECK(Configure(session, dependencies, report));
 		ANPCX_CHECK(Compile(session, report));
+		if (inUse)
+		{
+			report.lease = std::move(*inUse);
+		}
 		report.peakChildKib = PeakChildMemoryKib();
 		return report;
 	}

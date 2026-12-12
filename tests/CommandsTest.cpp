@@ -324,3 +324,22 @@ TEST_F(Commands, GivenNoArgumentsWhenRunThenPrintsHelp)
 	// Then
 	EXPECT_TRUE(output.contains("usage: anpcx"));
 }
+
+TEST_F(Commands, GivenALockThatCannotBeTakenWhenCleaningOrSyncingThenNothingIsTouched)
+{
+	// Given
+	fs::create_directories(Root() / "cache/use.lock"); // a directory cannot be opened for locking
+	File("cache/scripts/kept", "");
+	Succeeds({ "init", "app" });
+	fs::create_directories(Root() / "app/.anpcx/lock");
+	File("app/.anpcx/build/kept", "");
+
+	// When, Then
+	Fails({ "cache", "clean" }, anpcx::ErrorKind::Environment);
+	fs::current_path(Root() / "app");
+	Fails({ "clean" }, anpcx::ErrorKind::Environment);
+	Fails({ "sync" }, anpcx::ErrorKind::Environment);
+	EXPECT_TRUE(fs::exists(Root() / "cache/scripts/kept"));
+	EXPECT_TRUE(fs::exists(Root() / "app/.anpcx/build/kept"));
+}
+

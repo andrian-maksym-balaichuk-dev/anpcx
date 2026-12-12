@@ -22,7 +22,7 @@ namespace anpcx
 
 	[[nodiscard]] bool IsWritable(const std::filesystem::path& directory);
 
-	// Held between anpcx processes; blocks until acquired.
+	// An advisory lock between anpcx processes. It exists only while it is held.
 	class FileLock
 	{
 	public:
@@ -32,22 +32,19 @@ namespace anpcx
 			Shared
 		};
 
-		explicit FileLock(const std::filesystem::path& path, Mode mode = Mode::Exclusive);
+		// Blocks until acquired; fails when the lock file cannot be opened or locked.
+		[[nodiscard]] static Result<FileLock> Acquire(const std::filesystem::path& path, Mode mode = Mode::Exclusive);
+
 		~FileLock();
 		FileLock(const FileLock&) = delete;
 		FileLock& operator=(const FileLock&) = delete;
-		FileLock(FileLock&&) = delete;
-		FileLock& operator=(FileLock&&) = delete;
-
-		// False when the lock file cannot be opened or locked.
-		[[nodiscard]] bool IsLocked() const
-		{
-			return m_isLocked;
-		}
+		FileLock(FileLock&& other) noexcept;
+		FileLock& operator=(FileLock&& other) noexcept;
 
 	private:
+		explicit FileLock(const int descriptor) : m_descriptor{ descriptor } {}
+
 		int m_descriptor;
-		bool m_isLocked{ false };
 	};
 
 	// Shared while cached files are in use; exclusive to delete them.
