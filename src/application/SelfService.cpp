@@ -6,6 +6,7 @@
 #include <platform/FileLock.h>
 #include <platform/FileSystem.h>
 #include <platform/Host.h>
+#include <platform/Native.h>
 #include <platform/Process.h>
 
 #include <nlohmann/json.hpp>
@@ -44,13 +45,40 @@ namespace anpcx
 			return {};
 		}
 
-		// The running file can be renamed on every system, but not overwritten on all.
+		// A whole copy or none, keeping the permissions.
+		Result<> Copy(const fs::path& from, const fs::path& to)
+		{
+			const auto temporary = TemporarySibling(to);
+			std::error_code error;
+			fs::copy_file(from, temporary, error);
+			if (!error)
+			{
+				error = MoveOver(temporary, to);
+			}
+			if (error)
+			{
+				const auto reason = error.message();
+				fs::remove(temporary, error);
+				return Fail("cannot copy " + from.string() + " to " + to.string() + ": " + reason);
+			}
+			return {};
+		}
+
+		// The earlier program is kept first, then the new one takes its place in one step, so that an interrupted
+		// update leaves a whole anpcx at the executable's path.
 		Result<> Replace(const fs::path& executable, const fs::path& replacement)
 		{
-			const auto previous = Beside(executable, ".previous");
+			ANPCX_CHECK(Copy(executable, Beside(executable, ".previous")));
+			auto error = MoveOver(replacement, executable);
+			if (!error)
+			{
+				return {};
+			}
+			// Windows does not overwrite a running program but lets it be renamed.
+			// shortcut: killed between the two renames, the path is empty; `.previous` holds the program.
 			const auto aside = Beside(executable, ".old");
-			std::error_code error;
-			fs::remove(aside, error);
+			std::error_code ignored;
+			fs::remove(aside, ignored);
 			fs::rename(executable, aside, error);
 			if (error)
 			{
@@ -60,11 +88,10 @@ namespace anpcx
 			if (error)
 			{
 				const auto reason = error.message();
-				fs::rename(aside, executable, error);
+				fs::rename(aside, executable, ignored);
 				return Fail("cannot install " + executable.string() + ": " + reason);
 			}
-			fs::remove(previous, error);
-			fs::rename(aside, previous, error);
+			fs::remove(aside, ignored);
 			return {};
 		}
 
@@ -191,11 +218,8 @@ namespace anpcx
 		ANPCX_TRY(lock, FileLock::Acquire(Beside(executable, ".lock")));
 		static_cast<void>(lock); // held to the end of the scope
 		const auto replacement = Beside(executable, ".rollback");
-		fs::rename(previous, replacement, error);
-		if (error)
-		{
-			return Fail("cannot use " + previous.string() + ": " + error.message());
-		}
+		// A copy: `.previous` stays until the running program has taken its place.
+		ANPCX_CHECK(Copy(previous, replacement));
 		ANPCX_CHECK(Replace(executable, replacement));
 		return executable;
 	}

@@ -254,3 +254,21 @@ TEST(BuildSettings, GivenAManifestWhenASettingIsAppliedThenOtherLinesStay)
 	EXPECT_EQ(anpcx::ParseManifest(inside.value_or("")).value().generator, "ninja");
 	EXPECT_FALSE(broken.has_value());
 }
+
+TEST_F(Releases, GivenTheEarlierProgramCannotBeKeptWhenUpdatedThenNothingChanges)
+{
+	// Given
+	const auto installation = Installation(Publish());
+	const auto content = [&] { return anpcx::ReadFile(installation.executable).value_or(""); };
+	const auto before = content();
+	auto previous = installation.executable;
+	previous += ".previous";
+	fs::create_directories(previous / "occupied");
+
+	// When
+	const auto updated = anpcx::Update(installation, "9.9.9");
+
+	// Then
+	EXPECT_FALSE(updated.has_value());
+	EXPECT_EQ(content(), before);
+}
