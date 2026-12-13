@@ -200,22 +200,26 @@ TEST_F(Build, GivenAUserBuildDirectoryWhenBuiltThenItIsNotReconfiguredUnlessAske
 	EXPECT_TRUE(anpcx::ReadFile(mine / "CMakeCache.txt").value_or("").contains("KEEP:"));
 }
 
-TEST_F(Build, GivenAPresetWithIncludesWhenBuiltThenAlwaysConfigures)
+TEST_F(Build, GivenAPresetWithIncludesWhenAnIncludedFileChangesThenConfiguresAgain)
 {
 	// Given
 	CMakeApp();
 	File("more.json", R"({"version":4})");
-	File("CMakePresets.json", R"({"version":4,"include":["more.json"],"configurePresets":[{"name":"p","generator":"Ninja"}]})");
+	File("CMakePresets.json", R"({"version":4,"include":["more.json"],"configurePresets":[{"name":"p","generator":"Ninja","binaryDir":"${sourceDir}/out"}]})");
 	const anpcx::BuildOptions options{ .preset = "p", .toolOutput = anpcx::OutputRouting::Stderr };
 	const auto first = Run(options);
 
 	// When
 	const auto second = Run(options);
+	File("more.json", R"({"version":4,"configurePresets":[]})");
+	const auto third = Run(options);
 
 	// Then
 	ASSERT_TRUE(first.has_value()) << first.error().message;
 	ASSERT_TRUE(second.has_value());
-	EXPECT_EQ(second->configure, anpcx::ConfigureStatus::Performed);
+	ASSERT_TRUE(third.has_value());
+	EXPECT_EQ(second->configure, anpcx::ConfigureStatus::Skipped);
+	EXPECT_EQ(third->configure, anpcx::ConfigureStatus::Performed);
 }
 
 TEST_F(Build, GivenAConanfileWhenBuiltThenUsesItsToolchain)

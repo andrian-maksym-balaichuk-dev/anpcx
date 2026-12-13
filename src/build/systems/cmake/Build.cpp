@@ -268,15 +268,16 @@ namespace anpcx
 			{
 				return inputs;
 			}
-			for (const auto* const file : { "CMakePresets.json", "CMakeUserPresets.json" })
+			const auto preset = ResolvePreset(session.project.root, session.options.preset);
+			const auto isTracked = preset && preset->isComplete;
+			const auto files = isTracked ? preset->files :
+			                               std::vector<fs::path>{ session.project.root / "CMakePresets.json",
+				                                                  session.project.root / "CMakeUserPresets.json" };
+			for (const auto& file : files) { inputs += file.string() + '\0' + ReadFile(file).value_or("") + '\0'; }
+			// What cannot be followed is never treated as unchanged.
+			if (!isTracked && inputs.contains("\"include\""))
 			{
-				const auto text = ReadFile(session.project.root / file).value_or("");
-				inputs += text + '\0';
-				// Included preset files are not tracked, so never treat them as unchanged.
-				if (text.contains("\"include\""))
-				{
-					inputs += std::to_string(Clock::now().time_since_epoch().count());
-				}
+				inputs += std::to_string(Clock::now().time_since_epoch().count());
 			}
 			return inputs;
 		}

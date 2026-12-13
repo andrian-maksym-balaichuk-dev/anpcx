@@ -81,17 +81,19 @@ namespace anpcx
 			return expanded + text.substr(std::min(at, text.size()));
 		}
 
-		void ReadPresets(const std::filesystem::path& file, const std::filesystem::path& root, std::set<std::filesystem::path>& read, Presets& presets)
+		// False when a file, or one it includes, cannot be read.
+		bool ReadPresets(const std::filesystem::path& file, const std::filesystem::path& root, std::set<std::filesystem::path>& read, Presets& presets)
 		{
 			if (!read.insert(file.lexically_normal()).second)
 			{
-				return;
+				return true;
 			}
 			const auto document = Json::parse(ReadFile(file).value_or(""), nullptr, false);
 			if (!document.is_object())
 			{
-				return;
+				return false;
 			}
+			auto isRead = true;
 			for (const auto& preset : document.value("configurePresets", Json::array()))
 			{
 				if (preset.is_object() && preset.contains("name") && preset.at("name").is_string())
@@ -104,9 +106,10 @@ namespace anpcx
 				if (included.is_string())
 				{
 					const Macros macros{ .sourceDirectory = root };
-					ReadPresets(file.parent_path() / Expand(included.get<std::string>(), macros), root, read, presets);
+					isRead = ReadPresets(file.parent_path() / Expand(included.get<std::string>(), macros), root, read, presets) && isRead;
 				}
 			}
+			return isRead;
 		}
 
 		// A cache variable is written as "value" or as { "value": "..." }.
@@ -203,9 +206,15 @@ namespace anpcx
 	{
 		Presets presets;
 		std::set<std::filesystem::path> read;
+		auto isComplete = true;
 		for (const auto* const file : { "CMakePresets.json", "CMakeUserPresets.json" })
 		{
-			ReadPresets(root / file, root, read, presets);
+			// Either may be absent, but what one includes may not.
+			std::error_code error;
+			if (std::filesystem::exists(root / file, error))
+			{
+				isComplete = ReadPresets(root / file, root, read, presets) && isComplete;
+			}
 		}
 		Collected collected;
 		if (!Apply(presets, name, collected))
@@ -215,7 +224,9 @@ namespace anpcx
 		const Macros macros{ .sourceDirectory = root, .presetName = name, .environment = &collected.environment };
 		// CMake gives `toolchainFile` precedence over the cache variable.
 		ResolvedPreset resolved{ .toolchain = collected.toolchainFile ? collected.toolchainFile :
-			                                                            Variable(collected, "CMAKE_TOOLCHAIN_FILE") };
+			                                                            Variable(collected, "CMAKE_TOOLCHAIN_FILE"),
+			                     .files = { read.begin(), read.end() },
+			                     .isComplete = isComplete };
 		if (resolved.toolchain)
 		{
 			resolved.toolchain = Expand(*resolved.toolchain, macros);
