@@ -62,7 +62,9 @@ namespace anpcx
 		{
 			return std::optional<Synchronized>{};
 		}
-		return std::optional{ Synchronized{ .dependencies = synced->dependencies, .buildType = resolution.request.buildType } };
+		const auto hasType = resolution.plan.provider->descriptor.traits.Has(ProviderTrait::NeedsBuildType);
+		return std::optional{ Synchronized{ .dependencies = synced->dependencies,
+			                                .buildType = hasType ? resolution.request.buildType : BuildType::Default } };
 	}
 
 	Result<std::optional<std::filesystem::path>>

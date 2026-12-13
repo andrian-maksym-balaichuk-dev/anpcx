@@ -14,7 +14,7 @@ namespace anpcx
 	struct Synchronized
 	{
 		std::size_t dependencies{ 0 };
-		BuildType buildType{ BuildType::Default };
+		BuildType buildType{ BuildType::Default }; /**< `Default` when the packages serve every type */
 	};
 
 	/**

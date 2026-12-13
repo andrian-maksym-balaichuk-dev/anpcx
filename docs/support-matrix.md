@@ -17,7 +17,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
 | Conan | full | full | partial | sync, lock, requirements, offline | cmake, meson, direct |
-| vcpkg | partial | partial | partial | - | cmake |
+| vcpkg | partial | partial | partial | sync, lock, requirements, offline | cmake |
 
 ## Build systems
 
@@ -55,8 +55,14 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 ## Limits
 
-- **vcpkg:** `vcpkg.json` with CMake only. It installs while CMake configures, so there is no `sync`, `lock`,
-  `update` or offline mode.
+- **vcpkg:** with CMake only. anpcx installs the dependencies of `anpcx.toml` itself. A `vcpkg.json` is still installed
+  while CMake configures, because the project can choose features and triplets there: `sync` installs ahead into the same
+  directory, without features that only `CMakeLists.txt` asks for, and `--offline` and `--refresh` are refused.
+  Features and registries cannot be written in `anpcx.toml`; use a `vcpkg.json` for them. A port whose usage names no
+  CMake target, such as `stb`, cannot be added to an `anpcx.toml` project.
+- **vcpkg's reuse:** an unchanged installation is not checked by vcpkg again, except on Windows and with overlays, where
+  anpcx cannot see every input and runs vcpkg each time (about a second).
+- **Conan:** remotes are chosen in `anpcx.toml` but added and logged in to with Conan.
 - **Meson:** build, run and test, with Conan or no dependencies.
 - **Direct:** one C or C++ file, with a compiler from the last table. `CC` or `CXX` chooses it.
 - **ccache:** with `cl`, CMake's default Debug build (`/Zi`) is not cached, and single files need ccache 4.13.

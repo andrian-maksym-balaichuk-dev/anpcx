@@ -149,7 +149,7 @@ TEST_F(Commands, GivenDependenciesWhenSyncingLockingAndUpdatingThenConanIsDriven
 	// Then
 	EXPECT_TRUE(nothing.contains("no dependencies"));
 	EXPECT_TRUE(synced.contains("synced 1 direct"));
-	EXPECT_TRUE(updated.contains("wrote"));
+	EXPECT_TRUE(updated.contains("anpcx.lock"));
 	Fails({ "lock", "--locked" }, anpcx::ErrorKind::Usage);
 	SetEnvironment("FAKE_FAIL", "1");
 	Fails({ "sync", "--refresh" }, anpcx::ErrorKind::Failed);

@@ -224,6 +224,58 @@ namespace anpcx::test
 		std::map<std::string, std::optional<std::string>> m_saved;
 	};
 
+	// A stand-in for vcpkg whose one port is "demo"; the toolchain file only says that it was used.
+	class VcpkgSandboxTest : public SandboxTest
+	{
+	protected:
+		VcpkgSandboxTest()
+		{
+			File("vcpkg/scripts/buildsystems/vcpkg.cmake", "set(FROM_VCPKG 1)\n");
+			SetEnvironment("VCPKG_ROOT", (Root() / "vcpkg").string());
+			for (const auto* const name : { "VCPKG_DEFAULT_TRIPLET", "VCPKG_OVERLAY_PORTS", "VCPKG_OVERLAY_TRIPLETS" })
+			{
+				SetEnvironment(name, std::nullopt);
+			}
+			WriteTool(
+			    Root() / "vcpkg/vcpkg",
+			    R"sh(
+echo "$@" >> ")sh" + (Root() / "calls").string() +
+			        R"sh("
+[ -n "$FAKE_FAIL" ] && exit 1
+quiet=
+for argument in "$@"; do
+  case "$argument" in
+    --x-manifest-root=*) manifest=${argument#*=} ;;
+    --x-install-root=*) installed=${argument#*=} ;;
+    --triplet=*) triplet=${argument#*=} ;;
+    --no-print-usage) quiet=1 ;;
+    --dry-run) exit 0 ;;
+  esac
+done
+if [ "$1" = x-update-baseline ]; then
+  printf '{"dependencies":["demo"],"builtin-baseline":"%s"}' "${FAKE_BASELINE:-first}" > "$manifest/vcpkg.json"
+  exit 0
+fi
+mkdir -p "$installed/vcpkg" "$installed/$triplet/share/demo"
+echo installed > "$installed/vcpkg/status"
+[ -z "$FAKE_NO_USAGE" ] && printf 'find_package(Demo CONFIG REQUIRED)\ntarget_link_libraries(main PRIVATE Demo::demo)\n' > "$installed/$triplet/share/demo/usage"
+[ -z "$quiet" ] && printf '\n%s\n\nother provides CMake targets:\n\n  find_package(other)\n' "$FAKE_PRINTED"
+exit 0
+)sh");
+		}
+
+		[[nodiscard]] std::string Calls() const
+		{
+			return ReadFile(Root() / "calls").value_or("");
+		}
+
+		// How many times the fake vcpkg ran.
+		[[nodiscard]] std::ptrdiff_t CallCount() const
+		{
+			return std::ranges::count(Calls(), '\n');
+		}
+	};
+
 	// A stand-in for Conan, so dependency handling is tested offline and failures can be forced.
 	class ConanSandboxTest : public SandboxTest
 	{

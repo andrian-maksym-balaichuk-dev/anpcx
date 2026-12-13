@@ -15,7 +15,33 @@ namespace anpcx
 	[[nodiscard]] std::optional<std::filesystem::path> FindVcpkgToolchain();
 
 	/**
-	 * @brief vcpkg installs while CMake configures, so it has nothing to synchronize or lock by itself.
+	 * @brief What a dependency asks of vcpkg.
+	 */
+	struct VcpkgVersion
+	{
+		std::string value; /**< empty for any version */
+		bool isMinimum{ false };
+	};
+
+	/**
+	 * @brief Reads a version the way vcpkg understands it.
+	 *
+	 * @param requirement The dependency.
+	 * @return The version; an error for a range, which vcpkg cannot express.
+	 */
+	[[nodiscard]] Result<VcpkgVersion> ParseVcpkgVersion(const Requirement& requirement);
+
+	/**
+	 * @brief Finds in a port's usage text how CMake links it.
+	 *
+	 * @param usage The port's `usage` file, or what vcpkg printed for it.
+	 * @return The targets of its first suggestion; empty when there are none.
+	 */
+	[[nodiscard]] std::vector<DependencyTarget> ParseVcpkgUsage(std::string_view usage);
+
+	/**
+	 * @brief vcpkg in manifest mode. anpcx installs the dependencies of anpcx.toml itself; a project's own vcpkg.json
+	 *        is installed while CMake configures, because the project may choose features and triplets there.
 	 */
 	struct VcpkgProvider
 	{
@@ -34,16 +60,26 @@ namespace anpcx
 			descriptor.support = { .linuxHost = SupportLevel::Partial, .macOS = SupportLevel::Partial, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
 			descriptor.markers = Markers;
-			descriptor.manifestName = "vcpkg.json";
+			descriptor.manifestName = "vcpkg.json or anpcx.toml";
 			descriptor.note = "vcpkg.json is used with CMake when VCPKG_ROOT is set or vcpkg is on PATH";
 			descriptor.buildVariables = BuildVariables;
 			descriptor.produces = { IntegrationKind::Toolchain };
+			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::Offline, ProviderTrait::Refresh,
+				                  ProviderTrait::NativeInBuild };
 			return descriptor;
 		}
 		/**
 		 * @copydoc ProviderEntry::prepare
 		 */
 		[[nodiscard]] static Result<PackageEnvironment> Prepare(const PrepareRequest& request);
+		/**
+		 * @copydoc ProviderEntry::sync
+		 */
+		[[nodiscard]] static Result<std::optional<SyncResult>> Sync(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::lock
+		 */
+		[[nodiscard]] static Result<std::optional<LockResult>> Lock(const LockRequest& request);
 		/**
 		 * @copydoc ProviderEntry::isAvailable
 		 */

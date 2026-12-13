@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <format>
+#include <optional>
 #include <print>
 
 namespace anpcx
@@ -321,7 +323,8 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				ANPCX_TRY(synchronized, SynchronizeProject(DefaultComponents(), project, options.build));
 				if (synchronized)
 				{
-					std::println("synced {} direct dependencies ({})", synchronized->dependencies, ToString(synchronized->buildType));
+					const auto type = ToString(synchronized->buildType);
+					std::println("synced {} direct dependencies{}", synchronized->dependencies, type.empty() ? "" : std::format(" ({})", type));
 					return 0;
 				}
 			}
@@ -330,7 +333,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				ANPCX_TRY(lockfile, LockProject(DefaultComponents(), project, options.build, (command == CliCommand::Lock) ? PinPolicy::Keep : PinPolicy::Resolve));
 				if (lockfile)
 				{
-					std::println("wrote {}", lockfile->string());
+					std::println("versions are locked in {}", lockfile->string());
 					return 0;
 				}
 			}

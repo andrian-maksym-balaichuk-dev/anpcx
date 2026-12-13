@@ -419,6 +419,38 @@ TEST_F(PlannerWithConan, GivenTwoDifferentBuildTypesWhenPlannedThenItIsAUsageErr
 	EXPECT_TRUE(unmatched.error().message.contains("CMAKE_BUILD_TYPE=Profile"));
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
+TEST_F(Planner, GivenSelectionsInTheManifestWhenPlannedThenTheCommandLineWins)
+{
+	// Given
+	File("anpcx.toml", "[project]\nname = \"demo\"\n[package]\nprovider = \"vcpkg\"\n[build]\ngenerator = \"ninja-multi\"\nconfiguration = \"release\"\n");
+	const auto name = [](const anpcx::BuildPlan& plan) { return plan.options.components.generator; };
+
+	// When
+	const auto manifest = anpcx::MakePlan(All(), Here(), {});
+	const auto asked = anpcx::MakePlan(
+	    All(), Here(),
+	    { .components = { .provider = "conan", .generator = "Unix Makefiles" },
+	      .configuration = { .buildType = anpcx::BuildType::Debug } });
+	const auto defined = anpcx::MakePlan(All(), Here(), { .definitions = { "CMAKE_BUILD_TYPE=MinSizeRel" } });
+	const auto preset = anpcx::MakePlan(All(), Here(), { .preset = "p" });
+	SetEnvironment("CMAKE_GENERATOR", "Ninja");
+	const auto environment = anpcx::MakePlan(All(), Here(), {});
+
+	// Then
+	ASSERT_TRUE(manifest.has_value()) << manifest.error().message;
+	ASSERT_TRUE(asked.has_value() && defined.has_value() && environment.has_value());
+	EXPECT_EQ(manifest->provider->descriptor.id.value, "vcpkg");
+	EXPECT_EQ(name(*manifest), "Ninja Multi-Config");
+	EXPECT_EQ(manifest->options.configuration.buildType, anpcx::BuildType::Release);
+	EXPECT_EQ(asked->provider->descriptor.id.value, "conan");
+	EXPECT_EQ(name(*asked), "Unix Makefiles");
+	EXPECT_EQ(asked->options.configuration.buildType, anpcx::BuildType::Debug);
+	EXPECT_EQ(defined->options.configuration.buildType, anpcx::BuildType::MinSizeRel);
+	EXPECT_TRUE(!preset || name(*preset).empty());
+	EXPECT_TRUE(name(*environment).empty());
+}
+
 TEST_F(Planner, GivenATableForAnUnknownProviderWhenPlannedThenIsAnError)
 {
 	// Given
