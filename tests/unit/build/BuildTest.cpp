@@ -134,13 +134,16 @@ TEST_F(Build, GivenCcacheWhenBuiltThenReportsThisBuildOnly)
 	CMakeApp();
 
 	// When
-	const auto report = Run();
+	// With cl, CMake's Debug default passes /Zi, which ccache does not cache.
+	const auto report =
+	    Run({ .configuration = { .buildType = anpcx::BuildType::Release }, .toolOutput = anpcx::OutputRouting::Stderr });
 
 	// Then
 	ASSERT_TRUE(report.has_value());
 	ASSERT_TRUE(report->statistics.has_value());
 	const auto statistics = report->statistics.value_or(anpcx::CacheStatistics{});
-	EXPECT_EQ(statistics.hits + statistics.misses, 1);
+	EXPECT_EQ(statistics.hits + statistics.misses, 1)
+	    << anpcx::ReadFile(report->buildDirectory / "anpcx-ccache-stats.log").value_or("no log");
 }
 
 TEST_F(Build, GivenACacheThatLogsNothingWhenBuiltThenReportsNoStatistics)

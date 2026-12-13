@@ -19,6 +19,9 @@ runs:
         for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ inputs.arch }}
         rem The standalone LLVM on PATH can be older than the Visual Studio library accepts.
         if "%CC%"=="clang-cl" set "PATH=%VCINSTALLDIR%Tools\Llvm\x64\bin;%PATH%"
+        rem What it can cache depends on the version, and the runner image chooses that.
+        where ccache
+        ccache --version
         cmake --preset debug || exit /b 1
         cmake --build --preset debug -- -k 0 || exit /b 1
         ctest --preset debug

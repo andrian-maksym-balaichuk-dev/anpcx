@@ -1,6 +1,5 @@
 #pragma once
 
-#include <toolchain/Makefile.h>
 #include <toolchain/drivers/msvc/MsvcDriver.h>
 
 #include <array>
@@ -28,7 +27,7 @@ namespace anpcx
 			auto command = ClCommand(request);
 			if (!request.dependencyFile.empty())
 			{
-				command.insert(command.end(), { "-clang:-MD", "-clang:-MF" + request.dependencyFile.string() });
+				command.emplace_back("-showIncludes"); // ccache refuses -clang:-MF
 			}
 			return command;
 		}
@@ -39,9 +38,12 @@ namespace anpcx
 		[[nodiscard]] static consteval CompilerEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "clang-cl" };
-			CompilerEntry entry{
-				.driver = CompilerDriver::Cl, .identifies = &Identifies, .compile = &Compile, .link = &ClLink, .headers = &ParseDependencyFile
-			};
+			CompilerEntry entry{ .driver = CompilerDriver::Cl,
+				                 .identifies = &Identifies,
+				                 .compile = &Compile,
+				                 .link = &ClLink,
+				                 .headers = &ParseShowIncludes,
+				                 .areHeadersOnStdout = true };
 			entry.descriptor.id = { "clang-cl" };
 			entry.descriptor.name = "clang-cl";
 			entry.descriptor.support = { .windows = SupportLevel::Partial };

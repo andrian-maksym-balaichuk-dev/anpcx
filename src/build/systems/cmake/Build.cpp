@@ -390,13 +390,22 @@ namespace anpcx
 			{
 				command.insert(command.end(), { "--config", session.configuration });
 			}
-			if (jobs != Jobs::Automatic)
+			// Given --parallel, CMake 4.5 adds -Otarget, which crashes GNU Make 4.4 on Windows (Savannah bug 64806).
+			// shortcut: with CMAKE_BUILD_PARALLEL_LEVEL set CMake still adds it; drop this once a fixed Make is common.
+			const auto isNativeFlag = (CurrentHost() == HostOS::Windows) && (generator != nullptr) &&
+			    (generator->descriptor.id.value == "makefiles");
+			const auto count = std::to_string(std::to_underlying(jobs));
+			if ((jobs != Jobs::Automatic) && !isNativeFlag)
 			{
-				command.insert(command.end(), { "--parallel", std::to_string(std::to_underlying(jobs)) });
+				command.insert(command.end(), { "--parallel", count });
 			}
 			if (!session.options.target.empty())
 			{
 				command.insert(command.end(), { "--target", session.options.target });
+			}
+			if ((jobs != Jobs::Automatic) && isNativeFlag)
+			{
+				command.insert(command.end(), { "--", "-j" + count });
 			}
 			return command;
 		}

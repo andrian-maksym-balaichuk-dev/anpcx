@@ -78,10 +78,11 @@ namespace anpcx
 		/**
 		 * @brief Reads the header list the compile command asked for.
 		 *
-		 * @param dependencyFile Contents of CompileRequest::dependencyFile.
+		 * @param list Contents of CompileRequest::dependencyFile, or the command's stdout when `areHeadersOnStdout`.
 		 * @return The files read; empty when unknown.
 		 */
-		std::vector<std::string> (*headers)(std::string_view dependencyFile){ nullptr };
+		std::vector<std::string> (*headers)(std::string_view list){ nullptr };
+		bool areHeadersOnStdout{ false }; /**< the list is printed; dependencyFile stays unwritten */
 	};
 
 	/**

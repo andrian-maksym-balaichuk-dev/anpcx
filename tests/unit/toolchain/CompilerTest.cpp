@@ -182,7 +182,7 @@ TEST(ClDriver, GivenGnuSpelledFlagsWhenTheCommandsAreMadeThenTheyAreTranslated)
 	for (const auto& argument : anpcx::ClLink(request)) { link += argument + " "; }
 
 	// Then
-	EXPECT_EQ(compile, "cl -nologo -std:c++latest -EHsc -MDd -Od -Z7 -I inc -DX=1 -c a.cpp -Fo: a.exe ");
+	EXPECT_EQ(compile, "cl -nologo -std:c++latest -EHsc -MDd -Od -Z7 -I inc -DX=1 -c a.cpp -Foa.exe ");
 	EXPECT_TRUE(link.ends_with("-link -INCREMENTAL:NO -PDBALTPATH:%_PDB% -LIBPATH:lib fmt.lib ")) << link;
 }
 
@@ -198,4 +198,16 @@ TEST(ClDriver, GivenADependencyReportWhenReadThenListsTheSourceAndItsHeaders)
 	EXPECT_EQ(files, (std::vector<std::string>{ "a.cpp", "a.h", "b.h" }));
 	EXPECT_TRUE(anpcx::ParseSourceDependencies("not json").empty());
 	EXPECT_TRUE(anpcx::ParseSourceDependencies(R"({"Data":1})").empty());
+}
+
+TEST(ClDriver, GivenPrintedIncludesWhenReadThenListsTheHeadersOnly)
+{
+	// Given
+	const auto* const output = "a.cpp\r\nNote: including file: C:/my inc/a.h\r\nNote: including file:  b.h\r\n";
+
+	// When
+	const auto files = anpcx::ParseShowIncludes(output);
+
+	// Then
+	EXPECT_EQ(files, (std::vector<std::string>{ "C:/my inc/a.h", "b.h" }));
 }

@@ -219,7 +219,13 @@ namespace anpcx
 					environment[std::string{ cache.entry->statisticsVariable }] = statisticsLog.string();
 				}
 			}
-			ANPCX_TRY(code, Run({ .arguments = command, .environment = environment, .output = OutputRouting::Stderr }));
+			std::string printed;
+			ANPCX_TRY(
+			    code,
+			    Run({ .arguments = command,
+			          .environment = environment,
+			          .capture = compiler.areHeadersOnStdout ? &printed : nullptr,
+			          .output = OutputRouting::Stderr }));
 			if ((cache.entry != nullptr) && (cache.entry->read != nullptr))
 			{
 				if (const auto log = ReadFile(statisticsLog))
@@ -228,7 +234,8 @@ namespace anpcx
 				}
 			}
 			Json headers = Json::object();
-			const auto read = compiler.headers(ReadFile(request.dependencyFile).value_or(""));
+			const auto read =
+			    compiler.headers(compiler.areHeadersOnStdout ? printed : ReadFile(request.dependencyFile).value_or(""));
 			for (const auto& header : read) { headers[header] = FileStamp(header); }
 			for (const auto& library : LinkedFiles(request.linkFlags))
 			{
@@ -245,7 +252,8 @@ namespace anpcx
 			fs::remove_all(staging, error);
 			ANPCX_CHECK(published);
 			// With the headers unknown, nothing says when to rebuild: leave no stamp, so it is never reused.
-			if (read.empty())
+			// A printed list does not name the source, so there empty means that it includes nothing.
+			if (read.empty() && !compiler.areHeadersOnStdout)
 			{
 				fs::remove(stampFile, error);
 				return {};

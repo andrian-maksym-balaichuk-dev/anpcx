@@ -1,5 +1,7 @@
 #include <toolchain/drivers/msvc/MsvcDriver.h>
 
+#include <core/Text.h>
+
 #include <nlohmann/json.hpp>
 
 #include <cassert>
@@ -76,7 +78,7 @@ namespace anpcx
 		command.insert(command.end(), { "-c", request.source.string() });
 		if (!request.output.empty())
 		{
-			command.insert(command.end(), { "-Fo:", request.output.string() });
+			command.push_back("-Fo" + request.output.string()); // ccache reads only the joined form
 		}
 		return command;
 	}
@@ -116,6 +118,20 @@ namespace anpcx
 				{
 					files.push_back(include.get<std::string>());
 				}
+			}
+		}
+		return files;
+	}
+
+	std::vector<std::string> ParseShowIncludes(const std::string_view text)
+	{
+		constexpr std::string_view Prefix{ "Note: including file:" };
+		std::vector<std::string> files;
+		for (const auto line : SplitLines(text))
+		{
+			if (line.starts_with(Prefix))
+			{
+				files.emplace_back(Trim(line.substr(Prefix.size()))); // indented by depth; CRLF on Windows
 			}
 		}
 		return files;

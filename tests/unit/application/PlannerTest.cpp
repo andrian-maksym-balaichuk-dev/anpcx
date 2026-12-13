@@ -3,6 +3,7 @@
 #include <application/BuildService.h>
 #include <application/SyncService.h>
 #include <composition/Registry.h>
+#include <platform/Host.h>
 
 namespace
 {
@@ -366,5 +367,5 @@ TEST_F(PlannerWithConan, GivenAMultiConfigGeneratorWhenNoTypeIsNamedThenItBuilds
 	ASSERT_TRUE(built.has_value()) << built.error().message;
 	EXPECT_EQ(built->configuration, "Release");
 	EXPECT_TRUE(anpcx::ReadFile(Calls()).value_or("").contains("build_type=Release"));
-	EXPECT_TRUE(fs::exists(built->buildDirectory / "Release/app"));
+	EXPECT_TRUE(fs::exists(built->buildDirectory / ("Release/app" + std::string{ anpcx::ExecutableSuffix })));
 }

@@ -52,9 +52,10 @@ def test_edits_and_flags_reach_the_build(anpcx, ok, project):
 
 @pytest.mark.skipif(not shutil.which("ccache"), reason="ccache is not installed")
 def test_a_clean_rebuild_is_served_from_the_compiler_cache(ok, project):
-    ok("build", cwd=project)
+    # With cl, CMake's Debug default passes /Zi, which ccache does not cache.
+    ok("build", "--release", cwd=project)
     ok("clean", cwd=project)
-    assert "ccache 3 hit / 0 miss" in ok("build", cwd=project)
+    assert "ccache 3 hit / 0 miss" in ok("build", "--release", cwd=project)
 
 
 def test_reports(anpcx, ok, project):
