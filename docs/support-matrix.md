@@ -1,6 +1,6 @@
 # Support matrix
 
-As of 2026-12-12.
+As of 2026-12-13.
 
 | Status | Meaning |
 |---|---|
@@ -58,7 +58,8 @@ Priority is the target order: P0 first.
 
 ## Compilers
 
-anpcx uses the compiler CMake, Meson, `CC` or `CXX` picks. It has no compiler selection of its own.
+CMake and Meson pick their own compiler. A single file is built with `CC` or `CXX`, which must be one of
+GCC, Clang or Apple Clang.
 
 | Compiler | Priority | Status |
 |---|---|---|
@@ -87,7 +88,7 @@ anpcx does not choose a linker.
 | Tool | Priority | Status | Note |
 |---|---|---|---|
 | ccache | P0 | DONE | with statistics |
-| sccache | P0 | PARTIAL | used when ccache is absent; no statistics, remote storage untested |
+| sccache | P0 | PARTIAL | used when ccache is absent; no statistics, remote storage untested, single files untested |
 | anpcx environment and script cache | P0 | DONE | Conan environments and single-file binaries |
 | BuildCache | P1 | UNVERIFIED | through `CMAKE_CXX_COMPILER_LAUNCHER` |
 | distcc | P1 | UNVERIFIED | through `CMAKE_CXX_COMPILER_LAUNCHER` |

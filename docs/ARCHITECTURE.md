@@ -20,7 +20,7 @@ composition (generated) -> application + every concrete component
 | `cli` | options, commands, output. |
 
 Concrete components live in `package/providers/`, `build/systems/`, `generator/generators/` and
-`acceleration/caches/`. None includes another. `tests/architecture.py` (run by CTest) enforces the
+`acceleration/caches/` and `toolchain/compilers/`. None includes another. `tests/architecture.py` (run by CTest) enforces the
 include rules.
 
 ## Components
@@ -40,6 +40,11 @@ family. A new build system also needs a fixture project in `tests/contract/`.
 
 Generators know how to run their tool and read its log. What a build system calls them
 (`Ninja`, `Unix Makefiles`) is in that system's descriptor.
+
+A compiler component says how to recognise itself, by the macros it predefines, and how to compile and
+link; GCC, Clang and Apple Clang share `toolchain/drivers/gnu/`. Only single files use them, and the
+answer is cached under the anpcx cache until the compiler changes. The compiler cache wraps the compile
+step only, so the object file stays beside the binary.
 
 ## Planning
 
