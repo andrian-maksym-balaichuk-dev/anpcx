@@ -427,7 +427,7 @@ TEST_F(ScriptReuse, GivenADamagedOrMissingRecordWhenBuiltAgainThenItIsRebuilt)
 	const auto record = fs::path{ first->executable }.replace_extension(".json");
 	ASSERT_TRUE(fs::exists(record));
 
-	for (const auto* const content : { "", "{}", "null", "[1]", "{\"files\":{", "{\"files\":{},\"candidates\":1}" })
+	for (const auto* const content : { "", "{}", "null", "[1]", R"({"files":{)", R"({"files":{},"candidates":1})" })
 	{
 		// When
 		File(record.string(), content);
@@ -457,6 +457,7 @@ TEST_F(ScriptReuse, GivenLeftoversOfAKilledRunWhenBuiltThenTheyAreRemoved)
 	EXPECT_FALSE(fs::exists(leftover));
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
 TEST_F(ScriptReuse, GivenAFailedCompilationWhenItEndsThenNoTemporaryFilesAreLeft)
 {
 	// Given

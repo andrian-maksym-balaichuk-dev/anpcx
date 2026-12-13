@@ -141,6 +141,7 @@ TEST_P(ProviderContract, GivenNothingToInstallWhenPreparedThenTheEnvironmentIsEm
 	}
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
 TEST_P(ProviderContract, GivenAMissingOperationWhenAskedForThenSaysSo)
 {
 	if ((Provider().lock != nullptr) && (Provider().sync != nullptr))

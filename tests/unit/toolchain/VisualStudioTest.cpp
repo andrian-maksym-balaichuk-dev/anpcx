@@ -39,13 +39,12 @@ TEST_F(VisualStudio, GivenAnInstallationWhenReadThenNamesItsNewestCompleteSdk)
 	const std::string tools{ "vs/VC/Tools/MSVC/14.44.35207/" };
 
 	// When
-	const auto environment = Find();
+	const auto environment = Find().value_or(anpcx::Environment{});
 
 	// Then
-	ASSERT_TRUE(environment.has_value());
-	EXPECT_EQ(environment->at("INCLUDE"), In(tools + "include") + ";" + In("kits/Include/10.0.26100.0/um"));
-	EXPECT_EQ(environment->at("LIB"), In(tools + "lib/x64") + ";" + In("kits/Lib/10.0.26100.0/um/x64"));
-	EXPECT_EQ(environment->at("PATH"), In(tools + "bin/Hostx64/x64") + ";" + In("kits/bin/10.0.26100.0/x64"));
+	EXPECT_EQ(environment.at("INCLUDE"), In(tools + "include") + ";" + In("kits/Include/10.0.26100.0/um"));
+	EXPECT_EQ(environment.at("LIB"), In(tools + "lib/x64") + ";" + In("kits/Lib/10.0.26100.0/um/x64"));
+	EXPECT_EQ(environment.at("PATH"), In(tools + "bin/Hostx64/x64") + ";" + In("kits/bin/10.0.26100.0/x64"));
 }
 
 TEST_F(VisualStudio, GivenAnIncompleteInstallationWhenReadThenIsNotUsed)
