@@ -86,10 +86,11 @@ namespace anpcx
 		}
 
 		// Asking runs the compiler, so the answer is kept for as long as the compiler stays the same.
-		Result<const CompilerEntry*> IdentifyCompiler(const Components& components, const fs::path& program, const Language language)
+		Result<const CompilerEntry*>
+		IdentifyCompiler(const Components& components, const fs::path& program, const std::string& stamp, const Language language)
 		{
 			const auto record = CacheRoot() / "compilers" /
-			    Sha256("anpcx compiler 1" + CompilerStamp(program) + ((language == Language::C) ? "c" : "c++"));
+			    Sha256("anpcx compiler 1" + stamp + ((language == Language::C) ? "c" : "c++"));
 			if (const auto id = ReadFile(record))
 			{
 				if (const auto* const known = FindById(components.compilers, *id))
@@ -115,17 +116,30 @@ namespace anpcx
 		Result<CompilerSelection> FindCompiler(const Components& components, const fs::path& source)
 		{
 			const auto language = (source.extension() == ".c") ? Language::C : Language::Cxx;
-			EnsureCompiler(components, language);
 			const auto names = CompilerNames(components, language);
-			for (const auto& name : names)
-			{
-				if (auto program = Which(name))
+			const auto first = [](const std::vector<std::string>& wanted) -> std::optional<fs::path> {
+				for (const auto& name : wanted)
 				{
-					ANPCX_TRY(entry, IdentifyCompiler(components, *program, language));
-					return CompilerSelection{ .entry = entry, .program = std::move(*program) };
+					if (auto program = Which(name))
+					{
+						return program;
+					}
 				}
+				return std::nullopt;
+			};
+			auto program = first(names);
+			if (!program)
+			{
+				UseInstalledToolchain();
+				program = first(CompilerNames(components, language));
 			}
-			return Fail("compiler not found: " + names.front());
+			if (!program)
+			{
+				return Fail("compiler not found: " + names.front());
+			}
+			auto stamp = CompilerStamp(*program);
+			ANPCX_TRY(entry, IdentifyCompiler(components, *program, stamp, language));
+			return CompilerSelection{ .entry = entry, .program = std::move(*program), .stamp = std::move(stamp) };
 		}
 
 		std::optional<RegisteredGenerator> Installed(const Components& components, const GeneratorBinding& binding)
@@ -686,8 +700,18 @@ namespace anpcx
 			return entry.descriptor.traits.Has(ProviderTrait::Requirements) &&
 			    entry.descriptor.produces.Has(found->descriptor.consumes);
 		};
-		// A missing file is reported by the build; here it declares nothing.
-		ANPCX_TRY(metadata, ParseScriptMetadata(ReadFile(source.file).value_or("")));
+		std::error_code error;
+		source.readAt = fs::file_time_type::clock::now();
+		const auto path = fs::canonical(source.file, error);
+		auto content = ReadFile(path);
+		if (error || !content)
+		{
+			return Fail("no such file: " + source.file.string());
+		}
+		source.file = path;
+		source.content = std::move(*content);
+		ANPCX_TRY(metadata, ParseScriptMetadata(source.content));
+		source.metadata = metadata;
 		ANPCX_CHECK(CheckProviderTables(components, metadata));
 		const ProviderEntry* provider = nullptr;
 		const auto& id = options.components.provider.empty() ? metadata.provider : options.components.provider;

@@ -24,34 +24,24 @@ namespace anpcx
 
 		constexpr std::size_t IdentityLength{ 16 };
 
-		struct Source
+		// What the source declares, with the packages of --with added.
+		Result<Manifest> WithPackages(const SingleFile& single)
 		{
-			fs::path path;
-			std::string content;
-			Manifest manifest{}; // inline metadata merged with --with
-			Language language{ Language::Cxx };
-		};
-
-		Result<Source> ReadSource(const fs::path& file, const std::vector<std::string>& packages)
-		{
-			std::error_code error;
-			Source source{ .path = fs::canonical(file, error) };
-			const auto content = ReadFile(source.path);
-			if (error || !content)
-			{
-				return Fail("no such file: " + file.string());
-			}
-			source.content = *content;
-			source.language = (source.path.extension() == ".c") ? Language::C : Language::Cxx;
-			ANPCX_TRY(metadata, ParseScriptMetadata(source.content));
-			source.manifest = metadata;
-			for (const auto& spec : packages)
+			auto manifest = single.metadata;
+			for (const auto& spec : single.packages)
 			{
 				ANPCX_TRY(package, ParsePackageSpec(spec));
-				source.manifest.dependencies[package.name] = package.version;
+				manifest.dependencies[package.name] = package.version;
 			}
-			return source;
+			return manifest;
 		}
+
+		struct Source
+		{
+			const fs::path& path; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members): a view of one build
+			Manifest manifest;
+			Language language{ Language::Cxx };
+		};
 
 		void AppendWords(Arguments& arguments, const std::string& variable)
 		{
@@ -125,9 +115,9 @@ namespace anpcx
 		    const CacheSelection& cache,
 		    const fs::path& binary,
 		    const fs::path& record,
+		    const fs::file_time_type startedAt,
 		    BuildResult& report)
 		{
-			const auto startedAt = fs::file_time_type::clock::now();
 			auto object = binary;
 			object += ObjectSuffix;
 			BinaryInputs inputs{
@@ -212,6 +202,7 @@ namespace anpcx
 		    const CacheSelection& cache,
 		    const fs::path& binary,
 		    const fs::path& record,
+		    const fs::file_time_type startedAt,
 		    BuildResult& report)
 		{
 			RemoveLeftovers(binary.parent_path());
@@ -223,7 +214,7 @@ namespace anpcx
 			{
 				return Fail("cannot create " + staging.string() + ": " + error.message());
 			}
-			auto result = CompileIn(staging, compiler, request, cache, binary, record, report);
+			auto result = CompileIn(staging, compiler, request, cache, binary, record, startedAt, report);
 			fs::remove_all(staging, error);
 			return result;
 		}
@@ -236,7 +227,10 @@ namespace anpcx
 		{
 			return Fail("direct compilation builds single files", ErrorKind::NotImplemented);
 		}
-		ANPCX_TRY(source, ReadSource(single->file, single->packages));
+		ANPCX_TRY(manifest, WithPackages(*single));
+		const Source source{ .path = single->file,
+			                 .manifest = std::move(manifest),
+			                 .language = (single->file.extension() == ".c") ? Language::C : Language::Cxx };
 		if (request.compiler.entry == nullptr)
 		{
 			return Fail("no compiler was chosen for " + single->file.string());
@@ -268,7 +262,7 @@ namespace anpcx
 
 		// Bump the number when what a binary or its record holds changes.
 		auto identity =
-		    "anpcx script 1" + std::string{ HostName() } + '\0' + CompilerStamp(compile.compiler) + '\0' + source.content;
+		    "anpcx script 1" + std::string{ HostName() } + '\0' + request.compiler.stamp + '\0' + single->content;
 		// The cache is not part of it: turning it off builds the same binary.
 		auto arguments = compiler.compile(compile);
 		const auto link = compiler.link(compile);
@@ -287,7 +281,7 @@ namespace anpcx
 		{
 			return report;
 		}
-		ANPCX_CHECK(Compile(compiler, compile, request.cache, report.executable, record, report));
+		ANPCX_CHECK(Compile(compiler, compile, request.cache, report.executable, record, single->readAt, report));
 		report.compile = CompileStatus::Compiled;
 		return report;
 	}
