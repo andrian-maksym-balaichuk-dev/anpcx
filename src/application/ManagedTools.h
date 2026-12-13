@@ -54,7 +54,7 @@ namespace anpcx
 	/**
 	 * @brief Lists what `InstallTool` installed.
 	 *
-	 * @return The installations.
+	 * @return The installations, by tool, the newest version of each first.
 	 */
 	[[nodiscard]] std::vector<ManagedTool> ManagedInstallations();
 
@@ -65,6 +65,13 @@ namespace anpcx
 	 * @return The directory; empty when it has none.
 	 */
 	[[nodiscard]] std::filesystem::path ProgramDirectory(const ManagedTool& tool);
+
+	/**
+	 * @brief What PATH needs for the installed tools: the newest of each, compilers aside.
+	 *
+	 * @return The directories.
+	 */
+	[[nodiscard]] std::vector<std::filesystem::path> ManagedProgramDirectories();
 
 	/**
 	 * @brief Downloads a release, checks its published checksum and unpacks it into anpcx's data directory.

@@ -728,12 +728,17 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		{
 			options.build.toolOutput = OutputRouting::Stderr;
 		}
-		// After the system's own, so that those win.
-		for (const auto& tool : ManagedInstallations())
+		// These start no tool.
+		constexpr std::array Toolless{ "clean", "init", "support" };
+		if (!std::ranges::contains(Toolless, name))
 		{
-			if (!tool.name.starts_with("llvm-"))
+			// After the system's own, so that those win.
+			auto path = GetEnvironment("PATH");
+			const auto length = path.size();
+			for (const auto& directory : ManagedProgramDirectories()) { path += PathListSeparator + directory.string(); }
+			if (path.size() != length)
 			{
-				SetEnvironment("PATH", GetEnvironment("PATH") + PathListSeparator + ProgramDirectory(tool).string());
+				SetEnvironment("PATH", path);
 			}
 		}
 		constexpr std::array Compiling{ "add",    "bench", "build", "lock", "optimize", "plan",   "profile",

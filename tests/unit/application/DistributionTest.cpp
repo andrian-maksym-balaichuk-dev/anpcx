@@ -169,6 +169,23 @@ TEST_F(Releases, GivenACatalogWhenInstalledThenItIsVerifiedAndCanBeRemoved)
 	EXPECT_TRUE(anpcx::ManagedInstallations().empty());
 }
 
+TEST_F(Releases, GivenSeveralVersionsWhenPathIsBuiltThenTheNewestOfEachToolWins)
+{
+	// Given
+	for (const auto* const name : { "cmake-3.31.0", "cmake-4.0.0", "llvm-21.1.0", "ninja-1.12.1" })
+	{
+		fs::create_directories(anpcx::DataDirectory() / "toolchains" / name / "bin");
+	}
+
+	// When
+	const auto directories = anpcx::ManagedProgramDirectories();
+
+	// Then
+	ASSERT_EQ(directories.size(), 2);
+	EXPECT_EQ(directories.front().parent_path().filename(), "cmake-4.0.0");
+	EXPECT_EQ(directories.back().parent_path().filename(), "ninja-1.12.1");
+}
+
 TEST_F(Releases, GivenASignedReleaseWhenUpdatedThenItReplacesAndCanBeRolledBack)
 {
 	// Given

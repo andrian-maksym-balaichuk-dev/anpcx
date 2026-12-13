@@ -1,6 +1,7 @@
 #include <application/ManagedTools.h>
 
 #include <application/Distribution.h>
+#include <application/SelfService.h>
 #include <config/Manifest.h>
 #include <platform/Environment.h>
 #include <platform/FileLock.h>
@@ -99,6 +100,13 @@ namespace anpcx
 			const auto file = directory / (std::string{ project.tool } + ".json");
 			ANPCX_CHECK(Download(url, file));
 			return ReadFile(file).value_or("");
+		}
+
+		// "cmake" and "4.0" of "cmake-4.0".
+		std::pair<std::string_view, std::string_view> Parts(const std::string_view name)
+		{
+			const auto dash = name.rfind('-');
+			return { name.substr(0, dash), (dash == std::string_view::npos) ? std::string_view{} : name.substr(dash + 1) };
 		}
 
 		fs::path ToolsDirectory()
@@ -201,8 +209,29 @@ namespace anpcx
 				found.push_back({ .name = name, .directory = it->path() });
 			}
 		}
-		std::ranges::sort(found, {}, &ManagedTool::name);
+		std::ranges::sort(found, [](const ManagedTool& left, const ManagedTool& right) {
+			const auto [tool, version] = Parts(left.name);
+			const auto [other, otherVersion] = Parts(right.name);
+			return (tool != other) ? (tool < other) : IsOlder(otherVersion, version);
+		});
 		return found;
+	}
+
+	std::vector<fs::path> ManagedProgramDirectories()
+	{
+		std::vector<fs::path> directories;
+		std::string previous;
+		for (const auto& tool : ManagedInstallations())
+		{
+			const std::string name{ Parts(tool.name).first };
+			// A compiler is chosen with `toolchain use`, not by PATH.
+			if ((name != "llvm") && (name != previous))
+			{
+				directories.push_back(ProgramDirectory(tool));
+				previous = name;
+			}
+		}
+		return directories;
 	}
 
 	fs::path ProgramDirectory(const ManagedTool& tool)
