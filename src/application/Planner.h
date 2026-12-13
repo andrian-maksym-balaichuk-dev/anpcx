@@ -87,10 +87,10 @@ namespace anpcx
 	 *
 	 * @param components The registry.
 	 * @param project The project.
-	 * @param options What the user asked for.
+	 * @param asked What the user asked for.
 	 * @return The system, provider and build type, or why the request cannot work.
 	 */
-	[[nodiscard]] Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& options);
+	[[nodiscard]] Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& asked);
 
 	/**
 	 * @brief Selects and validates the components for a project. Reads only.

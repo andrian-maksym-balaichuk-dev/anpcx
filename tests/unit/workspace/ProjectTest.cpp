@@ -224,7 +224,7 @@ TEST_F(Project, GivenAManifestProjectWhenGeneratingThenWritesACMakeFile)
 
 	// Then
 	EXPECT_TRUE(text.contains("set(CMAKE_CXX_STANDARD 20)"));
-	EXPECT_TRUE(text.contains("find_package(\"Fmt\" REQUIRED)"));
+	EXPECT_TRUE(text.contains("find_package(\"Fmt\" \"REQUIRED\")"));
 	EXPECT_TRUE(text.contains("target_include_directories"));
 	EXPECT_FALSE(anpcx::GenerateCMakeLists({}, {}).has_value());
 }

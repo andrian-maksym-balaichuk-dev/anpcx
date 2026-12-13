@@ -58,8 +58,9 @@ namespace anpcx
 		}
 		for (const auto& dependency : dependencies)
 		{
-			text += "find_package(" + Quote(dependency.findName) + " REQUIRED)\ntarget_link_libraries(" + name +
-			    " PRIVATE " + Quote(dependency.target) + ")\n";
+			text += "find_package(" + Quote(dependency.findName);
+			for (const auto& argument : dependency.findArguments) { text += " " + Quote(argument); }
+			text += ")\ntarget_link_libraries(" + name + " PRIVATE " + Quote(dependency.target) + ")\n";
 		}
 		ANPCX_CHECK(WriteFile(project.state / "gen/CMakeLists.txt", text));
 		return project.state / "gen";

@@ -152,6 +152,10 @@ namespace anpcx
 	PackageNeeds MesonSystem::DescribePackages(const Project& project, const BuildOptions& options)
 	{
 		PackageNeeds needs{ .directory = project.state, .lockfile = project.root / "anpcx.lock", .integration = MachineFileRequest{} };
+		if (project.manifest)
+		{
+			needs.settings = project.manifest->providers;
+		}
 		if (const auto defined = DefinedValue(options, "buildtype"))
 		{
 			DeclareBuildType(needs, options, "buildtype=" + *defined, ParseMesonName(*defined));

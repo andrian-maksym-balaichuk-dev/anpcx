@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace anpcx
 {
@@ -11,5 +12,6 @@ namespace anpcx
 	{
 		std::string findName;
 		std::string target;
+		std::vector<std::string> findArguments{ "REQUIRED" }; /**< what follows the name in find_package */
 	};
 }

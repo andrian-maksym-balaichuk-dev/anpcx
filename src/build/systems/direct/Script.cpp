@@ -68,6 +68,7 @@ namespace anpcx
 			{
 				PackageNeeds needs{ .directory = directory,
 					                .lockfile = directory / "anpcx.lock",
+					                .settings = source.manifest.providers,
 					                .standard = source.manifest.standard,
 					                .integration = CompilerFlagsRequest{ .language = source.language } };
 				for (const auto& [name, version] : source.manifest.dependencies)

@@ -202,11 +202,12 @@ namespace anpcx
 		}
 
 		// What the user demands of a build must hold however the provider was chosen.
-		Result<> CheckPolicies(const ProviderEntry& provider, const BuildPolicies& policies)
+		Result<> CheckPolicies(const ProviderEntry& provider, const BuildPolicies& policies, const bool isNative)
 		{
 			const auto& traits = provider.descriptor.traits;
+			const auto isInBuild = isNative && traits.Has(ProviderTrait::NativeInBuild);
 			std::string_view refused;
-			if ((policies.network == NetworkPolicy::Offline) && !traits.Has(ProviderTrait::Offline))
+			if ((policies.network == NetworkPolicy::Offline) && (isInBuild || !traits.Has(ProviderTrait::Offline)))
 			{
 				refused = "--offline";
 			}
@@ -214,7 +215,7 @@ namespace anpcx
 			{
 				refused = "--locked";
 			}
-			if ((policies.reuse == ReusePolicy::Refresh) && !traits.Has(ProviderTrait::Refresh))
+			if ((policies.reuse == ReusePolicy::Refresh) && (isInBuild || !traits.Has(ProviderTrait::Refresh)))
 			{
 				refused = "--refresh";
 			}
@@ -222,7 +223,10 @@ namespace anpcx
 			{
 				return {};
 			}
-			return Fail(std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name }, ErrorKind::NotImplemented);
+			return Fail(
+			    std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name } +
+			        (isInBuild ? ", which installs while the project configures" : ""),
+			    ErrorKind::NotImplemented);
 		}
 
 		// Registration order is the documented preference; the other candidates are named.
@@ -304,7 +308,7 @@ namespace anpcx
 			const auto consumes = plan.system->descriptor.consumes;
 			if (descriptor.produces.Has(consumes))
 			{
-				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
+				ANPCX_CHECK(CheckPolicies(*provider, options.policies, !project.IsGenerated()));
 				plan.provider = provider;
 				return {};
 			}
@@ -322,6 +326,56 @@ namespace anpcx
 				message += "; --provider none leaves " + std::string{ descriptor.manifestName } + " to the build";
 			}
 			return Fail(message, ErrorKind::NotImplemented);
+		}
+	}
+
+	namespace
+	{
+		// A setting for a provider that does not exist would be ignored silently.
+		Result<> CheckProviderTables(const Components& components, const Manifest& manifest)
+		{
+			for (const auto& [id, settings] : manifest.providers)
+			{
+				if (FindById(components.providers, id) == nullptr)
+				{
+					return Fail(
+					    "anpcx.toml: [providers." + id + "] is not one of " +
+					    Choices(components.providers, [](const auto&) { return true; }));
+				}
+			}
+			return {};
+		}
+
+		// The command line and the environment win over anpcx.toml.
+		BuildOptions WithManifest(const Components& components, const Project& project, BuildOptions options)
+		{
+			if (!project.manifest)
+			{
+				return options;
+			}
+			const auto& manifest = *project.manifest;
+			auto& chosen = options.components;
+			chosen.provider = chosen.provider.empty() ? manifest.provider : chosen.provider;
+			chosen.system = chosen.system.empty() ? manifest.system : chosen.system;
+			const auto system = SelectSystem(components, project, chosen.system);
+			// A preset and a directory the user configured have a generator of their own.
+			if (!system || !chosen.generator.empty() || !options.preset.empty() || !options.buildDirectory.empty())
+			{
+				return options;
+			}
+			const auto& descriptor = (*system)->descriptor;
+			if (descriptor.generatorVariable.empty() || GetEnvironment(std::string{ descriptor.generatorVariable }).empty())
+			{
+				chosen.generator = manifest.generator;
+			}
+			for (const auto& binding : descriptor.generators)
+			{
+				if (binding.id.value == chosen.generator)
+				{
+					chosen.generator = binding.name;
+				}
+			}
+			return options;
 		}
 	}
 
@@ -431,8 +485,10 @@ namespace anpcx
 		const auto buildType = (chosen == BuildType::Default) ? declared : chosen;
 
 		PrepareRequest request{ .source = DeclaredRequirements{ .packages = needs.requirements },
+			                    .root = (project != nullptr) ? project->root : fs::path{},
+			                    .buildDirectory = needs.buildDirectory,
 			                    .directory = needs.directory,
-			                    .output = (project != nullptr) ? needs.directory / "deps" / ToString(buildType) : needs.directory / "deps",
+			                    .output = needs.directory / "deps" / provider.descriptor.id.value / ToString(buildType),
 			                    .lockfile = needs.lockfile,
 			                    .buildType = buildType,
 			                    .standard = needs.standard,
@@ -441,6 +497,10 @@ namespace anpcx
 			                    .lockPolicy = options.policies.lock,
 			                    .network = options.policies.network,
 			                    .reuse = options.policies.reuse };
+		if (const auto own = needs.settings.find(std::string{ provider.descriptor.id.value }); own != needs.settings.end())
+		{
+			request.settings = own->second;
+		}
 		// An existing project's own manifest is authoritative; markers are in ascending precedence.
 		if ((project != nullptr) && !project->IsGenerated())
 		{
@@ -455,8 +515,13 @@ namespace anpcx
 		return request;
 	}
 
-	Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& options)
+	Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& asked)
 	{
+		if (project.manifest)
+		{
+			ANPCX_CHECK(CheckProviderTables(components, *project.manifest));
+		}
+		const auto options = WithManifest(components, project, asked);
 		ANPCX_TRY(system, SelectSystem(components, project, options.components.system));
 		ANPCX_CHECK(CheckOptions(*system, options));
 		BuildPlan plan{ .source = project.IsGenerated() ? BuildSource{ GeneratedProject{ .project = project } } :
@@ -478,9 +543,11 @@ namespace anpcx
 		// A preset says its own build type, unless the user says otherwise.
 		if (options.preset.empty() || project.IsGenerated())
 		{
-			const auto asked = options.configuration.buildType;
-			plan.options.configuration.buildType =
-			    ResolveBuildType(project, plan.provider, (asked == BuildType::Default) ? needs.declaredBuildType : asked);
+			auto type = options.configuration.buildType;
+			type = (type == BuildType::Default) ? needs.declaredBuildType : type;
+			const auto isDeclared = !needs.buildTypeProblem.empty() || !project.manifest;
+			type = ((type == BuildType::Default) && !isDeclared) ? project.manifest->buildType : type;
+			plan.options.configuration.buildType = ResolveBuildType(project, plan.provider, type);
 		}
 		plan.options.configuration.isTypeInferred = options.configuration.buildType == BuildType::Default;
 		return plan;
@@ -525,7 +592,7 @@ namespace anpcx
 		{
 			plan.notes.push_back(std::string{ plan.provider->descriptor.name } + " was not found on this machine");
 		}
-		plan.generator = SelectGenerator(components, *plan.system, options);
+		plan.generator = SelectGenerator(components, *plan.system, plan.options);
 		plan.cache = SelectCache(components, project.manifest ? project.manifest->cache : CachePolicy::Use, options);
 		return std::move(plan);
 	}
@@ -542,8 +609,11 @@ namespace anpcx
 			return entry.descriptor.traits.Has(ProviderTrait::Requirements) &&
 			    entry.descriptor.produces.Has(found->descriptor.consumes);
 		};
+		// A missing file is reported by the build; here it declares nothing.
+		ANPCX_TRY(metadata, ParseScriptMetadata(ReadFile(source.file).value_or("")));
+		ANPCX_CHECK(CheckProviderTables(components, metadata));
 		const ProviderEntry* provider = nullptr;
-		const auto& id = options.components.provider;
+		const auto& id = options.components.provider.empty() ? metadata.provider : options.components.provider;
 		if (!id.empty() && (id != NoProvider))
 		{
 			ANPCX_TRY(named, Named(components, id));
@@ -561,14 +631,12 @@ namespace anpcx
 		{
 			provider = &*first;
 		}
-		// A missing file is reported by the build; here it declares nothing.
-		ANPCX_TRY(metadata, ParseScriptMetadata(ReadFile(source.file).value_or("")));
 		if (provider != nullptr)
 		{
 			// Without packages the provider is not asked, so only a named one is held to the policies.
-			if (!source.packages.empty() || !metadata.dependencies.empty() || !options.components.provider.empty())
+			if (!source.packages.empty() || !metadata.dependencies.empty() || !id.empty())
 			{
-				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
+				ANPCX_CHECK(CheckPolicies(*provider, options.policies, false));
 			}
 		}
 		ANPCX_TRY(compiler, FindCompiler(components, source.file));

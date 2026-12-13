@@ -188,10 +188,32 @@ namespace anpcx
 			return true; // an unknown file; the stamp still says that configure finished
 		}
 
-		std::vector<std::string> ConfigureArguments(const Session& session, const fs::path& source, const PackageEnvironment& dependencies)
+		// The provider's definitions, then the user's, which win.
+		void AppendDefinitions(std::vector<std::string>& arguments, const Session& session, const PackageEnvironment& dependencies)
 		{
 			const auto* const integration = std::get_if<ToolchainFile>(&dependencies.integration);
-			const auto [toolchain, chainloadVariable] = (integration != nullptr) ? *integration : ToolchainFile{};
+			const auto [toolchain, chainloadVariable, definitions] = (integration != nullptr) ? *integration : ToolchainFile{};
+			if (!toolchain.empty())
+			{
+				arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + toolchain.string());
+				if (const auto own = UserToolchain(session.project, session.options); !own.empty() && !chainloadVariable.empty())
+				{
+					arguments.push_back("-D" + chainloadVariable + "=" + own.string());
+				}
+			}
+			for (const auto& definition : definitions) { arguments.push_back("-D" + definition); }
+			for (const auto& definition : session.options.definitions)
+			{
+				// The provider's toolchain includes the user's, so passing it again would drop the provider's.
+				if (toolchain.empty() || !IsToolchainDefinition(definition))
+				{
+					arguments.push_back("-D" + definition);
+				}
+			}
+		}
+
+		std::vector<std::string> ConfigureArguments(const Session& session, const fs::path& source, const PackageEnvironment& dependencies)
+		{
 			const auto& options = session.options;
 			std::vector<std::string> arguments{ "-S", source.string(), "-B", session.directory.string() };
 			if (!options.preset.empty())
@@ -219,22 +241,7 @@ namespace anpcx
 			{
 				arguments.insert(arguments.end(), { "-G", options.components.generator });
 			}
-			if (!toolchain.empty())
-			{
-				arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + toolchain.string());
-				if (const auto own = UserToolchain(session.project, session.options); !own.empty() && !chainloadVariable.empty())
-				{
-					arguments.push_back("-D" + chainloadVariable + "=" + own.string());
-				}
-			}
-			for (const auto& definition : options.definitions)
-			{
-				// The provider's toolchain includes the user's, so passing it again would drop the provider's.
-				if (toolchain.empty() || !IsToolchainDefinition(definition))
-				{
-					arguments.push_back("-D" + definition);
-				}
-			}
+			AppendDefinitions(arguments, session, dependencies);
 			return arguments;
 		}
 
@@ -515,10 +522,12 @@ namespace anpcx
 	{
 		const auto preset = options.preset.empty() ? std::nullopt : ResolvePreset(project.root, options.preset);
 		PackageNeeds needs{ .directory = project.state,
+			                .buildDirectory = BuildDirectory(project, options),
 			                .lockfile = project.root / "anpcx.lock",
 			                .integration = ToolchainRequest{ .user = UserToolchain(project, options),
 			                                                 .preset = options.preset,
-			                                                 .presets = PresetToolchains(project, options, preset) },
+			                                                 .presets = PresetToolchains(project, options, preset),
+			                                                 .definitions = options.definitions },
 			                .declaredBuildType = preset ? preset->buildType : BuildType::Default };
 		if (!options.preset.empty() && !preset)
 		{
@@ -531,6 +540,10 @@ namespace anpcx
 		if (const auto defined = DefinedValue(options, "CMAKE_BUILD_TYPE"))
 		{
 			DeclareBuildType(needs, options, "CMAKE_BUILD_TYPE=" + *defined, ParseBuildType(*defined));
+		}
+		if (project.manifest)
+		{
+			needs.settings = project.manifest->providers;
 		}
 		if (project.IsGenerated() && project.manifest)
 		{

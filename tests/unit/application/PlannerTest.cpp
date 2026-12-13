@@ -172,7 +172,8 @@ TEST_F(Planner, GivenARequestThatCannotWorkWhenSyncingOrLockingThenNothingIsWrit
 	File("conanfile.txt", "");
 
 	// When
-	const auto synced = anpcx::SynchronizeProject(All(), Here(), { .components = { .provider = "vcpkg" } });
+	const auto synced = anpcx::SynchronizeProject(
+	    All(), Here(), { .components = { .provider = "vcpkg" }, .policies = { .network = anpcx::NetworkPolicy::Offline } });
 	const auto locked =
 	    anpcx::LockProject(All(), Here(), { .policies = { .lock = anpcx::LockPolicy::Locked } }, anpcx::PinPolicy::Keep);
 
@@ -207,11 +208,11 @@ TEST_F(Planner, GivenAPolicyTheProviderCannotKeepWhenPlannedThenRefuses)
 	File("vcpkg.json", "{}");
 
 	// When
-	const auto locked = anpcx::MakePlan(All(), Here(), { .policies = { .lock = anpcx::LockPolicy::Locked } });
+	const auto offline = anpcx::MakePlan(All(), Here(), { .policies = { .network = anpcx::NetworkPolicy::Offline } });
 	const auto refreshed = anpcx::MakePlan(All(), Here(), { .policies = { .reuse = anpcx::ReusePolicy::Refresh } });
 
 	// Then
-	EXPECT_FALSE(locked.has_value());
+	EXPECT_FALSE(offline.has_value());
 	EXPECT_FALSE(refreshed.has_value());
 }
 
@@ -416,4 +417,32 @@ TEST_F(PlannerWithConan, GivenTwoDifferentBuildTypesWhenPlannedThenItIsAUsageErr
 	EXPECT_TRUE(accepted.has_value()) << accepted.error().message;
 	ASSERT_FALSE(unmatched.has_value());
 	EXPECT_TRUE(unmatched.error().message.contains("CMAKE_BUILD_TYPE=Profile"));
+}
+
+TEST_F(Planner, GivenATableForAnUnknownProviderWhenPlannedThenIsAnError)
+{
+	// Given
+	File("anpcx.toml", "[project]\nname = \"demo\"\n[providers.nix]\nflake = \"x\"\n");
+
+	// When
+	const auto plan = anpcx::MakePlan(All(), Here(), {});
+
+	// Then
+	ASSERT_FALSE(plan.has_value());
+	EXPECT_TRUE(plan.error().message.contains("nix"));
+}
+
+TEST_F(Planner, GivenTwoProvidersWhenPreparingThenTheyDoNotShareADirectory)
+{
+	// Given
+	File("anpcx.toml", "[project]\nname = \"demo\"\n");
+	const anpcx::GeneratedProject project{ Here() };
+	const anpcx::PackageNeeds needs{ .directory = Root() / ".anpcx" };
+
+	// When
+	const auto first = anpcx::MakePrepareRequest(project, All().providers[0], {}, needs);
+	const auto second = anpcx::MakePrepareRequest(project, All().providers[1], {}, needs);
+
+	// Then
+	EXPECT_NE(first.output, second.output);
 }

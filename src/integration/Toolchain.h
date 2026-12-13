@@ -16,7 +16,8 @@ namespace anpcx
 	struct ToolchainFile
 	{
 		std::filesystem::path path;
-		std::string chainloadVariable; /**< set when it must be told about the user's own toolchain */
+		std::string chainloadVariable;        /**< set when it must be told about the user's own toolchain */
+		std::vector<std::string> definitions; /**< NAME=value for CMake; the user's own come after and win */
 	};
 
 	/**
@@ -36,6 +37,7 @@ namespace anpcx
 		std::filesystem::path user; /**< the user's own toolchain file */
 		std::string preset;         /**< empty without one */
 		std::vector<PresetToolchain> presets;
+		std::vector<std::string> definitions; /**< the user's own, as NAME=value */
 	};
 
 	/**

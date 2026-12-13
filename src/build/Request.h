@@ -107,8 +107,10 @@ namespace anpcx
 	struct PackageNeeds
 	{
 		std::filesystem::path directory;
+		std::filesystem::path buildDirectory;
 		std::filesystem::path lockfile;
 		std::vector<Requirement> requirements;
+		std::map<std::string, ProviderSettings> settings; /**< by provider, from anpcx.toml or the file's metadata */
 		CppStandard standard{ CppStandard::Unspecified };
 		IntegrationRequest integration;
 		BuildType declaredBuildType{ BuildType::Default }; /**< what a definition or else the selected preset sets */
