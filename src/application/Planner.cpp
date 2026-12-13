@@ -107,7 +107,7 @@ namespace anpcx
 			// A record that cannot be written only costs the question again.
 			std::error_code error;
 			fs::create_directories(record.parent_path(), error);
-			static_cast<void>(WriteFile(record, std::string{ found->descriptor.id.value }));
+			[[maybe_unused]] const auto recorded = WriteFile(record, std::string{ found->descriptor.id.value });
 			return &*found;
 		}
 

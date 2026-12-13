@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace anpcx
 {
@@ -73,20 +75,12 @@ namespace anpcx
 	 */
 	[[nodiscard]] constexpr std::string_view HostName()
 	{
-		constexpr auto os = CurrentHost();
-		constexpr auto architecture = CurrentArchitecture();
-		constexpr auto pick = [](const std::string_view linuxName, const std::string_view macName, const std::string_view windowsName) {
-			return (os == HostOS::MacOS) ? macName : ((os == HostOS::Windows) ? windowsName : linuxName);
-		};
-		switch (architecture)
-		{
-		case Architecture::X86: return pick("linux-x86", "macos-x86", "windows-x86");
-		case Architecture::X64: return pick("linux-x64", "macos-x64", "windows-x64");
-		case Architecture::Arm32: return pick("linux-arm32", "macos-arm32", "windows-arm32");
-		case Architecture::Arm64: return pick("linux-arm64", "macos-arm64", "windows-arm64");
-		case Architecture::RiscV64: return pick("linux-riscv64", "macos-riscv64", "windows-riscv64");
-		case Architecture::Unknown: return pick("linux", "macos", "windows");
-		default: return "";
-		}
+		// One row for each HostOS, one column for each Architecture, both in declaration order.
+		constexpr std::array<std::array<std::string_view, 6>, 3> Names{ {
+			{ "linux", "linux-x86", "linux-x64", "linux-arm32", "linux-arm64", "linux-riscv64" },
+			{ "macos", "macos-x86", "macos-x64", "macos-arm32", "macos-arm64", "macos-riscv64" },
+			{ "windows", "windows-x86", "windows-x64", "windows-arm32", "windows-arm64", "windows-riscv64" },
+		} };
+		return Names.at(std::to_underlying(CurrentHost())).at(std::to_underlying(CurrentArchitecture()));
 	}
 }
