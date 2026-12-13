@@ -56,8 +56,17 @@ namespace anpcx
 	{
 		ANPCX_TRY(inUse, FileLock::Acquire(CacheUseLock()));
 		static_cast<void>(inUse); // held to the end of the scope
-		std::error_code error;
-		for (const auto* const sub : { "scripts", "envs", "projects" }) { fs::remove_all(CacheRoot() / sub, error); }
-		return {};
+		// The lock file stays: another process may be waiting on it.
+		std::string problem;
+		for (const auto* const sub : { "scripts", "envs", "projects", "compilers" })
+		{
+			std::error_code error;
+			fs::remove_all(CacheRoot() / sub, error);
+			if (error && problem.empty())
+			{
+				problem = "cannot clean " + (CacheRoot() / sub).string() + ": " + error.message();
+			}
+		}
+		return problem.empty() ? Result<>{} : Fail(problem);
 	}
 }

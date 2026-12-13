@@ -44,7 +44,7 @@ namespace anpcx
 	 * @brief Finds an executable, searching PATH unless the name has a slash.
 	 *
 	 * @param program Name or path.
-	 * @return The path, or empty.
+	 * @return The path of a file that exists and may be executed, or empty.
 	 */
 	[[nodiscard]] std::optional<std::filesystem::path> Which(std::string_view program);
 

@@ -42,7 +42,7 @@ namespace anpcx
 	/**
 	 * @brief Deletes what anpcx put into the cache, once nothing is using it.
 	 *
-	 * @return An error when the cache cannot be locked.
+	 * @return An error when the cache cannot be locked or a part of it cannot be deleted; the other parts are gone then.
 	 */
 	[[nodiscard]] Result<> ClearCache();
 }

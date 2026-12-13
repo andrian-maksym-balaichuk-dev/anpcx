@@ -110,7 +110,10 @@ TEST_F(Process, GivenTheSearchPathWhenLookingUpThenFindsExecutablesOnly)
 
 	// Then
 	EXPECT_EQ(found, tool);
-	EXPECT_EQ(anpcx::Which("./somewhere"), "./somewhere");
+	EXPECT_EQ(anpcx::Which(tool.string()), tool);
+	EXPECT_FALSE(anpcx::Which("./somewhere").has_value());
+	EXPECT_FALSE(anpcx::Which((Root() / "tools/plain").string()).has_value());
+	EXPECT_FALSE(anpcx::Which((Root() / "tools").string()).has_value()) << "a directory";
 	EXPECT_FALSE(anpcx::Which("plain").has_value());
 }
 

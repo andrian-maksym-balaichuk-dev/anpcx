@@ -256,6 +256,27 @@ TEST_F(Commands, GivenTheCacheWhenInspectedAndCleanedThenReportsAndRemovesIt)
 	Fails({ "cache" }, anpcx::ErrorKind::Usage);
 }
 
+TEST_F(Commands, GivenAPartOfTheCacheThatCannotBeDeletedWhenCleanedThenSaysSoAndDeletesTheRest)
+{
+	// Given
+	if (anpcx::test::IgnoresPermissions())
+	{
+		GTEST_SKIP() << "root ignores file permissions";
+	}
+	File("cache/scripts/a/file", "");
+	File("cache/compilers/record", "gcc");
+	fs::permissions(Root() / "cache/scripts/a", fs::perms::owner_read | fs::perms::owner_exec);
+
+	// When
+	const auto outcome = Execute({ "cache", "clean" });
+
+	// Then
+	ASSERT_FALSE(outcome.result.has_value());
+	EXPECT_TRUE(outcome.result.error().message.contains("cannot clean")) << outcome.result.error().message;
+	EXPECT_FALSE(fs::exists(Root() / "cache/compilers"));
+	EXPECT_TRUE(fs::exists(Root() / "cache/use.lock"));
+}
+
 TEST_F(Commands, GivenMisuseWhenRunThenTheErrorKindMatches)
 {
 	// Given

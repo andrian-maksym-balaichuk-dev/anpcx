@@ -187,8 +187,7 @@ namespace anpcx
 		};
 		if (program.find_first_of("/\\") != std::string_view::npos)
 		{
-			const auto found = withExtension(program);
-			return found ? found : std::optional{ std::filesystem::path{ program } };
+			return withExtension(program);
 		}
 		const auto path = GetEnvironment("PATH");
 		for (std::size_t start{ 0 }; start < path.size();)

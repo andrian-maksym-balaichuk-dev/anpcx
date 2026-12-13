@@ -156,9 +156,14 @@ namespace anpcx
 
 	std::optional<std::filesystem::path> Which(const std::string_view program)
 	{
+		const auto isExecutable = [](const std::filesystem::path& file) {
+			std::error_code error;
+			return (access(file.c_str(), X_OK) == 0) && std::filesystem::is_regular_file(file, error);
+		};
 		if (program.contains('/'))
 		{
-			return std::filesystem::path{ program };
+			std::filesystem::path file{ program };
+			return isExecutable(file) ? std::optional{ std::move(file) } : std::nullopt;
 		}
 		const auto path = GetEnvironment("PATH");
 		for (auto start = std::size_t{ 0 }; start <= path.size();)
@@ -171,8 +176,7 @@ namespace anpcx
 			if (end > start)
 			{
 				auto candidate = std::filesystem::path{ path.substr(start, end - start) } / program;
-				std::error_code error;
-				if ((access(candidate.c_str(), X_OK) == 0) && std::filesystem::is_regular_file(candidate, error))
+				if (isExecutable(candidate))
 				{
 					return candidate;
 				}
