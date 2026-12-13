@@ -1,6 +1,7 @@
 #include <toolchain/Compiler.h>
 
 #include <platform/FileSystem.h>
+#include <platform/Host.h>
 #include <platform/Process.h>
 
 namespace anpcx
@@ -9,7 +10,7 @@ namespace anpcx
 	{
 		std::string macros;
 		const auto* const name = (language == Language::C) ? "c" : "c++";
-		ANPCX_TRY(code, Run({ .arguments = { compiler.string(), "-dM", "-E", "-x", name, "/dev/null" }, .capture = &macros }));
+		ANPCX_TRY(code, Run({ .arguments = { compiler.string(), "-dM", "-E", "-x", name, std::string{ NullDevice } }, .capture = &macros }));
 		if (code != 0)
 		{
 			return Fail(compiler.string() + " does not list its macros");

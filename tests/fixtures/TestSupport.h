@@ -23,6 +23,12 @@ namespace anpcx::test
 {
 	namespace fs = std::filesystem;
 
+#ifdef _WIN32
+	constexpr char PathSeparator{ ';' };
+#else
+	constexpr char PathSeparator{ ':' };
+#endif
+
 	// The toolchain file of an environment, or nothing.
 	inline fs::path Toolchain(const PackageEnvironment& environment)
 	{
@@ -36,11 +42,21 @@ namespace anpcx::test
 		return path;
 	}
 
+	// A shell script. Windows cannot start one, so there a copy of FakeTool.cpp beside it hands it to sh.
 	inline fs::path WriteTool(const fs::path& path, const std::string& script)
 	{
 		Write(path, "#!/bin/sh\n" + script);
 		fs::permissions(path, fs::perms::owner_all, fs::perm_options::replace);
+#ifdef _WIN32
+		auto launcher = path;
+		launcher += ".exe";
+		fs::copy_file(ANPCX_FAKE_TOOL, launcher, fs::copy_options::overwrite_existing);
+		// The copy keeps the original's time, but a changed script has to look like a changed tool.
+		fs::last_write_time(launcher, fs::last_write_time(path));
+		return launcher;
+#else
 		return path;
+#endif
 	}
 
 	// Root ignores file permissions, and on Windows they do not describe who may write.
@@ -129,9 +145,9 @@ namespace anpcx::test
 			const auto directory = m_root / "tools";
 			const auto tool = WriteTool(directory / name, script);
 			const auto path = GetEnvironment("PATH");
-			if (!path.starts_with(directory.string() + ":"))
+			if (!path.starts_with(directory.string() + PathSeparator))
 			{
-				SetEnvironment("PATH", directory.string() + ":" + path);
+				SetEnvironment("PATH", directory.string() + PathSeparator + path);
 			}
 			return tool;
 		}
@@ -139,10 +155,26 @@ namespace anpcx::test
 		// PATH without the named tools, to take ccache or CTest away on any system.
 		void Hide(const std::set<std::string>& names)
 		{
+			const auto path = GetEnvironment("PATH");
+#ifdef _WIN32
+			// Tools look for their files beside themselves, so links would break them; whole directories go.
+			std::string kept;
+			for (const auto part : std::views::split(path, PathSeparator))
+			{
+				const fs::path entries{ std::string { part.begin(), part.end() } };
+				std::error_code error;
+				if (std::ranges::none_of(names, [&](const auto& name) {
+					    return fs::exists(entries / (name + ".exe"), error);
+				    }))
+				{
+					kept += entries.string() + PathSeparator;
+				}
+			}
+			SetEnvironment("PATH", kept);
+#else
 			const auto directory = m_root / "visible";
 			fs::create_directories(directory);
-			const auto path = GetEnvironment("PATH");
-			for (const auto part : std::views::split(path, ':'))
+			for (const auto part : std::views::split(path, PathSeparator))
 			{
 				std::error_code error;
 				const fs::path entries{ std::string{ part.begin(), part.end() } };
@@ -156,6 +188,7 @@ namespace anpcx::test
 				}
 			}
 			SetEnvironment("PATH", directory.string());
+#endif
 		}
 
 		// An executable CMake project that prints `output`.
@@ -216,7 +249,7 @@ cat <<JSON
 {"graph":{"nodes":{
  "0":{"ref":"conanfile","package_folder":null,"dependencies":{"1":{"direct":true,"build":false},"2":{"direct":false,"build":false}}},
  "1":{"ref":"demo/1.0","package_folder":")sh" +
-			        (Root() / "package").string() + R"sh(","cpp_info":{"root":{"properties":${FAKE_PROPERTIES:-null}}}},
+			        (Root() / "package").generic_string() + R"sh(","cpp_info":{"root":{"properties":${FAKE_PROPERTIES:-null}}}},
  "2":{"ref":"deep/1.0","package_folder":null,"cpp_info":{"root":{"properties":null}}}
 }}}
 JSON

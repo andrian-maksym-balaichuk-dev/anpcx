@@ -22,7 +22,10 @@ endif()
 function(anpcx_configure_target target_name)
     # MSVC takes none of the flags below. Not warnings-as-errors until the Windows port builds.
     if(MSVC)
-        target_compile_options(${target_name} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor)
+        # clang-cl has the conforming preprocessor already, and /W4 turns on the warning disabled below.
+        target_compile_options(${target_name} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus
+            $<$<CXX_COMPILER_ID:MSVC>:/Zc:preprocessor>
+            $<$<CXX_COMPILER_ID:Clang>:-Wno-missing-designated-field-initializers>)
         target_compile_definitions(${target_name} PRIVATE _CRT_SECURE_NO_WARNINGS)
         get_target_property(type ${target_name} TYPE)
         if(type STREQUAL "EXECUTABLE")

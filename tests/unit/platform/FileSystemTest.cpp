@@ -66,12 +66,13 @@ TEST_F(FileSystem, GivenNoOverrideWhenAskedForTheCacheThenUsesTheUserDirectory)
 	// Given
 	SetEnvironment("ANPCX_CACHE_DIR", std::nullopt);
 	SetEnvironment("HOME", "/home/someone");
+	SetEnvironment("LOCALAPPDATA", "/home/someone"); // what Windows reads
 
 	// When
 	const auto root = anpcx::CacheRoot();
 
 	// Then
-	EXPECT_TRUE(root.string().starts_with("/home/someone/")) << root;
+	EXPECT_TRUE(root.generic_string().starts_with("/home/someone/")) << root;
 	EXPECT_EQ(root.filename(), "anpcx");
 }
 

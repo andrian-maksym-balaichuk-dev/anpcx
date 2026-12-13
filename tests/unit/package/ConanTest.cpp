@@ -260,10 +260,12 @@ TEST_F(Conan, GivenDeletedGeneratorFilesWhenInstalledAgainThenConanRunsAgain)
 	// Given
 	const auto request = Request();
 	const auto first = anpcx::InstallDependencies(request);
+	ASSERT_TRUE(first.has_value()) << first.error().message;
 
 	// When
 	fs::remove(anpcx::test::Toolchain(*first).parent_path() / "conandeps.mk");
 	const auto second = anpcx::InstallDependencies(request);
+	ASSERT_TRUE(second.has_value()) << second.error().message;
 	fs::remove(anpcx::test::Toolchain(*second));
 	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
 

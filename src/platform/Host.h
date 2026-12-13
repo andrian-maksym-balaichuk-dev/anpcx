@@ -30,6 +30,13 @@ namespace anpcx
 		RiscV64
 	};
 
+	// The file that is always empty.
+#ifdef _WIN32
+	inline constexpr std::string_view NullDevice{ "NUL" };
+#else
+	inline constexpr std::string_view NullDevice{ "/dev/null" };
+#endif
+
 	/**
 	 * @brief Names the system this executable was compiled for.
 	 *

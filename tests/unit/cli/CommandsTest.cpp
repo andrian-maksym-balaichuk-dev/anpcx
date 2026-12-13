@@ -198,6 +198,9 @@ TEST_F(Commands, GivenASubdirectoryWhenBuildingThenNamesTheProjectRoot)
 
 TEST_F(Commands, GivenFailingTestsOrNoCTestWhenTestingThenFails)
 {
+#ifdef _WIN32
+	GTEST_SKIP() << "CTest shares a directory with CMake, so it cannot be hidden on its own";
+#endif
 	// Given
 	CMakeApp("x", "enable_testing()\nadd_test(NAME t COMMAND false)\n");
 
