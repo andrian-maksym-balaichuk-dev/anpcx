@@ -273,7 +273,7 @@ TEST_F(Commands, GivenMisuseWhenRunThenTheErrorKindMatches)
 TEST_F(Commands, GivenAProtectedBuildDirectoryWhenCleanedThenFails)
 {
 	// Given
-	if (geteuid() == 0)
+	if (anpcx::test::IgnoresPermissions())
 	{
 		GTEST_SKIP() << "root ignores file permissions";
 	}

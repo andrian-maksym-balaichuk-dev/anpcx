@@ -236,7 +236,7 @@ TEST_F(Script, GivenDebugInformationWhenBuiltThenNoTemporaryFilesAreLeft)
 TEST_F(Script, GivenAReadOnlyOutputDirectoryWhenRebuiltThenFails)
 {
 	// Given
-	if (geteuid() == 0)
+	if (anpcx::test::IgnoresPermissions())
 	{
 		GTEST_SKIP() << "root ignores file permissions";
 	}

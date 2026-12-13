@@ -29,7 +29,7 @@ TEST_F(FileSystem, GivenUnchangedContentWhenWrittenThenTheFileIsNotTouched)
 TEST_F(FileSystem, GivenUnwritableTargetsWhenWrittenThenFails)
 {
 	// Given
-	if (geteuid() == 0)
+	if (anpcx::test::IgnoresPermissions())
 	{
 		GTEST_SKIP() << "root ignores file permissions";
 	}
@@ -106,7 +106,7 @@ TEST_F(FileSystem, GivenALeftoverTemporaryOfTheSameProcessWhenWrittenThenStillSu
 {
 	// Given
 	const auto path = Root() / "file";
-	fs::create_directories(path.string() + ".tmp" + std::to_string(getpid()));
+	fs::create_directories(path.string() + ".tmp" + std::to_string(anpcx::ProcessId()));
 
 	// When
 	const auto written = anpcx::WriteFile(path, "content");

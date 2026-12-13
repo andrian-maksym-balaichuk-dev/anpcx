@@ -77,7 +77,7 @@ TEST_F(Project, GivenAManifestWhenFoundThenItIsGeneratedOrRejected)
 TEST_F(Project, GivenAReadOnlyTreeWhenFoundThenKeepsStateInTheCache)
 {
 	// Given
-	if (geteuid() == 0)
+	if (anpcx::test::IgnoresPermissions())
 	{
 		GTEST_SKIP() << "root ignores file permissions";
 	}

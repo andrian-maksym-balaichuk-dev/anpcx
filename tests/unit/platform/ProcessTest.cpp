@@ -1,5 +1,8 @@
 #include <TestSupport.h>
 
+// Drives a POSIX shell, signals and descriptor limits; the Windows layer has CommandLineTest.
+#ifndef _WIN32
+
 #include <csignal>
 #include <sys/resource.h>
 
@@ -125,3 +128,5 @@ TEST_F(Process, GivenVariablesWhenQueriedThenReturnsValuesByNameAndPrefix)
 	EXPECT_EQ(anpcx::GetEnvironment("ANPCXTEST_B"), "");
 	EXPECT_GT(anpcx::PeakChildMemoryKib(), -1);
 }
+
+#endif

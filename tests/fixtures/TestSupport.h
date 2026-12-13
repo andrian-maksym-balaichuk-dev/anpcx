@@ -2,6 +2,7 @@
 
 #include <package/Environment.h>
 #include <platform/FileSystem.h>
+#include <platform/Native.h>
 #include <platform/Process.h>
 
 #include <gtest/gtest.h>
@@ -14,7 +15,9 @@
 #include <ranges>
 #include <set>
 #include <string>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 namespace anpcx::test
 {
@@ -40,8 +43,21 @@ namespace anpcx::test
 		return path;
 	}
 
+	// Root ignores file permissions, and on Windows they do not describe who may write.
+	inline bool IgnoresPermissions()
+	{
+#ifdef _WIN32
+		return true;
+#else
+		return geteuid() == 0;
+#endif
+	}
+
 	inline void SetVariable(const std::string& name, const std::optional<std::string>& value)
 	{
+#ifdef _WIN32
+		_putenv_s(name.c_str(), value ? value->c_str() : ""); // an empty value removes it
+#else
 		if (value)
 		{
 			setenv(name.c_str(), value->c_str(), 1); // NOLINT(concurrency-mt-unsafe)
@@ -50,6 +66,7 @@ namespace anpcx::test
 		{
 			unsetenv(name.c_str()); // NOLINT(concurrency-mt-unsafe)
 		}
+#endif
 	}
 
 	// Every test gets its own directory, cache, working directory and environment.
@@ -61,7 +78,7 @@ namespace anpcx::test
 			const auto* const info = ::testing::UnitTest::GetInstance()->current_test_info();
 			std::string testName{ info->name() };
 			std::ranges::replace(testName, '/', '-');
-			m_root = fs::temp_directory_path() / ("anpcx test " + std::to_string(getpid()) + testName);
+			m_root = fs::temp_directory_path() / ("anpcx test " + std::to_string(ProcessId()) + testName);
 			Remove();
 			fs::create_directories(m_root);
 			m_root = fs::canonical(m_root);

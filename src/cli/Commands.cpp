@@ -524,10 +524,12 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		{
 			return RunFile(options);
 		}
-		const auto* const entry = std::ranges::find(Commands, name, &Entry::name);
-		if (entry != Commands.end())
+		for (const auto& entry : Commands)
 		{
-			return entry->handler(options, entry->command);
+			if (entry.name == name)
+			{
+				return entry.handler(options, entry.command);
+			}
 		}
 		if (std::ranges::contains(Planned, name))
 		{
