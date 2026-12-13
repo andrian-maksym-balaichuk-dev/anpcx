@@ -350,3 +350,20 @@ TEST_F(PlannerWithConan, GivenAConfiguredDirectoryWithDependenciesWhenOfflineThe
 	ASSERT_FALSE(built.has_value());
 	EXPECT_EQ(built.error().kind, anpcx::ErrorKind::NotImplemented);
 }
+
+TEST_F(PlannerWithConan, GivenAMultiConfigGeneratorWhenNoTypeIsNamedThenItBuildsTheOneTheDependenciesAreFor)
+{
+	// Given
+	const auto& all = anpcx::DefaultComponents();
+	const anpcx::BuildOptions options{ .components = { .generator = "Ninja Multi-Config" },
+		                               .toolOutput = anpcx::OutputRouting::Stderr };
+
+	// When
+	const auto built = anpcx::Build(all, *anpcx::FindProject(all, Root()), options);
+
+	// Then
+	ASSERT_TRUE(built.has_value()) << built.error().message;
+	EXPECT_EQ(built->configuration, "Release");
+	EXPECT_TRUE(anpcx::ReadFile(Calls()).value_or("").contains("build_type=Release"));
+	EXPECT_TRUE(fs::exists(built->buildDirectory / "Release/app"));
+}

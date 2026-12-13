@@ -4,6 +4,7 @@
 #include <integration/DependencyTargets.h>
 #include <integration/MachineFile.h>
 #include <integration/Toolchain.h>
+#include <model/Configuration.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -40,5 +41,6 @@ namespace anpcx
 		IntegrationData integration;
 		std::vector<DependencyTarget> targets; /**< direct dependencies */
 		EnvironmentStatus status{ EnvironmentStatus::Reused };
+		BuildType buildType{ BuildType::Default }; /**< what it was prepared for; `Default` when any will do */
 	};
 }

@@ -36,7 +36,12 @@ namespace anpcx
 					return PackageEnvironment{};
 				}
 				const auto start = Clock::now();
-				ANPCX_TRY(environment, provider->prepare(MakePrepareRequest(self.plan.source, *provider, self.plan.options, needs)));
+				const auto request = MakePrepareRequest(self.plan.source, *provider, self.plan.options, needs);
+				ANPCX_TRY(environment, provider->prepare(request));
+				if (provider->descriptor.traits.Has(ProviderTrait::NeedsBuildType))
+				{
+					environment.buildType = request.buildType;
+				}
 				self.spent = Clock::now() - start;
 				self.status = environment.status;
 				return environment;

@@ -374,11 +374,15 @@ namespace anpcx
 		{
 			const auto program = CacheValue(session.cache, "CMAKE_MAKE_PROGRAM");
 			const auto jobs = ParallelJobs(session, generator);
-			if ((generator != nullptr) && (generator->command != nullptr) && session.configuration.empty() &&
-			    !program.empty() && GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty())
+			if ((generator != nullptr) && (generator->command != nullptr) && !program.empty() &&
+			    GetEnvironment("CMAKE_BUILD_PARALLEL_LEVEL").empty())
 			{
 				return generator->command(
-				    { .program = program, .directory = session.directory, .jobs = jobs, .target = session.options.target });
+				    { .program = program,
+				      .directory = session.directory,
+				      .jobs = jobs,
+				      .target = session.options.target,
+				      .configuration = session.configuration });
 			}
 			std::vector<std::string> command{ session.cmake.string(), "--build", session.directory.string() };
 			if (!session.configuration.empty())
@@ -397,7 +401,7 @@ namespace anpcx
 		}
 
 		// Empty for single-configuration generators, which took CMAKE_BUILD_TYPE when configured.
-		std::string Configuration(const Session& session)
+		std::string Configuration(const Session& session, const BuildType prepared)
 		{
 			const auto types = CacheValue(session.cache, "CMAKE_CONFIGURATION_TYPES");
 			// A single-configuration project may cache the variable for its own use.
@@ -408,7 +412,9 @@ namespace anpcx
 			{
 				return {};
 			}
-			const auto chosen = session.options.configuration.buildType;
+			// Dependencies were installed for one type; building another would not find them.
+			auto chosen = session.options.configuration.buildType;
+			chosen = (chosen == BuildType::Default) ? prepared : chosen;
 			return (chosen == BuildType::Default) ? types.substr(0, types.find(';')) : std::string{ ToString(chosen) };
 		}
 
@@ -519,7 +525,7 @@ namespace anpcx
 		needs.isUserConfigured = session.isUserConfigured;
 		ANPCX_TRY(dependencies, request.packages(needs));
 		ANPCX_CHECK(Configure(session, dependencies, report));
-		session.configuration = Configuration(session);
+		session.configuration = Configuration(session, dependencies.buildType);
 		ANPCX_CHECK(Compile(session, report));
 		report.configuration = session.configuration;
 		return report;

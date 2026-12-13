@@ -84,3 +84,29 @@ TEST_F(Preset, GivenASharedParentOrACycleWhenResolvedThenOnlyTheCycleFails)
 	EXPECT_TRUE(shared.has_value());
 	EXPECT_FALSE(loop.has_value());
 }
+
+TEST_F(Preset, GivenMacrosWhenResolvedThenTheyAreExpandedAndUnknownOnesKept)
+{
+	// Given
+	SetEnvironment("ANPCX_TEST_FLAVOUR", "Rel");
+	Presets(R"({"name":"base","cacheVariables":{"CMAKE_BUILD_TYPE":"Debug"}})", "cmake/base.json");
+	File(
+	    "CMakePresets.json",
+	    R"({"version":7,"include":["${sourceDir}/cmake/base.json"],"configurePresets":[)"
+	    R"({"name":"Release","inherits":"base","environment":{"SUFFIX":"MinSize$penv{ANPCX_TEST_FLAVOUR}"},)"
+	    R"("toolchainFile":"${sourceParentDir}/${sourceDirName}/$penv{ANPCX_TEST_FLAVOUR}.cmake${dollar}",)"
+	    R"("cacheVariables":{"CMAKE_BUILD_TYPE":"${presetName}"}},)"
+	    R"({"name":"own","environment":{"TYPE":"Release"},"cacheVariables":{"CMAKE_BUILD_TYPE":"$env{TYPE}"}},)"
+	    R"({"name":"odd","cacheVariables":{"CMAKE_BUILD_TYPE":"${vendor}$x"}}]})");
+
+	// When
+	const auto named = anpcx::ResolvePreset(Root(), "Release").value_or(anpcx::ResolvedPreset{});
+	const auto own = anpcx::ResolvePreset(Root(), "own").value_or(anpcx::ResolvedPreset{});
+	const auto odd = anpcx::ResolvePreset(Root(), "odd").value_or(anpcx::ResolvedPreset{});
+
+	// Then
+	EXPECT_EQ(named.buildType, anpcx::BuildType::Release);
+	EXPECT_EQ(named.toolchain, Root().string() + "/Rel.cmake$");
+	EXPECT_EQ(own.buildType, anpcx::BuildType::Release);
+	EXPECT_EQ(odd.customBuildType, "${vendor}$x");
+}

@@ -20,7 +20,8 @@ namespace anpcx
 		std::string program;
 		std::filesystem::path directory;
 		Jobs jobs{ Jobs::Automatic };
-		std::string target; /**< empty for the default */
+		std::string target;        /**< empty for the default */
+		std::string configuration; /**< only for multi-configuration generators */
 	};
 
 	/**

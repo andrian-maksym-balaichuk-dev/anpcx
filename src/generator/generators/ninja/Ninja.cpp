@@ -25,6 +25,17 @@ namespace anpcx
 		return NewNinjaSteps(before, after);
 	}
 
+	std::vector<std::string> NinjaMultiGenerator::Command(const ExecuteRequest& request)
+	{
+		auto command = NinjaGenerator::Command(request);
+		// CMake writes one build file for each configuration.
+		if (!request.configuration.empty())
+		{
+			command.insert(command.begin() + 1, { "-f", "build-" + request.configuration + ".ninja" });
+		}
+		return command;
+	}
+
 	std::vector<Step> NinjaMultiGenerator::Steps(const std::string_view before, const std::string_view after)
 	{
 		return NewNinjaSteps(before, after);

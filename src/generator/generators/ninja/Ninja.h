@@ -39,7 +39,7 @@ namespace anpcx
 	};
 
 	/**
-	 * @brief Ninja Multi-Config: its steps are recorded, but the build system chooses the configuration to run.
+	 * @brief Ninja Multi-Config, run directly on the build file of one configuration.
 	 */
 	struct NinjaMultiGenerator
 	{
@@ -59,6 +59,10 @@ namespace anpcx
 			descriptor.traits = { GeneratorTrait::ParallelByDefault, GeneratorTrait::MultiConfiguration };
 			return descriptor;
 		}
+		/**
+		 * @copydoc GeneratorEntry::command
+		 */
+		[[nodiscard]] static std::vector<std::string> Command(const ExecuteRequest& request);
 		/**
 		 * @copydoc GeneratorEntry::steps
 		 */

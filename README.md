@@ -100,7 +100,7 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
   A manifest that cannot be used (vcpkg missing, or vcpkg with Meson) is an error; `--provider none`
   leaves dependencies to the build, and then `--offline`, `--locked` and `--refresh` are refused, as they
   are for a `--build-dir` anpcx did not configure.
-- **Presets:** `inherits` and `include` are followed, macros are not expanded. When the build type of a
+- **Presets:** `inherits` and `include` are followed, source, preset name and environment macros are expanded; build presets are not read. When the build type of a
   preset cannot be read or has no provider equivalent, pass `--debug` or `--release`.
 - **Lock modes:** `--locked` fails rather than change `anpcx.lock`; `--offline` contacts no Conan
   remote; `--frozen` is both.
