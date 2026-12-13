@@ -759,3 +759,20 @@ TEST(ConanGraph, GivenUnexpectedOutputWhenParsedThenFails)
 		EXPECT_FALSE(graph.has_value()) << output;
 	}
 }
+
+TEST_F(Conan, GivenNothingToDependOnWhenInstalledThenNoMakeFileIsExpected)
+{
+	// Given
+	SetEnvironment("FAKE_EMPTY", "1");
+	const auto request = Request("conanfile.txt", "[requires]\n");
+
+	// When
+	const auto first = anpcx::InstallDependencies(request);
+	const auto second = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+	ASSERT_TRUE(second.has_value()) << second.error().message;
+	EXPECT_TRUE(first->targets.empty());
+	EXPECT_EQ(second->status, anpcx::EnvironmentStatus::Reused);
+}

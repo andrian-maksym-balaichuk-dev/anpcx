@@ -579,7 +579,9 @@ namespace anpcx
 				dependencies.toolchain = FindGenerated(request.output, "conan_toolchain.cmake");
 				dependencies.makeDependencies = FindGenerated(request.output, "conandeps.mk");
 			}
-			if (dependencies.toolchain.empty() || (!isMeson && dependencies.makeDependencies.empty()))
+			// MakeDeps writes nothing when there is nothing to depend on, as with test requirements switched off.
+			const auto lacksFlags = !isMeson && !dependencies.direct.empty() && dependencies.makeDependencies.empty();
+			if (dependencies.toolchain.empty() || lacksFlags)
 			{
 				return Fail("conan did not generate the expected files");
 			}

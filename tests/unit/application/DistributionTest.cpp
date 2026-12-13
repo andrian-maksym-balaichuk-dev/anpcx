@@ -289,21 +289,24 @@ TEST(ArchiveLinks, GivenAListingWhenALinkCouldLeadOutsideThenItIsRefused)
 	// Then
 	EXPECT_TRUE(inside);
 	EXPECT_TRUE(framework);
-	EXPECT_FALSE(check("a\na/victim\n", "lrwx a -> /etc\n-rw- a/victim\n"));
-	EXPECT_FALSE(check("a\n", "lrwx a -> ..\n"));
-	EXPECT_FALSE(check("a\na/b\n", "lrwx a -> .\nlrwx a/b -> ..\n"));
-	EXPECT_FALSE(check("c\n", "lrwx c -> a/..\n"));
-	EXPECT_FALSE(check("A\na/x\n", "lrwx A -> b\n-rw- a/x\n"));
-	EXPECT_FALSE(check("a\n./a\n", "lrwx a -> b\n-rw- ./a\n"));
-	EXPECT_FALSE(check("h\n", "hrw- h link to /etc/passwd\n"));
-	EXPECT_FALSE(check("h\n", "hrw- h link to ../x\n"));
-	EXPECT_FALSE(check("a\n", "lrwx something else\n"));
-	EXPECT_FALSE(check("a\nb\n", "-rw- a\n"));
-	// A hard link with data, an owner that imitates a link, and names that differ only in non-ASCII case.
-	EXPECT_FALSE(check("h\n", "-rw- h link to ../victim\n"));
-	EXPECT_FALSE(check("L\n", "lrwx L -> x group L -> /etc\n"));
-	EXPECT_FALSE(check("H\n", "hrw- H link to x group H link to ../victim\n"));
-	EXPECT_FALSE(check("\xD0\x94\n\xD0\xB4/evil\n", "lrwx \xD0\x94 -> x\n-rw- \xD0\xB4/evil\n"));
+	// Names, then the long listing. The last five: a hard link with data, imitated link markers, and names that differ
+	// only in non-ASCII case.
+	const std::vector<std::pair<std::string, std::string>> refused{ { "a\na/victim\n", "lrwx a -> /etc\n-rw- a/victim\n" },
+		                                                            { "a\n", "lrwx a -> ..\n" },
+		                                                            { "a\na/b\n", "lrwx a -> .\nlrwx a/b -> ..\n" },
+		                                                            { "c\n", "lrwx c -> a/..\n" },
+		                                                            { "A\na/x\n", "lrwx A -> b\n-rw- a/x\n" },
+		                                                            { "a\n./a\n", "lrwx a -> b\n-rw- ./a\n" },
+		                                                            { "h\n", "hrw- h link to /etc/passwd\n" },
+		                                                            { "h\n", "hrw- h link to ../x\n" },
+		                                                            { "a\n", "lrwx something else\n" },
+		                                                            { "a\nb\n", "-rw- a\n" },
+		                                                            { "h\n", "-rw- h link to ../victim\n" },
+		                                                            { "L\n", "lrwx L -> x group L -> /etc\n" },
+		                                                            { "H\n", "hrw- H link to x group H link to ../victim\n" },
+		                                                            { "\xD0\x94\n\xD0\xB4/evil\n",
+		                                                              "lrwx \xD0\x94 -> x\n-rw- \xD0\xB4/evil\n" } };
+	for (const auto& [names, details] : refused) { EXPECT_FALSE(check(names, details)) << details; }
 }
 
 TEST_F(Releases, GivenAnArchiveThatWritesThroughALinkWhenUnpackedThenNothingOutsideChanges)

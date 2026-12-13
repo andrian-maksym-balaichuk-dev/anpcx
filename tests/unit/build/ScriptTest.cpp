@@ -561,14 +561,15 @@ TEST_F(ScriptReuse, GivenClSpellingsWhenAHeaderOrLibraryAppearsEarlierThenTheInp
 	      .linkTrace = {},
 	      .startedAt = fs::file_time_type::clock::now() + std::chrono::hours{ 1 } });
 	ASSERT_TRUE(record.has_value());
+	const auto text = record.value_or("");
 
 	// When
-	const auto before = anpcx::AreInputsUnchanged(*record);
+	const auto before = anpcx::AreInputsUnchanged(text);
 	const auto library = File("libs/value.lib", "");
-	const auto withLibrary = anpcx::AreInputsUnchanged(*record);
+	const auto withLibrary = anpcx::AreInputsUnchanged(text);
 	fs::remove(library);
 	File("first/value.h", "");
-	const auto withHeader = anpcx::AreInputsUnchanged(*record);
+	const auto withHeader = anpcx::AreInputsUnchanged(text);
 
 	// Then
 	EXPECT_TRUE(before);
