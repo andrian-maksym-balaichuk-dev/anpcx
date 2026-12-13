@@ -101,6 +101,7 @@ namespace anpcx
 		Result<Tool> FindTool(const PrepareRequest& request)
 		{
 			ANPCX_CHECK(CheckSettings(request.settings));
+			ANPCX_CHECK(CheckResolution(request));
 			const auto toolchain = FindVcpkgToolchain();
 			if (!toolchain)
 			{
@@ -551,6 +552,7 @@ namespace anpcx
 				return Fail("--offline is not supported with vcpkg, which installs while the project configures", ErrorKind::NotImplemented);
 			}
 			ANPCX_CHECK(CheckSettings(request.settings));
+			ANPCX_CHECK(CheckResolution(request));
 			ANPCX_CHECK(CheckPinned(request, manifest));
 			ANPCX_CHECK(RejectPresetToolchain(own, ToolchainName, "vcpkg.json needs vcpkg's"));
 			// A preset that already uses vcpkg's toolchain keeps it.

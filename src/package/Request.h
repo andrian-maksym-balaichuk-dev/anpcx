@@ -111,7 +111,37 @@ namespace anpcx
 		LockPolicy lockPolicy{ LockPolicy::Update };
 		NetworkPolicy network{ NetworkPolicy::Online };
 		ReusePolicy reuse{ ReusePolicy::Reuse };
+		ResolutionMode resolution{ ResolutionMode::Unspecified };
 	};
+
+	/**
+	 * @brief What `exact` resolution demands, the same for every provider.
+	 *
+	 * @param request What is asked for.
+	 * @return An error for a dependency that leaves a choice, or for a manifest anpcx does not read.
+	 */
+	[[nodiscard]] inline Result<> CheckResolution(const PrepareRequest& request)
+	{
+		if (request.resolution != ResolutionMode::Exact)
+		{
+			return {};
+		}
+		const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
+		if (declared == nullptr)
+		{
+			return Fail("exact resolution applies to anpcx.toml and single files, not to a manifest of your own", ErrorKind::Usage);
+		}
+		for (const auto& [name, version] : declared->packages)
+		{
+			if (IsRange(version))
+			{
+				std::string message{ "exact resolution needs a version for " };
+				message.append(name).append(": anpcx add ").append(name).append("@<version>");
+				return Fail(message, ErrorKind::Usage);
+			}
+		}
+		return {};
+	}
 
 	/**
 	 * @brief `sync` asks for exactly what a build would.

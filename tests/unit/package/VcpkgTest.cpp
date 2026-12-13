@@ -470,3 +470,18 @@ TEST(VcpkgUsage, GivenUsageTextsWhenReadThenTheFirstSuggestionIsTaken)
 	EXPECT_EQ(expression, "");
 	EXPECT_EQ(targets("no CMake here"), "");
 }
+
+TEST_F(Declared, GivenExactResolutionWhenADependencyLeavesAChoiceThenVcpkgIsNotRun)
+{
+	// Given
+	auto request = Request(">=1.0");
+	request.resolution = anpcx::ResolutionMode::Exact;
+
+	// When
+	const auto locked = anpcx::VcpkgProvider::Lock({ .prepare = request });
+
+	// Then
+	EXPECT_FALSE(locked.has_value());
+	ASSERT_FALSE(anpcx::VcpkgProvider::Sync(request).has_value());
+	EXPECT_EQ(CallCount(), 0);
+}

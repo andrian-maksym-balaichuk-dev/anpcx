@@ -60,7 +60,7 @@ namespace anpcx
 		{
 			return (argument == "--preset") || (argument == "--target") || (argument == "--build-dir") ||
 			    (argument == "--with") || (argument == "--provider") || (argument == "--system") ||
-			    (argument == "--generator") || (argument == "-j");
+			    (argument == "--generator") || (argument == "--resolution") || (argument == "-j");
 		}
 
 		Result<> ApplyValue(Options& options, const std::string_view argument, const std::string& value)
@@ -89,6 +89,15 @@ namespace anpcx
 			else if (argument == "--generator")
 			{
 				build.components.generator = value;
+			}
+			else if (argument == "--resolution")
+			{
+				const auto mode = ParseResolutionMode(value);
+				if (!mode)
+				{
+					return Fail("--resolution is compatible, newest or exact", ErrorKind::Usage);
+				}
+				build.policies.resolution = *mode;
 			}
 			else if (argument == "--with")
 			{

@@ -38,6 +38,7 @@ namespace anpcx
 		LockPolicy lock{ LockPolicy::Update };
 		ReusePolicy reuse{ ReusePolicy::Reuse };
 		CachePolicy compilerCache{ CachePolicy::Use };
+		ResolutionMode resolution{ ResolutionMode::Unspecified };
 	};
 
 	/**

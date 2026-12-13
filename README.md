@@ -130,8 +130,8 @@ errors. Do not write passwords in it: log in with `conan remote login`.
 
 - **Files it writes:** `.anpcx/` in the project (ignored by Git on its own), or the user cache for a
   read-only tree. `anpcx.toml` projects also get `anpcx.lock`. An existing project gets `anpcx.lock` only
-  when you run `anpcx lock` or `anpcx update`. `add` and `remove` edit `anpcx.toml`, and put it back when the
-  installation fails.
+  when you run `anpcx lock` or `anpcx update`. `add` and `remove` write `anpcx.toml` only after the
+  installation succeeded.
 - **When it configures:** first build, or when something anpcx controls changed (arguments, `CC`,
   `CXXFLAGS` and similar, compiler or CMake binary, toolchain, preset files). Edits to
   `CMakeLists.txt` are picked up by the generated build itself. Because CMake ignores a new
@@ -146,6 +146,11 @@ errors. Do not write passwords in it: log in with `conan remote login`.
   are for a `--build-dir` anpcx did not configure.
 - **Presets:** `inherits` and `include` are followed, source, preset name and environment macros are expanded; build presets are not read. When the build type of a
   preset cannot be read or has no provider equivalent, pass `--debug` or `--release`.
+- **Resolution:** `--resolution`, or `resolution` in `[package]`, says how far anpcx may go to make dependencies fit.
+  `compatible` (default) may take an older release of a package that has no version. `newest` never does, and reports
+  the clash. `exact` requires an exact version for every dependency. vcpkg takes versions from one baseline and has no
+  such clash, so there `compatible` and `newest` behave alike. A version you give is never changed, and each package
+  can have its own: `anpcx add fmt@11.0.2`.
 - **Lock modes:** `--locked` fails rather than change `anpcx.lock`; `--offline` contacts no Conan
   remote, and takes vcpkg packages from the local binary cache only; `--frozen` is both.
 - **vcpkg versions:** vcpkg has no lockfile. For `anpcx.toml`, `anpcx.lock` holds the baseline, which fixes every port;

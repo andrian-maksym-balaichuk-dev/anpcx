@@ -141,11 +141,18 @@ namespace anpcx
 		Result<> ApplyPackage(Manifest& manifest, const std::string_view key, const toml::node& node)
 		{
 			const auto text = Text(node);
-			if ((key != "provider") || !text || !IsValidName(*text))
+			if (const auto mode = ParseResolutionMode(text.value_or("")); (key == "resolution") && mode)
+			{
+				manifest.resolution = *mode;
+			}
+			else if ((key == "provider") && text && IsValidName(*text))
+			{
+				manifest.provider = *text;
+			}
+			else
 			{
 				return Unsupported(key, node);
 			}
-			manifest.provider = *text;
 			return {};
 		}
 

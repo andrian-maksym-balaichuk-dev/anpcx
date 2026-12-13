@@ -252,4 +252,19 @@ TEST(Manifest, GivenDependenciesWrittenAnotherWayWhenEditedThenOnlyASafeEditIsMa
 	EXPECT_TRUE(refused.error().message.contains("by hand"));
 	EXPECT_TRUE(replaced->ends_with("[dependencies]\nfmt = \"2\"\n"));
 }
+
+TEST(Manifest, GivenAResolutionModeWhenParsedThenOnlyTheKnownWordsAreTaken)
+{
+	// Given
+	const std::string project{ "[project]\nname = \"x\"\n[package]\n" };
+
+	// When
+	const auto exact = anpcx::ParseManifest(project + "resolution = \"exact\"\n");
+	const auto unknown = anpcx::ParseManifest(project + "resolution = \"lowest\"\n");
+
+	// Then
+	ASSERT_TRUE(exact.has_value()) << exact.error().message;
+	EXPECT_EQ(exact->resolution, anpcx::ResolutionMode::Exact);
+	EXPECT_FALSE(unknown.has_value());
+}
 // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)

@@ -292,12 +292,16 @@ echo "$@" >> ")sh" + Calls().string() +
 			        R"sh("
 [ -n "$FAKE_FAIL" ] && exit 1
 [ "$1" = profile ] && { [ -z "$FAKE_NO_FILES" ] && echo "[settings]" > "$CONAN_HOME/profiles/default"; exit 0; }
+[ "$1" = graph ] && { printf '%s\n' "$FAKE_CONFLICT"; exit 1; }
 for argument in "$@"; do
   case "$argument" in
+    *conanfile.txt) recipe=$argument ;;
     --output-folder=*) out=${argument#*=} ;;
     --lockfile-out=*) lock=${argument#*=} ;;
   esac
 done
+# A conflict for as long as this package is the first requirement.
+[ -n "$FAKE_FIRST" ] && sed -n 2p "$recipe" | grep -q "^$FAKE_FIRST/" && exit 1
 [ -n "$lock" ] && mkdir -p "$(dirname "$lock")" && echo '{"version":"0.5"}' > "$lock"
 [ "$1" = lock ] && exit 0
 mkdir -p "$out"

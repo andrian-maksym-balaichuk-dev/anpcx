@@ -83,6 +83,7 @@ options:
   -D<VAR=value>          pass a definition to CMake
   -j <n>                 parallel jobs
   --with <pkg[@version]> dependency for single-file run
+  --resolution <mode>    how versions are made to fit: compatible (default), newest or exact
   --locked               fail instead of changing anpcx.lock
   --offline              install packages from the local caches only
   --refresh              run the package manager even when nothing changed
@@ -279,30 +280,6 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
-		// Installs what an edited anpcx.toml asks for, or puts the manifest that worked back.
-		Result<> InstallOrRestore(const Options& options, const Project& project, const std::string& before, const std::string& text)
-		{
-			const auto file = project.root / "anpcx.toml";
-			ANPCX_TRY(changed, FindProject(DefaultComponents(), project.root));
-			const auto synchronized = SynchronizeProject(DefaultComponents(), changed, options.build);
-			if (!synchronized)
-			{
-				// Back to the manifest that worked, unless someone else changed it meanwhile.
-				ANPCX_TRY(again, FileLock::Acquire(project.state / "lock"));
-				static_cast<void>(again); // held to the end of the scope
-				const auto isOurs = ReadFile(file) == text;
-				if (isOurs)
-				{
-					ANPCX_CHECK(WriteFile(file, before));
-				}
-				return Fail(
-				    synchronized.error().message + "; anpcx.toml was " +
-				        (isOurs ? "left as it was" : "changed by someone else meanwhile") + " (--no-sync edits it without installing)",
-				    synchronized.error().kind);
-			}
-			return {};
-		}
-
 		Result<int> EditDependencies(const Options& options, const CliCommand command)
 		{
 			const auto isAdding = command == CliCommand::Add;
@@ -316,33 +293,23 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("this project declares dependencies itself; edit its conanfile or vcpkg.json instead");
 			}
-			ANPCX_CHECK(PrepareState(project));
-			const auto file = project.root / "anpcx.toml";
-			// Reading and rewriting under one lock, or parallel edits lose each other's packages.
-			std::optional<FileLock> lock;
-			ANPCX_TRY(acquired, FileLock::Acquire(project.state / "lock"));
-			lock = std::move(acquired);
-			const auto before = ReadFile(file).value_or("");
-			auto text = before;
-			for (const auto& spec : operands)
-			{
-				ANPCX_TRY(package, ParsePackageSpec(spec));
-				if (!isAdding && !ParseManifest(text).value_or(Manifest{}).dependencies.contains(package.name))
+			const auto edit = [&](const std::string& before) -> Result<std::string> {
+				auto text = before;
+				for (const auto& spec : operands)
 				{
-					return Fail(package.name + " is not a dependency");
+					ANPCX_TRY(package, ParsePackageSpec(spec));
+					if (!isAdding && !ParseManifest(text).value_or(Manifest{}).dependencies.contains(package.name))
+					{
+						return Fail(package.name + " is not a dependency");
+					}
+					ANPCX_TRY(edited, EditDependency(text, package.name, isAdding ? std::optional{ package.version } : std::nullopt));
+					text = std::move(edited);
 				}
-				ANPCX_TRY(edited, EditDependency(text, package.name, isAdding ? std::optional{ package.version } : std::nullopt));
-				text = std::move(edited);
-			}
-			ANPCX_CHECK(WriteFile(file, text));
-			lock.reset(); // the installation takes it itself
-			if (options.sync == SyncPolicy::None)
-			{
-				std::println("updated {}; run `anpcx sync` or `anpcx build`", file.string());
-				return 0;
-			}
-			ANPCX_CHECK(InstallOrRestore(options, project, before, text));
-			std::println("updated {}", file.string());
+				return text;
+			};
+			ANPCX_CHECK(EditProject(DefaultComponents(), project, options.build, options.sync, edit));
+			const auto file = (project.root / "anpcx.toml").string();
+			std::println("updated {}{}", file, (options.sync == SyncPolicy::None) ? "; run `anpcx sync` or `anpcx build`" : "");
 			return 0;
 		}
 

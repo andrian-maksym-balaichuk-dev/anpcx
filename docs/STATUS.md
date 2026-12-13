@@ -26,8 +26,8 @@
 - Private vulnerability reporting has to be turned on in the repository's settings; [SECURITY.md](SECURITY.md) relies on it.
 
 ## Known limits
-- `anpcx add fmt spdlog` fails with Conan while the newest fmt is not the one spdlog asks for ("Version conflict: Conflict
-  between fmt/12.1.0 and fmt/12.2.1"). Add spdlog alone, which brings its fmt, or give fmt the version spdlog wants.
+- Conan: when requirements clash, anpcx asks again at most 7 times, moving ranges last and then trying older releases of
+  packages without a version. A clash that needs more than that is reported.
 - `lock` and `update` in a `vcpkg.json` project let vcpkg write that file, which also reformats it.
 - toml++ has not been compiled on Linux or Windows yet, nor has the vcpkg provider.
 - Conan's skip check reads the default profile file, not profiles it includes. `anpcx sync --refresh` forces a run.

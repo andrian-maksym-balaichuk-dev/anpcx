@@ -1,4 +1,4 @@
-anpcx_add_module(conan Conan.cpp)
+anpcx_add_module(conan Conan.cpp Conflict.cpp)
 target_link_libraries(anpcx_conan
     PUBLIC anpcx::package
     PRIVATE anpcx::artifact anpcx::toolchain nlohmann_json::nlohmann_json)

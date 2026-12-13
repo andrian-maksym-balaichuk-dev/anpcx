@@ -5,7 +5,11 @@
   `--locked` and `--offline`. `vcpkg.json` projects have `sync`, `lock` and `update` too.
 - `anpcx.toml` takes the provider, build system, generator and build type, and settings for Conan and vcpkg. It is read
   as full TOML 1.0.
-- Changed: `add` and `remove` install what they changed, and restore `anpcx.toml` when that fails; `--no-sync` only edits.
+- Changed: `add` and `remove` install what they changed, and write `anpcx.toml` only when that worked; `--no-sync` only edits.
+- Fixed: with Conan, `add fmt spdlog` failed on a version conflict. Ranges and versions you left open are now asked for
+  again until Conan resolves them; a version you gave is never changed, and the error says which one would fit.
+- Fixed: a Conan environment was reused after CMake changed.
+- Added `--resolution compatible|newest|exact`, and `resolution` in `[package]`, for Conan and vcpkg.
 - Changed: without a default profile anpcx has Conan detect one.
 - Windows: builds with cl and clang-cl, finds Visual Studio outside its prompt, and ends its tools when killed.
 - Packages include the license, third-party notices and an SBOM; `dist-linux` and `dist-windows` build standalone

@@ -1,6 +1,7 @@
 #include <TestSupport.h>
 
 #include <package/providers/conan/Conan.h>
+#include <package/providers/conan/Conflict.h>
 
 namespace
 {
@@ -583,4 +584,141 @@ TEST_F(Conan, GivenAnotherProvidersLockfileWhenUsedThenRefusesUnlessUpdating)
 	EXPECT_TRUE(installed.error().message.contains("anpcx update"));
 	EXPECT_FALSE(locked.has_value());
 	EXPECT_TRUE(updated.has_value());
+}
+
+namespace
+{
+	// What Conan reports for fmt and spdlog asked for in that order.
+	constexpr const char* FmtConflict{ R"({"graph":{"error":{"type":"conflict","name":"fmt",)"
+		                               R"("branch1":{"src_ref":"None","require":{"require":"fmt/[*]"}},)"
+		                               R"("branch2":{"src_ref":"spdlog/1.17.0","require":{"require":"fmt/12.1.0"}}}}})" };
+
+	class ConanConflict : public Conan
+	{
+	protected:
+		anpcx::PrepareRequest Declared(const std::string& fmt)
+		{
+			auto request = Request();
+			request.source = anpcx::DeclaredRequirements{ .packages = { { "fmt", fmt }, { "spdlog", "*" } } };
+			request.directory = Root() / "project/.anpcx";
+			SetEnvironment("FAKE_CONFLICT", FmtConflict);
+			return request;
+		}
+	};
+}
+
+TEST(Conflicts, GivenARangeWhenRelaxedThenItIsAskedForLastAndNotChanged)
+{
+	// Given
+	anpcx::Relaxation relaxation{ .packages = { { "fmt", ">=11" }, { "spdlog", "*" } } };
+
+	// When
+	const auto change = anpcx::Relax(relaxation, anpcx::ParseConflict(FmtConflict).value_or(anpcx::Conflict{}));
+
+	// Then
+	ASSERT_TRUE(change.has_value());
+	EXPECT_EQ(relaxation.packages.back().name, "fmt");
+	EXPECT_EQ(relaxation.packages.back().version, ">=11");
+}
+
+TEST(Conflicts, GivenAnExactVersionWhenRelaxedThenOnlyTheAutomaticPackageIsHeldBack)
+{
+	// Given
+	anpcx::Relaxation relaxation{ .packages = { { "fmt", "11.0.2" }, { "spdlog", "*" } } };
+	const auto conflict = anpcx::ParseConflict(FmtConflict);
+
+	// When
+	const auto first = anpcx::Relax(relaxation, conflict.value_or(anpcx::Conflict{}));
+	const auto again = anpcx::Relax(relaxation, conflict.value_or(anpcx::Conflict{}));
+
+	// Then
+	EXPECT_TRUE(first.has_value());
+	EXPECT_FALSE(again.has_value()) << "the same answer twice ends the retries";
+	EXPECT_EQ(relaxation.packages.front().version, "11.0.2");
+	EXPECT_EQ(relaxation.packages.back().version, "<1.17.0");
+}
+
+TEST(Conflicts, GivenOnlyUserConstraintsWhenRelaxedThenNothingChanges)
+{
+	// Given
+	anpcx::Relaxation relaxation{ .packages = { { "fmt", "11.0.2" }, { "spdlog", "1.17.0" } } };
+
+	// When
+	const auto change = anpcx::Relax(relaxation, anpcx::ParseConflict(FmtConflict).value_or(anpcx::Conflict{}));
+
+	// Then
+	EXPECT_FALSE(change.has_value());
+}
+
+TEST(Conflicts, GivenAnotherFailureWhenParsedThenThereIsNoConflict)
+{
+	// Given
+	const auto* const missing = R"({"graph":{"error":{"type":"missing"}}})";
+
+	// When
+	const auto conflict = anpcx::ParseConflict(missing);
+
+	// Then
+	EXPECT_FALSE(conflict.has_value());
+	EXPECT_FALSE(anpcx::ParseConflict("not json").has_value());
+}
+
+TEST_F(ConanConflict, GivenAnOrderThatClashesWhenInstalledThenAsksAgainAndLocks)
+{
+	// Given
+	const auto request = Declared("*");
+	SetEnvironment("FAKE_FIRST", "fmt");
+
+	// When
+	const auto environment = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(environment.has_value()) << environment.error().message;
+	EXPECT_EQ(CallCount(), 3) << "install, graph info, install";
+	EXPECT_TRUE(fs::exists(request.lockfile));
+}
+
+TEST_F(ConanConflict, GivenAnUnsatisfiableVersionWhenInstalledThenSuggestsOneAndKeepsTheLockfile)
+{
+	// Given
+	const auto request = Declared("11.0.2");
+	SetEnvironment("FAKE_FIRST", "[a-z]*");
+
+	// When
+	const auto environment = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_FALSE(environment.has_value());
+	EXPECT_NE(environment.error().message.find("ask for fmt@12.1.0"), std::string::npos) << environment.error().message;
+	EXPECT_FALSE(fs::exists(request.lockfile));
+}
+
+TEST_F(ConanConflict, GivenNewestResolutionWhenOnlyAnOlderReleaseWouldFitThenDoesNotHoldItBack)
+{
+	// Given
+	auto request = Declared("11.0.2");
+	request.resolution = anpcx::ResolutionMode::Newest;
+	SetEnvironment("FAKE_FIRST", "[a-z]*");
+
+	// When
+	const auto environment = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_FALSE(environment.has_value());
+	EXPECT_EQ(CallCount(), 2) << "install, graph info";
+}
+
+TEST_F(ConanConflict, GivenExactResolutionWhenAPackageHasNoVersionThenIsAUsageErrorBeforeConanRuns)
+{
+	// Given
+	auto request = Declared("11.0.2");
+	request.resolution = anpcx::ResolutionMode::Exact;
+
+	// When
+	const auto environment = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_FALSE(environment.has_value());
+	EXPECT_EQ(environment.error().kind, anpcx::ErrorKind::Usage);
+	EXPECT_EQ(CallCount(), 0);
 }

@@ -4,7 +4,9 @@
 #include <model/Configuration.h>
 
 #include <filesystem>
+#include <functional>
 #include <optional>
+#include <string>
 
 namespace anpcx
 {
@@ -28,6 +30,34 @@ namespace anpcx
 	 */
 	[[nodiscard]] Result<std::optional<Synchronized>>
 	SynchronizeProject(const Components& components, const Project& project, const BuildOptions& options);
+
+	/**
+	 * @brief Whether an edit of anpcx.toml is installed before it is kept.
+	 */
+	enum class SyncPolicy : std::uint8_t
+	{
+		AfterEdit,
+		None
+	};
+
+	/**
+	 * @brief Turns the text of anpcx.toml into the new one.
+	 */
+	using ManifestEdit = std::function<Result<std::string>(const std::string&)>;
+
+	/**
+	 * @brief Changes anpcx.toml as one step: the new text is installed first and written only if that worked, so a
+	 *        failure or a killed process leaves the manifest as it was.
+	 *
+	 * @param components The registry.
+	 * @param project A project that has an anpcx.toml.
+	 * @param options What the user asked for.
+	 * @param sync Whether to install.
+	 * @param edit The change.
+	 * @return An error when the change or the installation fails.
+	 */
+	[[nodiscard]] Result<>
+	EditProject(const Components& components, const Project& project, const BuildOptions& options, SyncPolicy sync, const ManifestEdit& edit);
 
 	/**
 	 * @brief Writes anpcx.lock.

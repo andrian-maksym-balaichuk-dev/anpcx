@@ -357,6 +357,8 @@ namespace anpcx
 			auto& chosen = options.components;
 			chosen.provider = chosen.provider.empty() ? manifest.provider : chosen.provider;
 			chosen.system = chosen.system.empty() ? manifest.system : chosen.system;
+			auto& resolution = options.policies.resolution;
+			resolution = (resolution == ResolutionMode::Unspecified) ? manifest.resolution : resolution;
 			const auto system = SelectSystem(components, project, chosen.system);
 			// A preset and a directory the user configured have a generator of their own.
 			if (!system || !chosen.generator.empty() || !options.preset.empty() || !options.buildDirectory.empty())
@@ -496,7 +498,8 @@ namespace anpcx
 			                    .selection = options.components.provider.empty() ? SelectionMode::Automatic : SelectionMode::Explicit,
 			                    .lockPolicy = options.policies.lock,
 			                    .network = options.policies.network,
-			                    .reuse = options.policies.reuse };
+			                    .reuse = options.policies.reuse,
+			                    .resolution = options.policies.resolution };
 		if (const auto own = needs.settings.find(std::string{ provider.descriptor.id.value }); own != needs.settings.end())
 		{
 			request.settings = own->second;
@@ -640,11 +643,16 @@ namespace anpcx
 			}
 		}
 		ANPCX_TRY(compiler, FindCompiler(components, source.file));
+		auto merged = options;
+		if (merged.policies.resolution == ResolutionMode::Unspecified)
+		{
+			merged.policies.resolution = metadata.resolution;
+		}
 		return BuildPlan{ .source = std::move(source),
 			              .system = &*found,
 			              .provider = provider,
 			              .compiler = std::move(compiler),
 			              .cache = SelectCache(components, metadata.cache, options),
-			              .options = options };
+			              .options = std::move(merged) };
 	}
 }

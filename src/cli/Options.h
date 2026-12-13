@@ -1,5 +1,6 @@
 #pragma once
 
+#include <application/SyncService.h>
 #include <build/Request.h>
 
 #include <cstdint>
@@ -16,15 +17,6 @@ namespace anpcx
 	{
 		Text,
 		Json
-	};
-
-	/**
-	 * @brief Whether `add` and `remove` install what they changed.
-	 */
-	enum class SyncPolicy : std::uint8_t
-	{
-		AfterEdit,
-		None
 	};
 
 	/**

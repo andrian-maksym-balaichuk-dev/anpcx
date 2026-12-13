@@ -2,6 +2,7 @@
 
 #include <application/Planner.h>
 #include <artifact/Cache.h>
+#include <platform/FileSystem.h>
 
 namespace anpcx
 {
@@ -65,6 +66,46 @@ namespace anpcx
 		const auto hasType = resolution.plan.provider->descriptor.traits.Has(ProviderTrait::NeedsBuildType);
 		return std::optional{ Synchronized{ .dependencies = synced->dependencies,
 			                                .buildType = hasType ? resolution.request.buildType : BuildType::Default } };
+	}
+
+	Result<>
+	EditProject(const Components& components, const Project& project, const BuildOptions& options, const SyncPolicy sync, const ManifestEdit& edit)
+	{
+		ANPCX_TRY(inUse, HoldCache());
+		static_cast<void>(inUse); // held to the end of the scope
+		ANPCX_CHECK(PrepareState(project));
+		// Read, installed and written under one lock, or parallel edits lose each other's packages.
+		ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
+		static_cast<void>(lock); // held to the end of the scope
+		const auto file = project.root / "anpcx.toml";
+		const auto before = ReadFile(file).value_or("");
+		ANPCX_TRY(text, edit(before));
+		if (sync == SyncPolicy::AfterEdit)
+		{
+			auto changed = project;
+			ANPCX_TRY(manifest, ParseManifest(text));
+			changed.manifest = std::move(manifest);
+			const auto install = [&]() -> Result<> {
+				ANPCX_TRY(resolution, ResolveDependencies(components, changed, options, DependencyCommand::Sync));
+				if (resolution.plan.provider != nullptr)
+				{
+					ANPCX_TRY(synced, resolution.plan.provider->sync(resolution.request));
+					static_cast<void>(synced);
+				}
+				return {};
+			};
+			if (const auto installed = install(); !installed)
+			{
+				return Fail(
+				    installed.error().message + "; anpcx.toml was left as it was (--no-sync edits it without installing)",
+				    installed.error().kind);
+			}
+		}
+		if (ReadFile(file).value_or("") != before)
+		{
+			return Fail("anpcx.toml was changed by someone else meanwhile; run the command again");
+		}
+		return WriteFile(file, text);
 	}
 
 	Result<std::optional<std::filesystem::path>>

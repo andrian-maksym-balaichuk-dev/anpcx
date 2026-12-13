@@ -2,6 +2,7 @@
 
 #include <artifact/Cache.h>
 #include <core/Hash.h>
+#include <package/providers/conan/Conflict.h>
 #include <platform/FileSystem.h>
 #include <platform/Host.h>
 #include <platform/Process.h>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <print>
 #include <set>
 #include <utility>
 
@@ -224,13 +226,16 @@ namespace anpcx
 				key += part;
 				key += '\0';
 			};
-			add("anpcx env 5"); // bump when what an environment holds changes
-			add(HostName());    // a cache directory can be shared between machines
+			add("anpcx env 6"); // bump when what an environment holds changes
+			// `newest` must not be handed what `compatible` held back.
+			add((request.resolution == ResolutionMode::Newest) ? "newest" : "");
+			add(HostName()); // a cache directory can be shared between machines
 			add(recipe);
 			add(ReadFile(request.lockfile).value_or(""));
 			add(ToString(request.buildType));
 			add(std::to_string(std::to_underlying(request.standard)));
 			add(FileStamp(conan));
+			add(FileStamp(Which("cmake").value_or(""))); // builds what has no binary
 			add(ConanHome().string());
 			for (const auto* const file : { "global.conf", "settings.yml", "settings_user.yml", "remotes.json", "editable_packages.json" })
 			{
@@ -346,6 +351,80 @@ namespace anpcx
 			return {};
 		}
 
+		void AppendLockfile(std::vector<std::string>& arguments, const Job& request, const bool isPartial)
+		{
+			if (!fs::exists(request.lockfile))
+			{
+				return;
+			}
+			arguments.push_back("--lockfile=" + request.lockfile.string());
+			if (isPartial)
+			{
+				arguments.emplace_back("--lockfile-partial");
+			}
+		}
+
+		std::string RecipeText(const std::vector<Requirement>& packages)
+		{
+			std::string text{ "[requires]\n" };
+			for (const auto& package : packages) { text += RequirementLine(package); }
+			return text;
+		}
+
+		// Runs `attempt`, which calls Conan and says how it ended, until the requirements have no conflict. anpcx picks
+		// no version: it changes how automatic ones are asked for and lets Conan resolve again. A project's own
+		// conanfile is never rewritten.
+		template <typename Attempt>
+		Result<>
+		ResolveConflicts(const Job& request, const fs::path& conan, const bool usesLockfile, const std::string_view what, const Attempt& attempt)
+		{
+			constexpr auto MaxAttempts = 8;
+			const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
+			Relaxation relaxation{ .packages = (declared != nullptr) ? declared->packages : std::vector<Requirement>{} };
+			relaxation.mayHoldBack = request.resolution != ResolutionMode::Newest;
+			std::optional<Conflict> first;
+			for (auto attempts = 1;; ++attempts)
+			{
+				ANPCX_TRY(code, attempt(attempts > 1));
+				if (code == 0)
+				{
+					return {};
+				}
+				if ((relaxation.packages.size() < 2) || (attempts == MaxAttempts))
+				{
+					break;
+				}
+				std::vector<std::string> arguments{ conan.string(),          "graph",         "info",
+					                                request.recipe.string(), "--format=json", "-vquiet" };
+				AppendSettings(arguments, request);
+				if (usesLockfile)
+				{
+					AppendLockfile(arguments, request, request.lockPolicy == LockPolicy::Update);
+				}
+				std::string graph;
+				ANPCX_TRY(diagnosis, Run({ .arguments = arguments, .capture = &graph }));
+				static_cast<void>(diagnosis); // the output says more than the exit code
+				const auto conflict = ParseConflict(graph);
+				if (!conflict)
+				{
+					break;
+				}
+				first = first ? first : conflict;
+				const auto change = Relax(relaxation, *conflict);
+				if (!change)
+				{
+					break;
+				}
+				std::println(stderr, "anpcx: {}", *change);
+				ANPCX_CHECK(WriteFile(request.recipe, RecipeText(relaxation.packages)));
+			}
+			if (first && (declared != nullptr))
+			{
+				return Fail(Explain(*first, declared->packages), ErrorKind::Failed);
+			}
+			return Fail(std::string{ what } + " failed (see its output above)", ErrorKind::Failed);
+		}
+
 		std::vector<std::string> InstallArguments(const Job& request, const std::string& recipe, const fs::path& conan)
 		{
 			std::vector<std::string> arguments{ conan.string(), "install", request.recipe.string(),
@@ -370,14 +449,7 @@ namespace anpcx
 				arguments.insert(
 				    arguments.end(), { "-c", "&:tools.cmake.cmaketoolchain:user_toolchain=[" + Json(own.string()).dump() + "]" });
 			}
-			if (fs::exists(request.lockfile))
-			{
-				arguments.push_back("--lockfile=" + request.lockfile.string());
-				if (request.lockPolicy == LockPolicy::Update)
-				{
-					arguments.emplace_back("--lockfile-partial");
-				}
-			}
+			AppendLockfile(arguments, request, request.lockPolicy == LockPolicy::Update);
 			// Always record what was resolved: projects that share the environment need it.
 			arguments.push_back("--lockfile-out=" + (request.output / "conan.lock").string());
 			return arguments;
@@ -447,11 +519,16 @@ namespace anpcx
 			std::string output;
 			ANPCX_TRY(conanCache, FileLock::Acquire(ConanLock()));
 			static_cast<void>(conanCache); // held to the end of the scope
-			ANPCX_TRY(code, Run({ .arguments = InstallArguments(request, recipe, conan), .capture = &output }));
-			if (code != 0)
-			{
-				return Fail("conan install failed (see its output above)", ErrorKind::Failed);
-			}
+			ANPCX_CHECK(ResolveConflicts(request, conan, true, "conan install", [&](const bool isRetry) {
+				auto arguments = InstallArguments(request, recipe, conan);
+				// What clashed may still be in the lockfile; keeping it would break a later --locked.
+				if (isRetry && (request.lockPolicy == LockPolicy::Update) && fs::exists(request.lockfile))
+				{
+					arguments.emplace_back("--lockfile-clean");
+				}
+				output.clear();
+				return Run({ .arguments = arguments, .capture = &output });
+			}));
 			ANPCX_TRY(graph, ReadGraph(output));
 			auto& [dependencies, folders] = graph;
 			const auto isMeson = KindOf(request.integration) == IntegrationKind::MachineFile;
@@ -637,6 +714,7 @@ namespace anpcx
 		Result<Job> MakeJob(const PrepareRequest& request)
 		{
 			ANPCX_CHECK(CheckSettings(request.settings));
+			ANPCX_CHECK(CheckResolution(request));
 			Job job{ request, {} };
 			if (const auto* const native = std::get_if<NativeManifest>(&request.source))
 			{
@@ -648,11 +726,9 @@ namespace anpcx
 			{
 				return job;
 			}
-			std::string text{ "[requires]\n" };
-			for (const auto& package : packages) { text += RequirementLine(package); }
 			job.recipe = job.directory / "conanfile.txt";
 			job.lockWrite = LockWrite::Record;
-			ANPCX_CHECK(WriteFile(job.recipe, text));
+			ANPCX_CHECK(WriteFile(job.recipe, RecipeText(packages)));
 			return job;
 		}
 
@@ -689,8 +765,7 @@ namespace anpcx
 	std::string RequirementLine(const Requirement& requirement)
 	{
 		const auto& [name, version] = requirement;
-		const auto isRange = version.find_first_of("*<>=~^ ,|") != std::string::npos;
-		return name + "/" + (isRange ? "[" + version + "]" : version) + "\n";
+		return name + "/" + (IsRange(version) ? "[" + version + "]" : version) + "\n";
 	}
 
 	Result<PackageEnvironment> InstallDependencies(const PrepareRequest& prepare)
@@ -715,18 +790,20 @@ namespace anpcx
 		{
 			arguments.emplace_back("--update");
 		}
-		if (isKeepingPins && fs::exists(request.lockfile))
+		if (isKeepingPins)
 		{
-			arguments.insert(arguments.end(), { "--lockfile=" + request.lockfile.string(), "--lockfile-partial" });
+			AppendLockfile(arguments, request, true);
 		}
 		ANPCX_TRY(conanCache, FileLock::Acquire(ConanLock()));
 		static_cast<void>(conanCache); // held to the end of the scope
-		ANPCX_TRY(code, Run({ .arguments = arguments, .output = OutputRouting::Stderr }));
-		if (code != 0)
-		{
-			return Fail("conan lock create failed (see its output above)", ErrorKind::Failed);
-		}
-		return {};
+		return ResolveConflicts(request, conan, isKeepingPins, "conan lock create", [&](const bool isRetry) {
+			auto attempt = arguments;
+			if (isRetry && isKeepingPins && fs::exists(request.lockfile))
+			{
+				attempt.emplace_back("--lockfile-clean");
+			}
+			return Run({ .arguments = attempt, .output = OutputRouting::Stderr });
+		});
 	}
 
 	Result<PackageEnvironment> ConanProvider::Prepare(const PrepareRequest& request)

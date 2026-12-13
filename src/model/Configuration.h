@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace anpcx
@@ -78,6 +79,40 @@ namespace anpcx
 		C,
 		Cxx
 	};
+
+	/**
+	 * @brief How far anpcx may go to make the dependencies it was given fit together.
+	 */
+	enum class ResolutionMode : std::uint8_t
+	{
+		Unspecified, /**< what anpcx.toml says, else `Compatible` */
+		Compatible,  /**< may take an older release of a package that has no version */
+		Newest,      /**< never holds a package back; a clash is reported */
+		Exact        /**< every dependency must have an exact version */
+	};
+
+	/**
+	 * @brief Reads "compatible", "newest" or "exact".
+	 *
+	 * @param text What the user wrote.
+	 * @return The mode; nothing for another word.
+	 */
+	[[nodiscard]] constexpr std::optional<ResolutionMode> ParseResolutionMode(const std::string_view text)
+	{
+		if (text == "compatible")
+		{
+			return ResolutionMode::Compatible;
+		}
+		if (text == "newest")
+		{
+			return ResolutionMode::Newest;
+		}
+		if (text == "exact")
+		{
+			return ResolutionMode::Exact;
+		}
+		return std::nullopt;
+	}
 
 	/**
 	 * @brief Whether a compiler cache is added to the build.

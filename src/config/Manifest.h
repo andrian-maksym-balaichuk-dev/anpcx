@@ -33,6 +33,7 @@ namespace anpcx
 		std::string system;
 		std::string generator;
 		BuildType buildType{ BuildType::Default };
+		ResolutionMode resolution{ ResolutionMode::Unspecified };
 		std::map<std::string, ProviderSettings> providers; /**< by provider identifier */
 	};
 

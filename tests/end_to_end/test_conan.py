@@ -89,3 +89,22 @@ def test_an_existing_conan_project_stays_clean(ok, tmp_path):
     assert git("status", "--porcelain") == ""
     assert "fmt says 42" in ok("run", cwd=project)
     assert git("status", "--porcelain") == ""
+
+
+def test_requirements_that_disagree_are_resolved_by_conan(ok, tmp_path):
+    ok("init", "both")
+    app = tmp_path / "both"
+    ok("add", "fmt", "spdlog", cwd=app)  # the newest fmt is not the one spdlog asks for
+    (app / "src/main.cpp").write_text(
+        '#include <spdlog/spdlog.h>\nint main() { fmt::print("fmt says {}\\n", 42); spdlog::info("ok"); }\n')
+    assert "fmt says 42" in ok("run", cwd=app)
+    ok("sync", "--locked", "--offline", "--refresh", cwd=app)
+
+    before = (app / "anpcx.toml").read_bytes(), (app / "anpcx.lock").read_bytes()
+    refused = ok("add", "fmt@5.3.0", cwd=app, code=1)
+    assert "ask for fmt@" in refused and "left as it was" in refused
+    assert before == ((app / "anpcx.toml").read_bytes(), (app / "anpcx.lock").read_bytes())
+
+    ok("add", "fmt@11.0.2", cwd=app)  # an older spdlog accepts it
+    assert "fmt/11.0.2" in (app / "anpcx.lock").read_text()
+    ok("sync", "--locked", "--refresh", cwd=app)
