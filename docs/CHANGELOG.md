@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.1.0 (unreleased)
+- `anpcx.toml` projects take header-only vcpkg ports that name no target, such as `stb`.
 - `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings, and
   `test = true` for `anpcx test`.
 - `anpcx init` in a CMake or Meson project adds an `anpcx.toml` beside it, and the project builds as before.

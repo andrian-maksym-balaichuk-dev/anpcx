@@ -376,9 +376,9 @@ namespace anpcx
 		Json ToJson(const std::vector<DependencyTarget>& targets)
 		{
 			auto list = Json::array();
-			for (const auto& [name, target, arguments, package] : targets)
+			for (const auto& [name, target, arguments, package, variable] : targets)
 			{
-				list.push_back({ name, target, arguments, package });
+				list.push_back({ name, target, arguments, package, variable });
 			}
 			return list;
 		}
@@ -395,7 +395,11 @@ namespace anpcx
 			for (const auto& entry : record.at("targets"))
 			{
 				targets.push_back(
-				    { .findName = entry.at(0), .target = entry.at(1), .findArguments = entry.at(2), .package = entry.at(3) });
+				    { .findName = entry.at(0),
+				      .target = entry.at(1),
+				      .findArguments = entry.at(2),
+				      .package = entry.at(3),
+				      .includeVariable = entry.at(4) });
 			}
 			return targets;
 		}
@@ -701,6 +705,42 @@ namespace anpcx
 		return VcpkgVersion{ .value = std::string{ version }, .isMinimum = isMinimum };
 	}
 
+	namespace
+	{
+		// The variable of a `target_include_directories` line; empty unless it is one plain name, as it goes into
+		// a generated file.
+		std::string_view IncludeVariable(const std::string_view line)
+		{
+			const auto start = line.find("${");
+			const auto end = line.find("})");
+			if (!line.starts_with("target_include_directories(") || (start == std::string_view::npos) ||
+			    (end == std::string_view::npos) || (end < start))
+			{
+				return {};
+			}
+			const auto name = line.substr(start + 2, end - start - 2);
+			const auto isPlain = std::ranges::all_of(name, [](const char c) {
+				return (c == '_') || (std::isalnum(static_cast<unsigned char>(c)) != 0);
+			});
+			return isPlain ? name : std::string_view{};
+		}
+
+		// Header-only ports such as stb: `target_include_directories(main PRIVATE ${Stb_INCLUDE_DIR})`.
+		void AddHeaderTarget(const std::string_view line, const std::vector<std::string>& package, std::vector<DependencyTarget>& targets)
+		{
+			const auto variable = IncludeVariable(line);
+			if (!targets.empty() || package.empty() || variable.empty())
+			{
+				return;
+			}
+			targets.push_back(
+			    { .findName = package.front(),
+			      .target = "anpcx-" + package.front(),
+			      .findArguments = { package.begin() + 1, package.end() },
+			      .includeVariable = std::string{ variable } });
+		}
+	}
+
 	std::vector<DependencyTarget> ParseVcpkgUsage(const std::string_view usage)
 	{
 		// The words between the parentheses of `command`, or nothing when a word is not a plain name.
@@ -739,6 +779,7 @@ namespace anpcx
 				}
 				package = words(line, "find_package(");
 			}
+			AddHeaderTarget(line, package, targets);
 			const auto linked = words(line, "target_link_libraries(");
 			for (auto i = std::size_t{ 1 }; !package.empty() && (i < linked.size()); ++i)
 			{

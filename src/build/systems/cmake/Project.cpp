@@ -28,6 +28,18 @@ namespace anpcx
 			return quoted + '"';
 		}
 
+		// A port that only names its headers gets a target of its own, so that it links like any other.
+		std::string HeaderTarget(const DependencyTarget& dependency)
+		{
+			if (dependency.includeVariable.empty())
+			{
+				return {};
+			}
+			const auto name = Quote(dependency.target);
+			return "add_library(" + name + " INTERFACE)\ntarget_include_directories(" + name + " SYSTEM INTERFACE ${" +
+			    dependency.includeVariable + "})\n";
+		}
+
 		// Sets `sources` from files and directories; `isListed` says that anpcx.toml named them, so they must exist.
 		Result<std::string> SourceList(const fs::path& root, const std::vector<std::string>& entries, const bool isListed)
 		{
@@ -178,7 +190,8 @@ namespace anpcx
 			std::string settings;
 			for (const auto& dependency : dependencies)
 			{
-				declarations += "find_package(" + Quote(dependency.findName) + Items(dependency.findArguments) + ")\n";
+				declarations += "find_package(" + Quote(dependency.findName) + Items(dependency.findArguments) + ")\n" +
+				    HeaderTarget(dependency);
 			}
 			for (const auto& target : manifest.targets)
 			{
@@ -253,7 +266,8 @@ namespace anpcx
 			{
 				text += "find_package(" + Quote(dependency.findName);
 				for (const auto& argument : dependency.findArguments) { text += " " + Quote(argument); }
-				text += ")\ntarget_link_libraries(" + name + " PRIVATE " + Quote(dependency.target) + ")\n";
+				text += ")\n" + HeaderTarget(dependency) + "target_link_libraries(" + name + " PRIVATE " +
+				    Quote(dependency.target) + ")\n";
 			}
 		}
 		ANPCX_CHECK(WriteFile(project.state / directory / "CMakeLists.txt", text));

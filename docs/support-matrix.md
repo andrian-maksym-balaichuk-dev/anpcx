@@ -58,8 +58,8 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 - **vcpkg:** with CMake only. anpcx installs the dependencies of `anpcx.toml` itself. A `vcpkg.json` is still installed
   while CMake configures, because the project can choose features and triplets there: `sync` installs ahead into the same
   directory, without features that only `CMakeLists.txt` asks for, and `--offline` and `--refresh` are refused.
-  Features and registries cannot be written in `anpcx.toml`; use a `vcpkg.json` for them. A port whose usage names no
-  CMake target, such as `stb`, cannot be added to an `anpcx.toml` project.
+  Features and registries cannot be written in `anpcx.toml`; use a `vcpkg.json` for them. An `anpcx.toml` project takes
+  a port whose usage names a CMake target or, as `stb` does, a variable with its include directory.
 - **vcpkg's reuse:** an unchanged installation is not checked by vcpkg again, except on Windows and with overlays, where
   anpcx cannot see every input and runs vcpkg each time (about a second).
 - **Conan:** remotes are chosen in `anpcx.toml` but added and logged in to with Conan.

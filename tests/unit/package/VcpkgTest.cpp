@@ -460,13 +460,13 @@ TEST(VcpkgUsage, GivenUsageTextsWhenReadThenTheFirstSuggestionIsTaken)
 	const auto several = targets(
 	    "find_package(OpenSSL REQUIRED)\ntarget_link_libraries(main PRIVATE OpenSSL::SSL)\n"
 	    "target_link_libraries(main PRIVATE OpenSSL::Crypto)\n");
-	const auto none = targets("find_package(Stb REQUIRED)\ntarget_include_directories(main PRIVATE ${Stb_INCLUDE_DIR})\n");
+	const auto headers = targets("find_package(Stb REQUIRED)\ntarget_include_directories(main PRIVATE ${Stb_INCLUDE_DIR})\n");
 	const auto expression = targets("find_package(a)\ntarget_link_libraries(main PRIVATE $<IF:1,a,b>)\n");
 
 	// Then
 	EXPECT_EQ(alternative, "fmt>fmt::fmt ");
 	EXPECT_EQ(several, "OpenSSL>OpenSSL::SSL OpenSSL>OpenSSL::Crypto ");
-	EXPECT_EQ(none, "");
+	EXPECT_EQ(headers, "Stb>anpcx-Stb ");
 	EXPECT_EQ(expression, "");
 	EXPECT_EQ(targets("no CMake here"), "");
 }
@@ -509,4 +509,20 @@ TEST(VcpkgStatus, GivenInstalledPackagesWhenReadThenFeaturesAndHostToolsAreResol
 	EXPECT_EQ(graph.nodes[2].version, "1.6#1");
 	EXPECT_EQ(graph.nodes[2].dependencies, (std::vector<std::size_t>{ 1, 3, 4 }));
 	EXPECT_TRUE(graph.nodes[3].isBuildTool);
+}
+
+TEST(VcpkgUsage, GivenAHeaderOnlyPortWhenParsedThenItsVariableNamesTheHeaders)
+{
+	// Given
+	const auto* const usage =
+	    "    find_package(Stb REQUIRED)\n    target_include_directories(main PRIVATE ${Stb_INCLUDE_DIR})\n";
+
+	// When
+	const auto targets = anpcx::ParseVcpkgUsage(usage);
+
+	// Then
+	ASSERT_EQ(targets.size(), 1U);
+	EXPECT_EQ(targets.front().target, "anpcx-Stb");
+	EXPECT_EQ(targets.front().includeVariable, "Stb_INCLUDE_DIR");
+	EXPECT_TRUE(anpcx::ParseVcpkgUsage("find_package(X)\ntarget_include_directories(m PRIVATE ${a;b})\n").empty());
 }
