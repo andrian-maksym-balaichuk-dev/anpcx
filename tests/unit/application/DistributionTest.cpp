@@ -272,3 +272,48 @@ TEST_F(Releases, GivenTheEarlierProgramCannotBeKeptWhenUpdatedThenNothingChanges
 	EXPECT_FALSE(updated.has_value());
 	EXPECT_EQ(content(), before);
 }
+
+TEST(ArchiveLinks, GivenAListingWhenALinkCouldLeadOutsideThenItIsRefused)
+{
+	// Given
+	const auto check = [](const std::string& names, const std::string& details) {
+		return anpcx::CheckEntries(names, details).has_value();
+	};
+
+	// When
+	const auto inside = check("bin/clang-21\nbin/clang\n", "-rwx bin/clang-21\nlrwx bin/clang -> clang-21\n");
+	const auto framework = check("a/Versions/Current\na/x\n", "lrwx a/Versions/Current -> A\n-rw- a/x\n");
+
+	// Then
+	EXPECT_TRUE(inside);
+	EXPECT_TRUE(framework);
+	EXPECT_FALSE(check("a\na/victim\n", "lrwx a -> /etc\n-rw- a/victim\n"));
+	EXPECT_FALSE(check("a\n", "lrwx a -> ..\n"));
+	EXPECT_FALSE(check("a\na/b\n", "lrwx a -> .\nlrwx a/b -> ..\n"));
+	EXPECT_FALSE(check("c\n", "lrwx c -> a/..\n"));
+	EXPECT_FALSE(check("A\na/x\n", "lrwx A -> b\n-rw- a/x\n"));
+	EXPECT_FALSE(check("a\n./a\n", "lrwx a -> b\n-rw- ./a\n"));
+	EXPECT_FALSE(check("h\n", "hrw- h link to /etc/passwd\n"));
+	EXPECT_FALSE(check("h\n", "hrw- h link to ../x\n"));
+	EXPECT_FALSE(check("a\n", "lrwx something else\n"));
+	EXPECT_FALSE(check("a\nb\n", "-rw- a\n"));
+}
+
+TEST_F(Releases, GivenAnArchiveThatWritesThroughALinkWhenUnpackedThenNothingOutsideChanges)
+{
+	// Given
+	const auto victim = File("canary/victim", "safe");
+	fs::create_directories(Root() / "first");
+	fs::create_directory_symlink(Root() / "canary", Root() / "first/a");
+	File("second/a/victim", "evil");
+	const auto archive = Root() / "evil.tar";
+	Succeeds({ "tar", "-cf", archive.string(), "-C", (Root() / "first").string(), "a", "-C", (Root() / "second").string(), "a/victim" });
+
+	// When
+	const auto unpacked = anpcx::Extract(archive, Root() / "out");
+
+	// Then
+	EXPECT_FALSE(unpacked.has_value());
+	EXPECT_EQ(anpcx::ReadFile(victim), "safe");
+	EXPECT_FALSE(fs::exists(Root() / "out"));
+}

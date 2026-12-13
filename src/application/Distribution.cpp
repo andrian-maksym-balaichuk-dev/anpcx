@@ -8,8 +8,10 @@
 #include <platform/Process.h>
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <ranges>
+#include <set>
 
 namespace anpcx
 {
@@ -32,6 +34,42 @@ namespace anpcx
 				return std::vector<std::string>{ tar->string() };
 			}
 			return Fail("unpacking needs cmake or tar on PATH");
+		}
+
+		// "./a/" and "a" are one entry, and on some file systems "A" is too.
+		std::string Key(const std::string_view name)
+		{
+			auto key = fs::path{ name }.lexically_normal().generic_string();
+			if (key.ends_with('/'))
+			{
+				key.pop_back();
+			}
+			std::ranges::transform(key, key.begin(), [](const unsigned char c) {
+				return static_cast<char>((c == '\\') ? '/' : std::tolower(c));
+			});
+			return key;
+		}
+
+		// A symbolic link's target, relative to the link: ".." only in front, so that it cannot climb out through
+		// another link.
+		bool IsSafeTarget(const std::string_view name, const std::string_view target)
+		{
+			const fs::path path{ target };
+			if (target.empty() || path.has_root_path() || target.contains('\\'))
+			{
+				return false;
+			}
+			auto isDescending = false;
+			for (const auto& part : path)
+			{
+				if ((part == "..") && isDescending)
+				{
+					return false;
+				}
+				isDescending = isDescending || (part != "..");
+			}
+			const auto reached = (fs::path{ Key(name) }.parent_path() / path).lexically_normal();
+			return reached.empty() || (*reached.begin() != "..");
 		}
 
 		bool StaysBelow(const fs::path& path, const fs::path& directory)
@@ -87,6 +125,80 @@ namespace anpcx
 		});
 	}
 
+	Result<> CheckEntries(const std::string_view names, const std::string_view details)
+	{
+		const auto entries = SplitLines(names);
+		const auto described = SplitLines(details);
+		const auto refuse = [](const std::string_view why, const std::string_view name) {
+			return Fail("the archive " + std::string{ why } + ": " + std::string{ name }, ErrorKind::Failed);
+		};
+		if (entries.size() != described.size())
+		{
+			return Fail("the archive's two listings differ", ErrorKind::Failed);
+		}
+		std::set<std::string> links;
+		std::vector<std::string> others;
+		for (std::size_t i{ 0 }; i < entries.size(); ++i)
+		{
+			const auto name = Trim(entries[i]);
+			if (name.empty())
+			{
+				continue;
+			}
+			if (!IsSafeEntry(name))
+			{
+				return refuse("has a file that would leave its directory", name);
+			}
+			const auto line = Trim(described[i]);
+			const auto kind = line.empty() ? ' ' : line.front();
+			if ((kind != 'l') && (kind != 'h'))
+			{
+				others.push_back(Key(name));
+				continue;
+			}
+			const auto marker = std::string{ name } + ((kind == 'l') ? " -> " : " link to ");
+			const auto at = line.find(marker);
+			if (at == std::string_view::npos)
+			{
+				return refuse("has a link that cannot be read", name);
+			}
+			const auto target = line.substr(at + marker.size());
+			if (kind == 'h')
+			{
+				if (!IsSafeEntry(target))
+				{
+					return refuse("has a hard link that leaves its directory", name);
+				}
+				others.push_back(Key(name));
+				others.push_back(Key(target));
+			}
+			else if (!IsSafeTarget(name, target) || !links.insert(Key(name)).second)
+			{
+				return refuse("has a link that leaves its directory", name);
+			}
+		}
+		// Nothing is written through or over a symbolic link.
+		others.insert(others.end(), links.begin(), links.end());
+		for (const auto& entry : others)
+		{
+			for (auto slash = entry.find('/'); slash != std::string::npos; slash = entry.find('/', slash + 1))
+			{
+				if (links.contains(entry.substr(0, slash)))
+				{
+					return refuse("writes through a link", entry);
+				}
+			}
+		}
+		for (std::size_t i{ 0 }; i + links.size() < others.size(); ++i)
+		{
+			if (links.contains(others[i]))
+			{
+				return refuse("writes over a link", others[i]);
+			}
+		}
+		return {};
+	}
+
 	Result<> Extract(const fs::path& archive, const fs::path& directory)
 	{
 		ANPCX_TRY(tar, Archiver());
@@ -98,13 +210,16 @@ namespace anpcx
 		{
 			return Fail("cannot read " + archive.string(), ErrorKind::Failed);
 		}
-		for (const auto line : SplitLines(listing))
+		// Links show only in the long listing. shortcut: it unpacks the stream a second time.
+		std::string details;
+		auto describe = tar;
+		describe.insert(describe.end(), { "tvf", archive.string() });
+		ANPCX_TRY(described, Run({ .arguments = describe, .capture = &details }));
+		if (described != 0)
 		{
-			if (!line.empty() && !IsSafeEntry(line))
-			{
-				return Fail(archive.string() + " has a file that would leave its directory: " + std::string{ line }, ErrorKind::Failed);
-			}
+			return Fail("cannot read " + archive.string(), ErrorKind::Failed);
 		}
+		ANPCX_CHECK(CheckEntries(listing, details));
 		std::error_code error;
 		fs::create_directories(directory, error);
 		if (error)

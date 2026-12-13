@@ -43,6 +43,17 @@ namespace anpcx
 	[[nodiscard]] bool IsSafeEntry(std::string_view name);
 
 	/**
+	 * @brief Judges an archive's listing before anything is unpacked. Refused: a name that leaves the directory, a link
+	 *        that points outside it or through another link, an entry below a symbolic link or of the same name, and a
+	 *        link line that cannot be read.
+	 *
+	 * @param names The output of `tar tf`.
+	 * @param details The output of `tar tvf`, line by line the same entries.
+	 * @return Why it is refused.
+	 */
+	[[nodiscard]] Result<> CheckEntries(std::string_view names, std::string_view details);
+
+	/**
 	 * @brief Compares a file with a SHA-256 digest.
 	 *
 	 * @param file The file.
