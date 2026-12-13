@@ -1,5 +1,7 @@
 #pragma once
 
+#include <core/Error.h>
+
 #include <map>
 #include <string>
 #include <string_view>

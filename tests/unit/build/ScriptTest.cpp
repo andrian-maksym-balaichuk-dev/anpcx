@@ -177,6 +177,9 @@ TEST_F(Script, GivenAnUnusableCacheOrOutputWhenBuiltThenFails)
 
 TEST_F(Script, GivenAChosenToolchainWhenItsCompilerChangesThenTheScriptIsRebuilt)
 {
+#ifndef __APPLE__
+	GTEST_SKIP() << "only Apple has a toolchain to switch";
+#endif
 	// Given
 	File("value.h", "");
 	const auto source = Program("");

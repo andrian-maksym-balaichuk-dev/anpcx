@@ -295,13 +295,13 @@ INSTANTIATE_TEST_SUITE_P(
     Registry,
     ProviderContract,
     ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().providers.size()),
-    [](const auto& info) { return std::string{ anpcx::DefaultComponents().providers[info.param].descriptor.id.value }; });
+    [](const auto& parameter) {
+	    return std::string{ anpcx::DefaultComponents().providers[parameter.param].descriptor.id.value };
+    });
 
-INSTANTIATE_TEST_SUITE_P(
-    Registry,
-    SystemContract,
-    ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().systems.size()),
-    [](const auto& info) { return std::string{ anpcx::DefaultComponents().systems[info.param].descriptor.id.value }; });
+INSTANTIATE_TEST_SUITE_P(Registry, SystemContract, ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().systems.size()), [](const auto& parameter) {
+	return std::string{ anpcx::DefaultComponents().systems[parameter.param].descriptor.id.value };
+});
 
 TEST_F(Contract, GivenEveryCompilerWhenAskedForACommandThenItNamesTheFiles)
 {
