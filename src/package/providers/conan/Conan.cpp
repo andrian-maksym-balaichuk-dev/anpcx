@@ -371,6 +371,14 @@ namespace anpcx
 			return installed.dependencies;
 		}
 
+		// Stands beside an environment while Conan writes it, so that nothing can be reading the directory.
+		fs::path Unfinished(const fs::path& environment)
+		{
+			auto marker = environment;
+			marker += ".unfinished";
+			return marker;
+		}
+
 		Result<Files> InstallShared(const Job& request, const std::string& recipe, const fs::path& conan)
 		{
 			const auto root = CacheRoot() / "envs";
@@ -394,13 +402,31 @@ namespace anpcx
 			auto shared = request;
 			// Never rewrite an environment in place: another project's build may be reading it.
 			// shortcut: replaced directories stay until `anpcx cache clean`; collect by reachability if they add up.
-			shared.output = root / "generators" / key;
-			for (auto generation = 2; fs::exists(shared.output); ++generation)
+			const auto directory = root / "generators" / key;
+			shared.output = directory;
+			// With a record the last install finished, even if it was killed before it removed its marker.
+			const auto isFinished = fs::exists(stamp);
+			for (auto generation = 2; fs::exists(shared.output) && (isFinished || !fs::exists(Unfinished(shared.output))); ++generation)
 			{
-				shared.output = root / "generators" / (key + "-" + std::to_string(generation));
+				fs::remove(Unfinished(shared.output), error);
+				shared.output = directory;
+				shared.output += "-" + std::to_string(generation);
 			}
+			fs::remove_all(shared.output, error); // what an interrupted install left
 			fs::remove(stamp, error);
-			ANPCX_TRY(installed, Install(shared, recipe, conan, stamp));
+			ANPCX_CHECK(WriteFile(Unfinished(shared.output), ""));
+			const auto result = Install(shared, recipe, conan, stamp);
+			if (!result)
+			{
+				fs::remove_all(shared.output, error);
+				fs::remove(Unfinished(shared.output), error);
+				return std::unexpected{ result.error() };
+			}
+			if (!fs::remove(Unfinished(shared.output), error))
+			{
+				return Fail("cannot finish " + shared.output.string() + ": " + error.message());
+			}
+			const auto& installed = *result;
 			ANPCX_TRY(dependencies, Publish(request, installed));
 			// The next run of this project sees the new lockfile, so file the environment under that key too.
 			ANPCX_CHECK(WriteFile(root / (InputKey(request, recipe, conan) + ".json"), ReadFile(stamp).value_or("")));

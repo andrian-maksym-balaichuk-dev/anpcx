@@ -456,3 +456,44 @@ TEST_F(Conan, GivenAUserToolchainWhenItsContentChangesOrIncludesThenConanRunsAga
 	// Then
 	EXPECT_EQ(CallCount(), 4);
 }
+
+TEST_F(Conan, GivenAnInstallThatWasKilledWhenInstalledAgainThenItsDirectoryIsReplaced)
+{
+	// Given
+	const auto request = Request();
+	const auto first = anpcx::InstallDependencies(request);
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+	const auto directory = anpcx::test::Toolchain(*first).parent_path();
+	for (const auto& entry : fs::directory_iterator{ Root() / "cache/envs" })
+	{
+		if (entry.path().extension() == ".json")
+		{
+			fs::remove(entry.path());
+		}
+	}
+	fs::remove(request.lockfile); // the key is the first one again
+	File((directory / "half-written").string(), "");
+	File(directory.string() + ".unfinished", "");
+
+	// When
+	const auto again = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(again.has_value()) << again.error().message;
+	EXPECT_EQ(anpcx::test::Toolchain(*again).parent_path(), directory);
+	EXPECT_FALSE(fs::exists(directory / "half-written"));
+	EXPECT_FALSE(fs::exists(directory.string() + ".unfinished"));
+}
+
+TEST_F(Conan, GivenAFailedInstallWhenItEndsThenNoDirectoryIsLeft)
+{
+	// Given
+	SetEnvironment("FAKE_GARBAGE", "1");
+
+	// When
+	const auto failed = anpcx::InstallDependencies(Request());
+
+	// Then
+	EXPECT_FALSE(failed.has_value());
+	EXPECT_TRUE(fs::is_empty(Root() / "cache/envs/generators"));
+}

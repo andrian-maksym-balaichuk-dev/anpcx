@@ -10,8 +10,10 @@ namespace anpcx
 {
 	Result<FileLock> FileLock::Acquire(const std::filesystem::path& path, const Mode mode)
 	{
-		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open is the POSIX interface
-		FileLock lock{ open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644) };
+		// Not O_CLOEXEC: children inherit the lock, so when anpcx is killed it is held until the last tool it started,
+		// which may still be writing, is gone.
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,android-cloexec-open): open is the POSIX interface
+		FileLock lock{ open(path.c_str(), O_CREAT | O_RDWR, 0644) };
 		const auto descriptor = static_cast<int>(lock.m_handle);
 		const auto operation = (mode == Mode::Shared) ? LOCK_SH : LOCK_EX;
 		auto status = -1;
@@ -38,6 +40,8 @@ namespace anpcx
 	{
 		if (m_handle >= 0)
 		{
+			// Closing is not enough: a daemon that a tool left running, such as sccache's, still has a copy.
+			flock(static_cast<int>(m_handle), LOCK_UN);
 			close(static_cast<int>(m_handle));
 		}
 	}

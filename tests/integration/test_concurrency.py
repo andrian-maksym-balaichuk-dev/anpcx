@@ -1,7 +1,9 @@
 """Independent anpcx processes sharing one project and one cache."""
 import concurrent.futures
 import os
+import signal
 import subprocess
+import time
 
 import pytest
 
@@ -119,3 +121,69 @@ def test_parallel_adds_keep_every_dependency(anpcx, tmp_path):
     assert all(r.returncode == 0 for r in results), [r.stderr for r in results]
     manifest = (tmp_path / "app/anpcx.toml").read_text()
     assert [name for name in names if f"{name} = " not in manifest] == []
+
+
+# Stands in for a tool: says that it started, then waits for a file named "go".
+SLOW = """#!/bin/sh
+case " $* " in *" {trigger} "*) touch "{root}/started"; while [ ! -e "{root}/go" ]; do sleep 0.05; done ;; esac
+{then}
+"""
+
+
+def wait_for(path):
+    deadline = time.monotonic() + 60
+    while not path.exists():
+        assert time.monotonic() < deadline, f"{path} never appeared"
+        time.sleep(0.02)
+
+
+def slow_tool(tmp_path, name, trigger, then):
+    tool = tmp_path / "tools" / name
+    tool.parent.mkdir(exist_ok=True)
+    tool.write_text(SLOW.format(trigger=trigger, root=tmp_path, then=then))
+    tool.chmod(0o755)
+    return tool
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in compiler is a shell script; Windows ends the tools with anpcx")
+def test_cache_clean_waits_for_the_compiler_of_a_killed_anpcx(executable, environment, anpcx, tmp_path):
+    (tmp_path / "one.cpp").write_text(SOURCE)
+    compiler = slow_tool(tmp_path, "slow-c++", "-c", 'exec c++ "$@"')
+    slow = environment | {"CXX": str(compiler)}
+    killed = subprocess.Popen([executable, "run", "--no-cache", "one.cpp"], cwd=tmp_path, env=slow,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wait_for(tmp_path / "started")
+    killed.send_signal(signal.SIGKILL)
+    killed.wait()
+    with subprocess.Popen([executable, "cache", "clean"], cwd=tmp_path, env=environment,
+                          stdout=subprocess.DEVNULL) as cleaning:
+        try:
+            with pytest.raises(subprocess.TimeoutExpired):
+                cleaning.wait(timeout=1)
+            (tmp_path / "go").touch()
+            assert cleaning.wait(timeout=60) == 0
+        finally:
+            cleaning.kill()
+    result = anpcx("run", "--no-cache", "one.cpp", CXX=str(compiler))
+    assert (result.returncode, result.stdout) == (0, "shared\n"), result.stderr
+    assert not list((tmp_path / "cache").rglob("*.tmp*"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in Conan is a POSIX shell script")
+def test_an_install_starts_over_after_anpcx_was_killed(executable, environment, anpcx, tmp_path):
+    conan = slow_tool(tmp_path, "conan", "install", FAKE_CONAN.removeprefix("#!/bin/sh\n"))
+    (tmp_path / "conan/profiles").mkdir(parents=True)
+    (tmp_path / "conan/profiles/default").write_text("[settings]\n")
+    (tmp_path / "conanfile.txt").write_text("[requires]\ndemo/1.0\n")
+    (tmp_path / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.25)\nproject(p NONE)\n")
+    extra = {"CONAN_HOME": str(tmp_path / "conan"), "PATH": f"{conan.parent}:{environment['PATH']}"}
+    killed = subprocess.Popen([executable, "sync"], cwd=tmp_path, env=environment | extra,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wait_for(tmp_path / "started")
+    killed.send_signal(signal.SIGKILL)
+    killed.wait()
+    (tmp_path / "go").touch()
+    result = anpcx("sync", **extra)
+    assert result.returncode == 0, result.stderr
+    generated = tmp_path / "cache/envs/generators"
+    assert len(list(generated.iterdir())) == 1, "the interrupted environment was not replaced"

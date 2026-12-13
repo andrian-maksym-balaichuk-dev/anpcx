@@ -8,7 +8,8 @@
 namespace anpcx
 {
 	/**
-	 * @brief An advisory lock between anpcx processes. It exists only while it is held.
+	 * @brief An advisory lock between anpcx processes. It exists only while it is held, and outlives a killed anpcx
+	 *        until the tools that anpcx started have ended.
 	 */
 	class FileLock
 	{
