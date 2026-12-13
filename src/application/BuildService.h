@@ -9,10 +9,9 @@ namespace anpcx
 	 *
 	 * @param components The registry.
 	 * @param plan What to do.
-	 * @param options What the user asked for.
 	 * @return What the build did, or why it failed.
 	 */
-	[[nodiscard]] Result<BuildResult> Execute(const Components& components, const BuildPlan& plan, const BuildOptions& options);
+	[[nodiscard]] Result<BuildResult> Execute(const Components& components, const BuildPlan& plan);
 
 	/**
 	 * @brief Plans and builds a project.

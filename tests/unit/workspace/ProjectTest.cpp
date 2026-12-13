@@ -155,18 +155,20 @@ TEST_F(Project, GivenDifferentProjectsWhenNamingTheConfigurationThenDependsOnIts
 	const auto generated = anpcx::FindProject(anpcx::DefaultComponents(), Root());
 
 	// When
-	const auto chosen = anpcx::ResolveBuildType(anpcx::DefaultComponents(), *generated, anpcx::BuildType::Release);
-	const auto implicit = anpcx::ResolveBuildType(anpcx::DefaultComponents(), *generated, anpcx::BuildType::Default);
+	const auto chosen = anpcx::ResolveBuildType(*generated, nullptr, anpcx::BuildType::Release);
+	const auto implicit = anpcx::ResolveBuildType(*generated, nullptr, anpcx::BuildType::Default);
 
 	// Then
 	EXPECT_EQ(chosen, anpcx::BuildType::Release);
 	EXPECT_EQ(implicit, anpcx::BuildType::Debug);
 	EXPECT_EQ(
-	    anpcx::ResolveBuildType(anpcx::DefaultComponents(), { .root = Root(), .markers = { "CMakeLists.txt" } }, anpcx::BuildType::Default),
+	    anpcx::ResolveBuildType(
+	        { .root = Root(), .markers = { "CMakeLists.txt" } }, &anpcx::DefaultComponents().providers.front(), anpcx::BuildType::Default),
 	    anpcx::BuildType::Default);
 	File("conanfile.txt", "");
 	EXPECT_EQ(
-	    anpcx::ResolveBuildType(anpcx::DefaultComponents(), { .root = Root(), .markers = { "CMakeLists.txt" } }, anpcx::BuildType::Default),
+	    anpcx::ResolveBuildType(
+	        { .root = Root(), .markers = { "CMakeLists.txt" } }, &anpcx::DefaultComponents().providers.front(), anpcx::BuildType::Default),
 	    anpcx::BuildType::Release);
 }
 

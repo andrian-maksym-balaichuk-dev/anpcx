@@ -13,7 +13,7 @@ ALLOWED = {
     "artifact": {"core", "platform", "artifact"},
     "toolchain": {"core", "platform", "toolchain"},
     "registry": {"core", "platform", "registry"},
-    "integration": {"integration"},
+    "integration": {"core", "integration"},
     "acceleration": {"core", "model", "registry", "acceleration"},
     "acceleration/caches": {"core", "model", "acceleration"},
     "config": {"core", "config", "model"},

@@ -59,6 +59,14 @@ namespace anpcx
 		 * @param facts Receives what was found.
 		 */
 		void (*inspect)(const std::filesystem::path& root, ProjectFacts& facts){ nullptr };
+		/**
+		 * @brief What a project's dependencies must fit, the same for `build`, `sync` and `lock`. Reads only.
+		 *
+		 * @param project The project.
+		 * @param options What the user asked for.
+		 * @return What is known; null when the system has no projects.
+		 */
+		PackageNeeds (*describePackages)(const Project& project, const BuildOptions& options){ nullptr };
 	};
 
 	/**
@@ -89,6 +97,10 @@ namespace anpcx
 		if constexpr (requires { &T::Inspect; })
 		{
 			entry.inspect = &T::Inspect;
+		}
+		if constexpr (requires { &T::DescribePackages; })
+		{
+			entry.describePackages = &T::DescribePackages;
 		}
 		return entry;
 	}

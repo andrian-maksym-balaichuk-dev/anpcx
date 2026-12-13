@@ -17,12 +17,22 @@ namespace anpcx
 	};
 
 	/**
-	 * @brief A generator a build system works with, under the name that system and `--generator` use.
+	 * @brief Whether a generator is chosen without being named.
+	 */
+	enum class GeneratorPreference : std::uint8_t
+	{
+		OnRequest, /**< used when the user names it */
+		Automatic  /**< picked when installed */
+	};
+
+	/**
+	 * @brief A generator a build system works with.
 	 */
 	struct GeneratorBinding
 	{
 		GeneratorId id;
-		std::string_view name;
+		std::string_view name; /**< what that system and `--generator` call it */
+		GeneratorPreference preference{ GeneratorPreference::OnRequest };
 	};
 
 	/**
@@ -31,6 +41,7 @@ namespace anpcx
 	struct SystemDescriptor : Descriptor<SystemId>
 	{
 		std::span<const GeneratorBinding> generators; /**< the registered ones it works with; the first is preferred */
+		std::string_view generatorVariable;           /**< environment that names one; may be empty */
 		IntegrationKind consumes{ IntegrationKind::Toolchain };
 		EnumSet<SystemTrait> traits;
 	};

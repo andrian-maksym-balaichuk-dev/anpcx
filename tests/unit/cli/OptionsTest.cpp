@@ -78,6 +78,7 @@ INSTANTIATE_TEST_SUITE_P(
         std::vector<std::string>{ "--nope" },
         std::vector<std::string>{ "--preset" },
         std::vector<std::string>{ "-j", "zero" },
+        std::vector<std::string>{ "-j", "4abc" },
         std::vector<std::string>{ "-D" }));
 
 TEST(Options, GivenOnlyFrozenWhenParsedThenIsLockedAndOffline)

@@ -10,13 +10,13 @@ namespace anpcx
 {
 	namespace
 	{
-		constexpr std::array Providers{
+		constexpr std::array<ProviderEntry, @ANPCX_provider_COUNT@> Providers{
 @ANPCX_provider_ENTRIES@		};
-		constexpr std::array Systems{
+		constexpr std::array<SystemEntry, @ANPCX_system_COUNT@> Systems{
 @ANPCX_system_ENTRIES@		};
-		constexpr std::array Generators{
+		constexpr std::array<GeneratorEntry, @ANPCX_generator_COUNT@> Generators{
 @ANPCX_generator_ENTRIES@		};
-		constexpr std::array Caches{
+		constexpr std::array<CacheEntry, @ANPCX_cache_COUNT@> Caches{
 @ANPCX_cache_ENTRIES@		};
 
 		static_assert(HasIds(Providers) && HasIds(Systems) && HasIds(Generators) && HasIds(Caches), "an id is empty");

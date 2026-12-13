@@ -19,4 +19,11 @@ namespace anpcx
 	 * @return The addition; may be empty.
 	 */
 	[[nodiscard]] std::string HostToolchainStamp();
+
+	/**
+	 * @brief Which system toolchain is active, where the system can switch it.
+	 *
+	 * @return A value that changes with the switch; empty where there is none.
+	 */
+	[[nodiscard]] std::string SelectedToolchain();
 }

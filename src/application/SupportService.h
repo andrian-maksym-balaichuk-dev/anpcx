@@ -1,7 +1,7 @@
 #pragma once
 
 #include <application/Components.h>
-#include <platform/Host.h>
+#include <registry/Descriptor.h>
 
 #include <string>
 #include <string_view>
@@ -17,7 +17,7 @@ namespace anpcx
 		std::string_view id;
 		std::string_view name;
 		bool isAvailable{ false }; /**< its tool was found on this machine */
-		EnumSet<HostOS> verifiedOn;
+		HostSupport support;
 		std::vector<std::string_view> features;  /**< implemented operations and declared traits */
 		std::vector<std::string_view> worksWith; /**< systems of a provider, generators of a system */
 	};

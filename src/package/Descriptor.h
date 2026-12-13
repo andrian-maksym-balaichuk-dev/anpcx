@@ -13,7 +13,8 @@ namespace anpcx
 	{
 		Requirements,   /**< installs the [dependencies] of anpcx.toml and of single files */
 		NeedsBuildType, /**< a project with its manifest is built as Release unless told otherwise */
-		Offline         /**< can prepare without the network */
+		Offline,        /**< can prepare without the network */
+		Refresh         /**< can resolve again on demand */
 	};
 
 	/**

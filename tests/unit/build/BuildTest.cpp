@@ -485,4 +485,46 @@ TEST_F(Build, GivenAChosenGeneratorWhenBuiltThenCMakeUsesItAndAUsersDirectoryKee
 	ASSERT_FALSE(conflict.has_value());
 	EXPECT_TRUE(conflict.error().message.contains("Ninja"));
 }
+
+TEST_F(Build, GivenAPresetWhenAnUnrelatedOneSetsAToolchainThenItDoesNotMatter)
+{
+	// Given
+	CMakeApp();
+	File("conanfile.txt", "[requires]\ndemo/1.0\n");
+	File(
+	    "CMakePresets.json",
+	    R"({"version":6,"configurePresets":[{"name":"base","generator":"Ninja"},{"name":"own","inherits":"base"},)"
+	    R"({"name":"other","toolchainFile":"mine.cmake"}]})");
+	File("home/profiles/default", "");
+	SetEnvironment("CONAN_HOME", (Root() / "home").string());
+	Tool(
+	    "conan",
+	    "for a in \"$@\"; do case $a in --output-folder=*) o=${a#*=};; esac; done\nmkdir -p \"$o\"; "
+	    ": > \"$o/conan_toolchain.cmake\"; : > \"$o/conandeps.mk\"\necho "
+	    "'{\"graph\":{\"nodes\":{\"0\":{\"dependencies\":{}}}}}'\n");
+
+	// When
+	const auto report = Run({ .preset = "own", .toolOutput = anpcx::OutputRouting::Stderr });
+
+	// Then
+	ASSERT_TRUE(report.has_value()) << report.error().message;
+}
+
+TEST_F(Build, GivenADirectoryAnpcxConfiguredWhenTheInputsChangeThenItIsConfiguredAgain)
+{
+	// Given
+	CMakeApp();
+	const auto options = anpcx::BuildOptions{ .buildDirectory = Root() / "mine", .toolOutput = anpcx::OutputRouting::Stderr };
+	const auto first = Run(options);
+	const auto unchanged = Run(options);
+
+	// When
+	SetEnvironment("CXXFLAGS", "-DCHANGED");
+	const auto changed = Run(options);
+
+	// Then
+	ASSERT_TRUE(first.has_value() && unchanged.has_value() && changed.has_value());
+	EXPECT_EQ(unchanged->configure, anpcx::ConfigureStatus::Skipped);
+	EXPECT_EQ(changed->configure, anpcx::ConfigureStatus::Performed);
+}
 // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)

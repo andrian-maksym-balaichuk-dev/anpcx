@@ -47,12 +47,14 @@ namespace anpcx
 			ProviderDescriptor descriptor;
 			descriptor.id = { "conan" };
 			descriptor.name = "Conan";
+			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
 			descriptor.executables = Executables;
 			descriptor.markers = Markers;
 			descriptor.manifestName = "conanfile or anpcx.toml";
 			descriptor.homeVariable = "CONAN_HOME";
 			descriptor.produces = { IntegrationKind::Toolchain, IntegrationKind::MachineFile, IntegrationKind::CompilerFlags };
-			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::NeedsBuildType, ProviderTrait::Offline };
+			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::NeedsBuildType, ProviderTrait::Offline,
+				                  ProviderTrait::Refresh };
 			return descriptor;
 		}
 		/**

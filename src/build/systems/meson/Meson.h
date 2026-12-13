@@ -19,10 +19,12 @@ namespace anpcx
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "meson" };
 			static constexpr std::array<std::string_view, 1> Markers{ "meson.build" };
-			static constexpr std::array<GeneratorBinding, 1> Generators{ GeneratorBinding{ .id = { "ninja" }, .name = "Ninja" } };
+			static constexpr std::array<GeneratorBinding, 1> Generators{ GeneratorBinding{
+				.id = { "ninja" }, .name = "Ninja", .preference = GeneratorPreference::Automatic } };
 			SystemDescriptor descriptor;
 			descriptor.id = { "meson" };
 			descriptor.name = "Meson";
+			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
 			descriptor.executables = Executables;
 			descriptor.markers = Markers;
 			descriptor.generators = Generators;
@@ -33,6 +35,10 @@ namespace anpcx
 		 * @copydoc SystemEntry::build
 		 */
 		[[nodiscard]] static Result<BuildResult> Build(const BuildRequest& request);
+		/**
+		 * @copydoc SystemEntry::describePackages
+		 */
+		[[nodiscard]] static PackageNeeds DescribePackages(const Project& project, const BuildOptions& options);
 		/**
 		 * @copydoc SystemEntry::test
 		 */

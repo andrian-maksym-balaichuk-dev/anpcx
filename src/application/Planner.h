@@ -7,6 +7,29 @@
 namespace anpcx
 {
 	/**
+	 * @brief The `--provider` value that leaves dependencies to the build.
+	 */
+	inline constexpr std::string_view NoProvider{ "none" };
+
+	/**
+	 * @brief Refuses the policies anpcx cannot keep when it does not install the dependencies.
+	 *
+	 * @param policies What the user demands.
+	 * @return Success without demands.
+	 */
+	[[nodiscard]] Result<> CheckDelegatedPolicies(const BuildPolicies& policies);
+
+	/**
+	 * @brief Refuses a build type the provider would have to guess.
+	 *
+	 * @param provider The provider asked.
+	 * @param options What the user asked for.
+	 * @param needs What the build system knows.
+	 * @return Success when the dependencies will match the build.
+	 */
+	[[nodiscard]] Result<> CheckBuildType(const ProviderEntry& provider, const BuildOptions& options, const PackageNeeds& needs);
+
+	/**
 	 * @brief Finds the project around a directory, recognised by the registered systems' build files.
 	 *
 	 * @param components The registry.
@@ -40,12 +63,12 @@ namespace anpcx
 	/**
 	 * @brief Resolves the build type: the option, else what the kind of project needs.
 	 *
-	 * @param components The registry.
 	 * @param project The project being built.
+	 * @param provider The selected provider, or null.
 	 * @param chosen What the user asked for.
 	 * @return The build type; may stay `Default`.
 	 */
-	[[nodiscard]] BuildType ResolveBuildType(const Components& components, const Project& project, BuildType chosen);
+	[[nodiscard]] BuildType ResolveBuildType(const Project& project, const ProviderEntry* provider, BuildType chosen);
 
 	/**
 	 * @brief Joins what the build system knows with the user's policies.

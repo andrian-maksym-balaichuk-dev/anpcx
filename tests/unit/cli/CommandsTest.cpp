@@ -372,14 +372,14 @@ TEST_F(Commands, GivenAProjectWhenAskingForSupportOrAPlanThenNothingIsBuilt)
 	// When
 	const auto support = Succeeds({ "support" });
 	const auto supportJson = Succeeds({ "support", "--json" });
-	const auto plan = Succeeds({ "plan", "--system", "meson" });
+	const auto plan = Succeeds({ "plan", "--system", "meson", "--provider", "none" });
 	const auto planJson = Succeeds({ "plan", "--json", "--generator", "Xcode" });
 	const auto delegated = Succeeds({ "plan", "--preset", "p" });
 
 	// Then
 	EXPECT_TRUE(support.contains("conan"));
 	EXPECT_TRUE(supportJson.contains("\"compilerCaches\""));
-	EXPECT_TRUE(plan.contains("vcpkg.json is ignored"));
+	EXPECT_TRUE(plan.contains("left to the build"));
 	EXPECT_TRUE(planJson.contains("Xcode"));
 	EXPECT_TRUE(delegated.contains("delegated"));
 	EXPECT_FALSE(fs::exists(Root() / ".anpcx"));

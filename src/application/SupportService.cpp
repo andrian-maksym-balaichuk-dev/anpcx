@@ -14,7 +14,7 @@ namespace anpcx
 				return Which(program).has_value();
 			});
 			return {
-				.id = descriptor.id.value, .name = descriptor.name, .isAvailable = isInstalled, .verifiedOn = descriptor.platforms
+				.id = descriptor.id.value, .name = descriptor.name, .isAvailable = isInstalled, .support = descriptor.support
 			};
 		}
 

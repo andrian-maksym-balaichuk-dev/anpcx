@@ -20,6 +20,7 @@ namespace anpcx
 			GeneratorDescriptor descriptor;
 			descriptor.id = { "makefiles" };
 			descriptor.name = "Unix Makefiles";
+			descriptor.support = { .linuxHost = SupportLevel::Delegated, .macOS = SupportLevel::Delegated };
 			descriptor.executables = Executables;
 			return descriptor;
 		}

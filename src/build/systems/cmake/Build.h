@@ -31,16 +31,18 @@ namespace anpcx
 			static constexpr std::array<std::string_view, 1> Executables{ "cmake" };
 			static constexpr std::array<std::string_view, 1> Markers{ "CMakeLists.txt" };
 			static constexpr std::array<GeneratorBinding, 3> Generators{
-				GeneratorBinding{ .id = { "ninja" }, .name = "Ninja" },
+				GeneratorBinding{ .id = { "ninja" }, .name = "Ninja", .preference = GeneratorPreference::Automatic },
 				GeneratorBinding{ .id = { "ninja-multi" }, .name = "Ninja Multi-Config" },
 				GeneratorBinding{ .id = { "makefiles" }, .name = "Unix Makefiles" }
 			};
 			SystemDescriptor descriptor;
 			descriptor.id = { "cmake" };
 			descriptor.name = "CMake";
+			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
 			descriptor.executables = Executables;
 			descriptor.markers = Markers;
 			descriptor.generators = Generators;
+			descriptor.generatorVariable = "CMAKE_GENERATOR";
 			descriptor.consumes = IntegrationKind::Toolchain;
 			descriptor.traits = { SystemTrait::Presets, SystemTrait::AnyGenerator, SystemTrait::GeneratedProject };
 			return descriptor;
@@ -49,6 +51,10 @@ namespace anpcx
 		 * @copydoc SystemEntry::build
 		 */
 		[[nodiscard]] static Result<BuildResult> Build(const BuildRequest& request);
+		/**
+		 * @copydoc SystemEntry::describePackages
+		 */
+		[[nodiscard]] static PackageNeeds DescribePackages(const Project& project, const BuildOptions& options);
 		/**
 		 * @copydoc SystemEntry::test
 		 */

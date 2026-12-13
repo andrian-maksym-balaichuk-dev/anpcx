@@ -1,6 +1,7 @@
 #include <cli/Report.h>
 
 #include <composition/Registry.h>
+#include <platform/Host.h>
 #include <platform/Process.h>
 #include <registry/Registry.h>
 
@@ -75,25 +76,31 @@ namespace anpcx
 			}
 		}
 
+		std::string_view ToString(const SupportLevel level)
+		{
+			switch (level)
+			{
+			case SupportLevel::Full: return "full";
+			case SupportLevel::Partial: return "partial";
+			case SupportLevel::Delegated: return "delegated";
+			case SupportLevel::Unsupported: break;
+			}
+			return "unsupported";
+		}
+
 		Json ToJson(const std::vector<ComponentSupport>& components)
 		{
 			Json list = Json::array();
 			for (const auto& component : components)
 			{
-				Json hosts = Json::array();
-				if (component.verifiedOn.Has(HostOS::Linux))
-				{
-					hosts.push_back("linux");
-				}
-				if (component.verifiedOn.Has(HostOS::MacOS))
-				{
-					hosts.push_back("macos");
-				}
 				list.push_back(
 				    { { "id", component.id },
 				      { "name", component.name },
 				      { "available", component.isAvailable },
-				      { "verifiedOn", hosts },
+				      { "support",
+				        { { "linux", ToString(component.support.linuxHost) },
+				          { "macos", ToString(component.support.macOS) },
+				          { "windows", ToString(component.support.windows) } } },
 				      { "features", component.features },
 				      { "worksWith", component.worksWith } });
 			}
@@ -112,9 +119,10 @@ namespace anpcx
 			std::println("{}:", title);
 			for (const auto& component : components)
 			{
+				const auto host = (CurrentHost() == HostOS::MacOS) ? component.support.macOS : component.support.linuxHost;
 				std::println(
-				    "  {:12} {:13} {}{}", component.id, component.isAvailable ? "available" : "not installed",
-				    Joined(component.features),
+				    "  {:12} {:13} {:10} {}{}", component.id, component.isAvailable ? "available" : "not installed",
+				    ToString(host), Joined(component.features),
 				    component.worksWith.empty() ? std::string{} : "; with " + Joined(component.worksWith));
 			}
 		}
@@ -155,7 +163,8 @@ namespace anpcx
 		}
 		if (report.statistics)
 		{
-			text += std::format(", ccache {} hit / {} miss", report.statistics->hits, report.statistics->misses);
+			text +=
+			    std::format(", {} {} hit / {} miss", report.compilerCache, report.statistics->hits, report.statistics->misses);
 		}
 		return text + ")";
 	}

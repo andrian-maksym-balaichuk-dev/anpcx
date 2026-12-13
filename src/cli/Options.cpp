@@ -94,8 +94,9 @@ namespace anpcx
 			{
 				auto jobs = 0;
 				// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): from_chars takes a pointer range
-				std::from_chars(value.data(), value.data() + value.size(), jobs);
-				if (jobs <= 0)
+				const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), jobs);
+				// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the end of the same range
+				if ((error != std::errc{}) || (end != value.data() + value.size()) || (jobs <= 0))
 				{
 					return Fail("-j needs a positive number", ErrorKind::Usage);
 				}

@@ -103,6 +103,11 @@ namespace anpcx
 			{
 				return false;
 			}
+			// An included toolchain file is not tracked.
+			if (ReadFile(UserToolchain(request)).value_or("").contains("include("))
+			{
+				return false;
+			}
 			// Templated or including profiles can read files and variables Anpcx does not track.
 			const auto profile = ReadFile(ConanHome() / "profiles/default").value_or("");
 			return !profile.contains("{{") && !profile.contains("{%") && !profile.contains("include(");
@@ -116,7 +121,7 @@ namespace anpcx
 				key += part;
 				key += '\0';
 			};
-			add("anpcx env 3"); // bump when what an environment holds changes
+			add("anpcx env 4"); // bump when what an environment holds changes
 			add(recipe);
 			add(ReadFile(request.lockfile).value_or(""));
 			add(ToString(request.buildType));
@@ -140,6 +145,7 @@ namespace anpcx
 				}
 			}
 			add(UserToolchain(request).string());
+			add(ReadFile(UserToolchain(request)).value_or(""));
 			add((KindOf(request.integration) == IntegrationKind::MachineFile) ? "meson" : "cmake");
 			for (const auto& [name, value] : EnvironmentWithPrefix("CONAN_"))
 			{
@@ -490,6 +496,34 @@ namespace anpcx
 			ANPCX_CHECK(WriteFile(job.recipe, text));
 			return job;
 		}
+
+		Result<PackageEnvironment> Resolve(const Job& request)
+		{
+			if (request.recipe.empty())
+			{
+				return PackageEnvironment{};
+			}
+			ANPCX_TRY(conan, FindConan());
+			if ((request.lockPolicy == LockPolicy::Locked) && !fs::exists(request.lockfile))
+			{
+				return Fail("--locked needs " + request.lockfile.string() + "; create it with `anpcx lock`");
+			}
+			const auto recipe = ReadFile(request.recipe);
+			if (!recipe)
+			{
+				return Fail("cannot read " + request.recipe.string());
+			}
+			if (IsShareable(request, *recipe))
+			{
+				ANPCX_TRY(files, InstallShared(request, *recipe, conan));
+				return ToEnvironment(request, files);
+			}
+			std::error_code error;
+			fs::create_directories(request.output, error);
+			ANPCX_TRY(installed, Install(request, *recipe, conan, request.output / "anpcx-deps.json"));
+			ANPCX_TRY(files, Publish(request, installed));
+			return ToEnvironment(request, files);
+		}
 	}
 
 	std::string RequirementLine(const Requirement& requirement)
@@ -502,30 +536,7 @@ namespace anpcx
 	Result<PackageEnvironment> InstallDependencies(const PrepareRequest& prepare)
 	{
 		ANPCX_TRY(request, MakeJob(prepare));
-		if (request.recipe.empty())
-		{
-			return PackageEnvironment{};
-		}
-		ANPCX_TRY(conan, FindConan());
-		if ((request.lockPolicy == LockPolicy::Locked) && !fs::exists(request.lockfile))
-		{
-			return Fail("--locked needs " + request.lockfile.string() + "; create it with `anpcx lock`");
-		}
-		const auto recipe = ReadFile(request.recipe);
-		if (!recipe)
-		{
-			return Fail("cannot read " + request.recipe.string());
-		}
-		if (IsShareable(request, *recipe))
-		{
-			ANPCX_TRY(files, InstallShared(request, *recipe, conan));
-			return ToEnvironment(request, files);
-		}
-		std::error_code error;
-		fs::create_directories(request.output, error);
-		ANPCX_TRY(installed, Install(request, *recipe, conan, request.output / "anpcx-deps.json"));
-		ANPCX_TRY(files, Publish(request, installed));
-		return ToEnvironment(request, files);
+		return Resolve(request);
 	}
 
 	Result<> LockDependencies(const LockRequest& lock)
@@ -561,8 +572,11 @@ namespace anpcx
 		{
 			return PackageEnvironment{};
 		}
-		ANPCX_CHECK(RejectPresetToolchain(job.integration, "conan_toolchain.cmake", "conanfile needs Conan's"));
-		return InstallDependencies(job);
+		if (const auto* const toolchain = std::get_if<ToolchainRequest>(&job.integration))
+		{
+			ANPCX_CHECK(RejectPresetToolchain(*toolchain, "conan_toolchain.cmake", "conanfile needs Conan's"));
+		}
+		return Resolve(job);
 	}
 
 	Result<std::optional<SyncResult>> ConanProvider::Sync(const SyncRequest& request)
@@ -572,10 +586,7 @@ namespace anpcx
 		{
 			return std::optional<SyncResult>{};
 		}
-		// The job's recipe and lock decision must survive, so the request is not resolved twice.
-		Job resolved = job;
-		resolved.source = NativeManifest{ job.recipe };
-		ANPCX_TRY(environment, InstallDependencies(resolved));
+		ANPCX_TRY(environment, Resolve(job));
 		return std::optional{ SyncResult{ .dependencies = environment.targets.size(), .status = environment.status } };
 	}
 

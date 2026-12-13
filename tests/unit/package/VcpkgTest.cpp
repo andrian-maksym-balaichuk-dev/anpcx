@@ -123,3 +123,36 @@ TEST_F(Vcpkg, GivenAVcpkgProjectWhenAskedToSyncOrRunAFileThenRefuses)
 	EXPECT_EQ(lock.error().kind, anpcx::ErrorKind::NotImplemented);
 	EXPECT_EQ(file.error().kind, anpcx::ErrorKind::Usage);
 }
+
+TEST_F(Vcpkg, GivenADetectedManifestWhenVcpkgIsMissingThenItIsNotSkipped)
+{
+	// Given
+	SetEnvironment("VCPKG_ROOT", std::nullopt);
+	Hide({ "vcpkg" });
+
+	// When
+	const auto report = Run();
+
+	// Then
+	ASSERT_FALSE(report.has_value());
+	EXPECT_TRUE(report.error().message.contains("--provider none"));
+}
+
+TEST_F(Vcpkg, GivenAPresetWhenBuiltThenVcpkgIsAddedUnlessThePresetHasIt)
+{
+	// Given
+	File("own/vcpkg.cmake", "set(FROM_VCPKG 1)\n");
+	File(
+	    "CMakePresets.json",
+	    R"({"version":6,"configurePresets":[{"name":"plain","generator":"Ninja"},)"
+	    R"({"name":"has","generator":"Ninja","toolchainFile":"own/vcpkg.cmake"}]})");
+
+	// When
+	const auto added = Run({ .preset = "plain", .toolOutput = anpcx::OutputRouting::Stderr });
+	SetEnvironment("VCPKG_ROOT", (Root() / "nowhere").string());
+	const auto kept = Run({ .preset = "has", .toolOutput = anpcx::OutputRouting::Stderr });
+
+	// Then
+	EXPECT_TRUE(added.has_value()) << added.error().message;
+	EXPECT_TRUE(kept.has_value()) << kept.error().message;
+}

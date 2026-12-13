@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -37,24 +38,6 @@ namespace anpcx
 	 */
 	using DependencySource = std::variant<DeclaredRequirements, NativeManifest>;
 
-	/**
-	 * @brief A CMake preset file that sets a toolchain itself.
-	 */
-	struct PresetToolchain
-	{
-		std::string file;                    /**< the preset file that sets toolchains */
-		std::vector<std::string> references; /**< the toolchain files it names; empty when unreadable */
-	};
-
-	/**
-	 * @brief What a CMake toolchain must be composed with.
-	 */
-	struct ToolchainRequest
-	{
-		std::filesystem::path user; /**< the user's own toolchain file */
-		std::string preset;         /**< empty without one */
-		std::vector<PresetToolchain> presets;
-	};
 
 	/**
 	 * @brief A Meson machine file is wanted.
@@ -74,6 +57,11 @@ namespace anpcx
 	 * @brief The format a build system consumes, in the order of IntegrationKind.
 	 */
 	using IntegrationRequest = std::variant<ToolchainRequest, MachineFileRequest, CompilerFlagsRequest>;
+
+	// KindOf relies on the two lists keeping the same order.
+	static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(IntegrationKind::Toolchain), IntegrationRequest>, ToolchainRequest>);
+	static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(IntegrationKind::MachineFile), IntegrationRequest>, MachineFileRequest>);
+	static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(IntegrationKind::CompilerFlags), IntegrationRequest>, CompilerFlagsRequest>);
 
 	/**
 	 * @brief The format a request asks for.
@@ -135,31 +123,4 @@ namespace anpcx
 		PrepareRequest prepare;
 		PinPolicy pins{ PinPolicy::Keep };
 	};
-
-	/**
-	 * @brief Refuses a preset whose own toolchain would replace a provider's.
-	 *
-	 * @param request The integration asked for.
-	 * @param own File name of the provider's toolchain; a preset naming it is fine.
-	 * @param needs What needs it, for the message.
-	 * @return An error naming the preset file.
-	 */
-	[[nodiscard]] inline Result<>
-	RejectPresetToolchain(const IntegrationRequest& request, const std::string_view own, const std::string_view needs)
-	{
-		const auto* const toolchain = std::get_if<ToolchainRequest>(&request);
-		if (toolchain == nullptr)
-		{
-			return {};
-		}
-		for (const auto& preset : toolchain->presets)
-		{
-			const auto isOwn = [&](const std::string& file) { return file.contains(own); };
-			if (std::ranges::none_of(preset.references, isOwn))
-			{
-				return Fail(preset.file + " sets a toolchain and the " + std::string{ needs } + "; pass yours with -DCMAKE_TOOLCHAIN_FILE=<file> so that both apply");
-			}
-		}
-		return {};
-	}
 }

@@ -125,14 +125,15 @@ TEST_F(Meson, GivenWhatMesonCannotDoWhenBuiltThenSaysSo)
 {
 	// Given
 	MesonApp();
-	File("vcpkg.json", "{}");
 	File("broken/meson.build", "nonsense(\n");
 	File("broken/.git/keep", "");
 
 	// When
 	const auto preset = Run({ .preset = "any" });
 	const auto generator = Run({ .components = { .generator = "Xcode" } });
+	File("vcpkg.json", "{}");
 	const auto vcpkg = Run({ .components = { .provider = "vcpkg" } });
+	fs::remove(Root() / "vcpkg.json");
 	const auto cmake = Run({ .components = { .system = "cmake" } });
 	const auto broken = anpcx::Build(
 	    anpcx::DefaultComponents(), *anpcx::FindProject(anpcx::DefaultComponents(), Root() / "broken"),
@@ -148,7 +149,8 @@ TEST_F(Meson, GivenWhatMesonCannotDoWhenBuiltThenSaysSo)
 	EXPECT_FALSE(vcpkg.has_value());
 	EXPECT_FALSE(cmake.has_value());
 	EXPECT_FALSE(broken.has_value());
-	EXPECT_FALSE(failed.has_value());
+	ASSERT_FALSE(failed.has_value());
+	EXPECT_EQ(failed.error().kind, anpcx::ErrorKind::Failed);
 	EXPECT_FALSE(missing.has_value());
 }
 

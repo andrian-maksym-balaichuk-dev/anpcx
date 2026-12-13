@@ -435,3 +435,22 @@ TEST_F(Conan, GivenACrossBuildForMesonWhenInstalledThenReturnsTheCrossFile)
 	EXPECT_EQ(machine->path.filename(), "conan_meson_cross.ini");
 	EXPECT_EQ(machine->kind, anpcx::MachineKind::Cross);
 }
+
+TEST_F(Conan, GivenAUserToolchainWhenItsContentChangesOrIncludesThenConanRunsAgain)
+{
+	// Given
+	auto request = Request();
+	const auto toolchain = File("mine.cmake", "set(A 1)\n");
+	request.integration = anpcx::ToolchainRequest{ .user = toolchain };
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+
+	// When
+	File("mine.cmake", "set(A 2)\n");
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+	File("mine.cmake", "include(other.cmake)\n");
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+
+	// Then
+	EXPECT_EQ(CallCount(), 4);
+}

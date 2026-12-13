@@ -100,7 +100,7 @@ namespace anpcx
 		std::optional<RegisteredGenerator> Installed(const Components& components, const GeneratorBinding& binding)
 		{
 			const auto* const entry = FindById(components.generators, binding.id.value);
-			if ((entry == nullptr) || (entry->command == nullptr))
+			if (entry == nullptr)
 			{
 				return std::nullopt;
 			}
@@ -130,17 +130,20 @@ namespace anpcx
 				}
 				return NativeGenerator{ .name = chosen };
 			}
-			const auto isFromEnvironment =
-			    descriptor.traits.Has(SystemTrait::AnyGenerator) && !GetEnvironment("CMAKE_GENERATOR").empty();
+			const auto isFromEnvironment = !descriptor.generatorVariable.empty() &&
+			    !GetEnvironment(std::string{ descriptor.generatorVariable }).empty();
 			if (!options.preset.empty() || isFromEnvironment)
 			{
 				return DelegatedGenerator{};
 			}
 			for (const auto& binding : descriptor.generators)
 			{
-				if (auto found = Installed(components, binding))
+				if (binding.preference == GeneratorPreference::Automatic)
 				{
-					return std::move(*found);
+					if (auto found = Installed(components, binding))
+					{
+						return std::move(*found);
+					}
 				}
 			}
 			return DelegatedGenerator{};
@@ -162,9 +165,98 @@ namespace anpcx
 			return selection;
 		}
 
-		// A detected provider the system cannot use is left out, and said so; a named one is an error.
+		bool HasDemands(const BuildPolicies& policies)
+		{
+			return (policies.network == NetworkPolicy::Offline) || (policies.lock == LockPolicy::Locked) ||
+			    (policies.reuse == ReusePolicy::Refresh);
+		}
+
+		// What the user demands of a build must hold however the provider was chosen.
+		Result<> CheckPolicies(const ProviderEntry& provider, const BuildPolicies& policies)
+		{
+			const auto& traits = provider.descriptor.traits;
+			std::string_view refused;
+			if ((policies.network == NetworkPolicy::Offline) && !traits.Has(ProviderTrait::Offline))
+			{
+				refused = "--offline";
+			}
+			if ((policies.lock == LockPolicy::Locked) && (provider.lock == nullptr))
+			{
+				refused = "--locked";
+			}
+			if ((policies.reuse == ReusePolicy::Refresh) && !traits.Has(ProviderTrait::Refresh))
+			{
+				refused = "--refresh";
+			}
+			if (refused.empty())
+			{
+				return {};
+			}
+			return Fail(std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name }, ErrorKind::NotImplemented);
+		}
+
+		// Registration order is the documented preference; the other candidates are named.
+		void NoteOthers(const Components& components, const Project& project, const BuildOptions& options, BuildPlan& plan)
+		{
+			if (project.IsGenerated())
+			{
+				return;
+			}
+			const auto add = [&](const std::string_view marker, const std::string_view option, const std::string_view id) {
+				plan.notes.push_back(
+				    std::string{ marker } + " is also here; " + std::string{ option } + " " + std::string{ id } + " chooses it");
+			};
+			for (const auto& system : components.systems)
+			{
+				if (options.components.system.empty() && (&system != plan.system) && Fits(system, project))
+				{
+					add(system.descriptor.markers.front(), "--system", system.descriptor.id.value);
+				}
+			}
+			for (const auto& provider : components.providers)
+			{
+				if (options.components.provider.empty() && (plan.provider != nullptr) && (&provider != plan.provider) &&
+				    HasMarker(project.root, provider.descriptor.markers) &&
+				    provider.descriptor.produces.Has(plan.system->descriptor.consumes))
+				{
+					add(provider.descriptor.markers.front(), "--provider", provider.descriptor.id.value);
+				}
+			}
+		}
+
+		// Nothing is written for a build whose tools are missing.
+		Result<> CheckTools(const Components& components, const SystemEntry& system)
+		{
+			const auto& descriptor = system.descriptor;
+			for (const auto program : descriptor.executables)
+			{
+				if (!Which(program))
+				{
+					return Fail(std::string{ program } + " not found on PATH");
+				}
+			}
+			// A system that takes only registered generators needs one of them.
+			if (descriptor.traits.Has(SystemTrait::AnyGenerator) || descriptor.generators.empty() ||
+			    std::ranges::any_of(descriptor.generators, [&](const GeneratorBinding& binding) {
+				    const auto* const entry = FindById(components.generators, binding.id.value);
+				    return (entry != nullptr) && Which(entry->descriptor.executables.front()).has_value();
+			    }))
+			{
+				return {};
+			}
+			const auto* const first = FindById(components.generators, descriptor.generators.front().id.value);
+			return Fail(std::string{ first->descriptor.executables.front() } + " not found on PATH");
+		}
+
+		// Dependencies are never dropped silently: leaving them out takes `--provider none`.
 		Result<> ChooseProvider(const Components& components, const Project& project, const BuildOptions& options, BuildPlan& plan)
 		{
+			if (options.components.provider == NoProvider)
+			{
+				ANPCX_CHECK(CheckDelegatedPolicies(options.policies));
+				plan.notes.emplace_back("--provider none: dependencies are left to the build");
+				return {};
+			}
 			ANPCX_TRY(provider, SelectProvider(components, project, options.components.provider));
 			if (provider == nullptr)
 			{
@@ -179,24 +271,11 @@ namespace anpcx
 				        std::string{ (usable != nullptr) ? usable->descriptor.name : "no provider" } + " only",
 				    ErrorKind::NotImplemented);
 			}
-			const auto isExplicit = !options.components.provider.empty();
-			if ((options.policies.network == NetworkPolicy::Offline) && !descriptor.traits.Has(ProviderTrait::Offline))
-			{
-				if (isExplicit)
-				{
-					return Fail("--offline is not supported with " + std::string{ descriptor.name }, ErrorKind::NotImplemented);
-				}
-				plan.notes.push_back(std::string{ descriptor.name } + " cannot run offline");
-			}
 			const auto consumes = plan.system->descriptor.consumes;
 			if (descriptor.produces.Has(consumes))
 			{
+				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
 				plan.provider = provider;
-				return {};
-			}
-			if (options.components.provider.empty())
-			{
-				plan.notes.push_back(std::string{ descriptor.manifestName } + " is ignored: " + Incompatibility(components, *provider));
 				return {};
 			}
 			const auto other = std::ranges::find_if(components.providers, [&](const ProviderEntry& entry) {
@@ -207,6 +286,10 @@ namespace anpcx
 			{
 				message += "; use --provider " + std::string{ other->descriptor.id.value } + " with " +
 				    std::string{ plan.system->descriptor.name };
+			}
+			if (options.components.provider.empty())
+			{
+				message += "; --provider none leaves " + std::string{ descriptor.manifestName } + " to the build";
 			}
 			return Fail(message, ErrorKind::NotImplemented);
 		}
@@ -246,8 +329,31 @@ namespace anpcx
 		return entry;
 	}
 
+	Result<> CheckDelegatedPolicies(const BuildPolicies& policies)
+	{
+		if (!HasDemands(policies))
+		{
+			return {};
+		}
+		return Fail("--offline, --locked and --refresh cannot be guaranteed for dependencies left to the build", ErrorKind::NotImplemented);
+	}
+
+	Result<> CheckBuildType(const ProviderEntry& provider, const BuildOptions& options, const PackageNeeds& needs)
+	{
+		if (needs.buildTypeProblem.empty() || (options.configuration.buildType != BuildType::Default) ||
+		    !provider.descriptor.traits.Has(ProviderTrait::NeedsBuildType))
+		{
+			return {};
+		}
+		return Fail(needs.buildTypeProblem + "; pass --debug or --release so that the dependencies match", ErrorKind::NotImplemented);
+	}
+
 	Result<const ProviderEntry*> SelectProvider(const Components& components, const Project& project, const std::string& provider)
 	{
+		if (provider == NoProvider)
+		{
+			return nullptr;
+		}
 		if (provider.empty())
 		{
 			// A generated project's dependencies are those of anpcx.toml, whatever else lies beside it.
@@ -269,7 +375,7 @@ namespace anpcx
 		return chosen;
 	}
 
-	BuildType ResolveBuildType(const Components& components, const Project& project, const BuildType chosen)
+	BuildType ResolveBuildType(const Project& project, const ProviderEntry* const provider, const BuildType chosen)
 	{
 		if (chosen != BuildType::Default)
 		{
@@ -280,10 +386,8 @@ namespace anpcx
 			return BuildType::Debug;
 		}
 		// Such packages need a build type to link against.
-		const auto needsOne = std::ranges::any_of(components.providers, [&](const ProviderEntry& entry) {
-			return entry.descriptor.traits.Has(ProviderTrait::NeedsBuildType) &&
-			    HasMarker(project.root, entry.descriptor.markers);
-		});
+		const auto needsOne = (provider != nullptr) && provider->descriptor.traits.Has(ProviderTrait::NeedsBuildType) &&
+		    HasMarker(project.root, provider->descriptor.markers);
 		return needsOne ? BuildType::Release : BuildType::Default;
 	}
 
@@ -293,7 +397,8 @@ namespace anpcx
 		const auto* const project = ProjectOf(source);
 		const auto chosen = options.configuration.buildType;
 		const auto fallback = (project != nullptr) ? BuildType::Release : BuildType::Debug;
-		const auto buildType = (chosen == BuildType::Default) ? fallback : chosen;
+		const auto preset = (needs.presetBuildType == BuildType::Default) ? fallback : needs.presetBuildType;
+		const auto buildType = (chosen == BuildType::Default) ? preset : chosen;
 
 		PrepareRequest request{ .source = DeclaredRequirements{ .packages = needs.requirements },
 			                    .directory = needs.directory,
@@ -327,15 +432,30 @@ namespace anpcx
 		BuildPlan plan{ .source = project.IsGenerated() ? BuildSource{ GeneratedProject{ .project = project } } :
 			                                              BuildSource{ ExistingProject{ .project = project } },
 			            .system = system,
-			            .configuration = options.configuration };
-		plan.configuration.buildType = ResolveBuildType(components, project, options.configuration.buildType);
+			            .options = options };
 		ANPCX_CHECK(ChooseProvider(components, project, options, plan));
+		// Refused here, before anything is written.
+		if ((plan.provider != nullptr) && (system->describePackages != nullptr))
+		{
+			ANPCX_CHECK(CheckBuildType(*plan.provider, options, system->describePackages(project, options)));
+		}
+		NoteOthers(components, project, options, plan);
+		// A preset says its own build type, unless the user says otherwise.
+		if (options.preset.empty() || project.IsGenerated())
+		{
+			plan.options.configuration.buildType = ResolveBuildType(project, plan.provider, options.configuration.buildType);
+		}
 		return plan;
 	}
 
 	Result<BuildPlan> MakePlan(const Components& components, const Project& project, const BuildOptions& options)
 	{
 		ANPCX_TRY(plan, Resolve(components, project, options));
+		ANPCX_CHECK(CheckTools(components, *plan.system));
+		if ((plan.provider != nullptr) && options.components.provider.empty() && !plan.provider->isAvailable())
+		{
+			plan.notes.push_back(std::string{ plan.provider->descriptor.name } + " was not found on this machine");
+		}
 		plan.generator = SelectGenerator(components, *plan.system, options);
 		plan.cache = SelectCache(components, project, options);
 		return std::move(plan);
@@ -354,7 +474,8 @@ namespace anpcx
 			    entry.descriptor.produces.Has(found->descriptor.consumes);
 		};
 		const ProviderEntry* provider = nullptr;
-		if (const auto& id = options.components.provider; !id.empty())
+		const auto& id = options.components.provider;
+		if (!id.empty() && (id != NoProvider))
 		{
 			ANPCX_TRY(named, Named(components, id));
 			if (!isUsable(*named))
@@ -363,15 +484,25 @@ namespace anpcx
 			}
 			provider = named;
 		}
+		else if (id == NoProvider)
+		{
+			ANPCX_CHECK(CheckDelegatedPolicies(options.policies));
+		}
 		else if (const auto first = std::ranges::find_if(components.providers, isUsable); first != components.providers.end())
 		{
 			provider = &*first;
 		}
+		if (provider != nullptr)
+		{
+			// Without packages the provider is not asked, so only a named one is held to the policies.
+			if (!source.packages.empty() || !options.components.provider.empty())
+			{
+				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
+			}
+		}
 		ANPCX_TRY(compiler, FindCompiler(source.file));
-		return BuildPlan{ .source = std::move(source),
-			              .system = &*found,
-			              .provider = provider,
-			              .compiler = std::move(compiler),
-			              .configuration = options.configuration };
+		return BuildPlan{
+			.source = std::move(source), .system = &*found, .provider = provider, .compiler = std::move(compiler), .options = options
+		};
 	}
 }

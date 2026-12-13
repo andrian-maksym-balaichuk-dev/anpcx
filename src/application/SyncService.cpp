@@ -7,6 +7,12 @@ namespace anpcx
 {
 	namespace
 	{
+		enum class DependencyCommand : std::uint8_t
+		{
+			Sync,
+			Lock
+		};
+
 		struct Resolution
 		{
 			BuildPlan plan;
@@ -15,7 +21,7 @@ namespace anpcx
 
 		// What `sync`, `lock` and `update` share. Reads only.
 		Result<Resolution>
-		ResolveDependencies(const Components& components, const Project& project, const BuildOptions& options, const std::string_view command)
+		ResolveDependencies(const Components& components, const Project& project, const BuildOptions& options, const DependencyCommand command)
 		{
 			ANPCX_TRY(plan, Resolve(components, project, options));
 			const auto* const provider = plan.provider;
@@ -23,7 +29,7 @@ namespace anpcx
 			{
 				return Resolution{ .plan = std::move(plan) };
 			}
-			const auto isSync = command == "sync";
+			const auto isSync = command == DependencyCommand::Sync;
 			if ((isSync && (provider->sync == nullptr)) || (!isSync && (provider->lock == nullptr)))
 			{
 				// A detected one is simply left to the build.
@@ -32,24 +38,14 @@ namespace anpcx
 					plan.provider = nullptr;
 					return Resolution{ .plan = std::move(plan) };
 				}
+				const auto* const verb = isSync ? "sync" : "lock";
 				return Fail(
-				    std::string{ provider->descriptor.name } + " installs during `anpcx build`; `" +
-				        std::string{ command } + "` is not implemented for it",
+				    std::string{ provider->descriptor.name } + " installs during `anpcx build`; `" + verb + "` is not implemented for it",
 				    ErrorKind::NotImplemented);
 			}
-			auto chosen = options;
-			chosen.configuration = plan.configuration;
-			PackageNeeds needs{ .directory = project.state, .lockfile = project.root / "anpcx.lock" };
-			if (project.IsGenerated() && project.manifest)
-			{
-				for (const auto& [name, version] : project.manifest->dependencies)
-				{
-					needs.requirements.push_back({ .name = name, .version = version });
-				}
-				needs.standard = project.manifest->standard;
-			}
-			needs.integration = DefaultIntegration(plan.system->descriptor.consumes);
-			auto request = MakePrepareRequest(plan.source, *provider, chosen, needs);
+			// The same description a build uses, so that both prepare the same environment.
+			const auto needs = plan.system->describePackages(project, plan.options);
+			auto request = MakePrepareRequest(plan.source, *provider, plan.options, needs);
 			return Resolution{ .plan = std::move(plan), .request = std::move(request) };
 		}
 	}
@@ -57,7 +53,7 @@ namespace anpcx
 	Result<std::optional<Synchronized>>
 	SynchronizeProject(const Components& components, const Project& project, const BuildOptions& options)
 	{
-		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, "sync"));
+		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, DependencyCommand::Sync));
 		if (resolution.plan.provider == nullptr)
 		{
 			return std::optional<Synchronized>{};
@@ -80,7 +76,7 @@ namespace anpcx
 	{
 		using Lockfile = std::optional<std::filesystem::path>;
 		const std::string command{ (pins == PinPolicy::Keep) ? "lock" : "update" };
-		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, command));
+		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, DependencyCommand::Lock));
 		if (resolution.plan.provider == nullptr)
 		{
 			return Lockfile{};

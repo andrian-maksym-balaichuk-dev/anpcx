@@ -14,8 +14,7 @@ namespace anpcx
 		// What the package hook of one build borrows and records.
 		struct Preparation
 		{
-			const BuildPlan& plan;       // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
-			const BuildOptions& options; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+			const BuildPlan& plan; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 			Seconds spent{ 0 };
 			EnvironmentStatus status{ EnvironmentStatus::Reused };
 
@@ -23,6 +22,11 @@ namespace anpcx
 			{
 				auto& self = *static_cast<Preparation*>(context);
 				const auto* const provider = self.plan.provider;
+				if (needs.isUserConfigured && (provider != nullptr))
+				{
+					ANPCX_CHECK(CheckDelegatedPolicies(self.plan.options.policies));
+					return PackageEnvironment{};
+				}
 				if (provider == nullptr)
 				{
 					if (!needs.requirements.empty())
@@ -32,7 +36,7 @@ namespace anpcx
 					return PackageEnvironment{};
 				}
 				const auto start = Clock::now();
-				ANPCX_TRY(environment, provider->prepare(MakePrepareRequest(self.plan.source, *provider, self.options, needs)));
+				ANPCX_TRY(environment, provider->prepare(MakePrepareRequest(self.plan.source, *provider, self.plan.options, needs)));
 				self.spent = Clock::now() - start;
 				self.status = environment.status;
 				return environment;
@@ -52,14 +56,12 @@ namespace anpcx
 		}
 	}
 
-	Result<BuildResult> Execute(const Components& components, const BuildPlan& plan, const BuildOptions& options)
+	Result<BuildResult> Execute(const Components& components, const BuildPlan& plan)
 	{
-		auto chosen = options;
-		chosen.configuration = plan.configuration;
 		const auto variables = ProviderVariables(components);
-		Preparation preparation{ .plan = plan, .options = chosen };
+		Preparation preparation{ .plan = plan };
 		const BuildRequest request{ .source = plan.source,
-			                        .options = chosen,
+			                        .options = plan.options,
 			                        .packages = { .context = &preparation, .call = &Preparation::Call },
 			                        .generator = plan.generator,
 			                        .cache = plan.cache,
@@ -87,20 +89,23 @@ namespace anpcx
 		result.dependencyTime = preparation.spent;
 		result.dependencies = preparation.status;
 		result.peakChildKib = PeakChildMemoryKib();
-		result.notes = plan.notes;
+		if (result.isUserConfigured && (plan.provider != nullptr))
+		{
+			result.notes.emplace_back("the build directory was not configured by anpcx; its dependencies are left to it");
+		}
 		return std::move(result);
 	}
 
 	Result<BuildResult> Build(const Components& components, const Project& project, const BuildOptions& options)
 	{
 		ANPCX_TRY(plan, MakePlan(components, project, options));
-		return Execute(components, plan, options);
+		return Execute(components, plan);
 	}
 
 	Result<BuildResult>
 	BuildFile(const Components& components, const std::filesystem::path& file, const std::vector<std::string>& packages, const BuildOptions& options)
 	{
 		ANPCX_TRY(plan, MakeFilePlan(components, { .file = file, .packages = packages }, options));
-		return Execute(components, plan, options);
+		return Execute(components, plan);
 	}
 }

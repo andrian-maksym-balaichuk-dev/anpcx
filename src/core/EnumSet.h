@@ -1,6 +1,7 @@
 #pragma once
 
 #include <initializer_list>
+#include <limits>
 
 namespace anpcx
 {
@@ -48,7 +49,9 @@ namespace anpcx
 	private:
 		static constexpr unsigned Bit(const E value)
 		{
-			return 1U << static_cast<unsigned>(value);
+			// A value outside the word is never a member.
+			const auto index = static_cast<unsigned>(value);
+			return (index < std::numeric_limits<unsigned>::digits) ? (1U << index) : 0U;
 		}
 
 		unsigned m_bits{ 0 };

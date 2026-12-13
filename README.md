@@ -97,6 +97,11 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
 - **`--build-dir`:** your directory is built as it is and never wiped.
 - **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build` and a conanfile over
   `vcpkg.json`. A vcpkg toolchain you pass yourself, by `-D`, environment or preset, is left as it is.
+  A manifest that cannot be used (vcpkg missing, or vcpkg with Meson) is an error; `--provider none`
+  leaves dependencies to the build, and then `--offline`, `--locked` and `--refresh` are refused, as they
+  are for a `--build-dir` anpcx did not configure.
+- **Presets:** `inherits` and `include` are followed, macros are not expanded. When the build type of a
+  preset cannot be read or has no provider equivalent, pass `--debug` or `--release`.
 - **Lock modes:** `--locked` fails rather than change `anpcx.lock`; `--offline` contacts no Conan
   remote; `--frozen` is both.
 - **Trust:** `build`, `run`, `test`, `sync` and `lock` execute code from the project and from Conan

@@ -73,7 +73,7 @@ options:
   --preset <name>        CMake configure preset
   --build-dir <dir>      use your own build directory (never wiped)
   --target <name>        build or run one target
-  --provider <name>      conan or vcpkg
+  --provider <name>      package manager (see `anpcx support`), or none: leave them to the build
   --system <name>        cmake or meson
   --generator <name>     CMake generator
   -D<VAR=value>          pass a definition to CMake
@@ -285,6 +285,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		void PrintNotes(const std::vector<std::string>& notes)
+		{
+			for (const auto& note : notes) { std::println(stderr, "anpcx: {}", note); }
+		}
+
 		Result<Project> CurrentProject()
 		{
 			const auto current = fs::current_path();
@@ -300,6 +305,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		Result<int> Dependency(const Options& options, const CliCommand command)
 		{
 			ANPCX_TRY(project, CurrentProject());
+			// What was decided on the way, e.g. a manifest that is left out.
+			if (const auto plan = Resolve(DefaultComponents(), project, options.build))
+			{
+				PrintNotes(plan->notes);
+			}
 			if (command == CliCommand::Sync)
 			{
 				ANPCX_TRY(synchronized, SynchronizeProject(DefaultComponents(), project, options.build));
@@ -347,22 +357,15 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		{
 			const auto& build = options.build;
 			const auto& chosen = build.components;
-			const auto* const provider = FindById(DefaultComponents().providers, chosen.provider);
-			const auto isForeignProvider = !chosen.provider.empty() &&
-			    ((provider == nullptr) || !provider->descriptor.traits.Has(ProviderTrait::Requirements));
 			if (!build.preset.empty() || !build.target.empty() || !build.buildDirectory.empty() ||
-			    !chosen.system.empty() || !chosen.generator.empty() || isForeignProvider)
+			    !chosen.system.empty() || !chosen.generator.empty())
 			{
-				return Fail("--preset, --target, --build-dir, --system, --generator and vcpkg do not apply to a single file", ErrorKind::Usage);
+				return Fail("--preset, --target, --build-dir, --system and --generator do not apply to a single file", ErrorKind::Usage);
 			}
 			ANPCX_TRY(report, BuildFile(DefaultComponents(), Operands(options).front(), options.packages, build));
 			return RunProgram(report.executable, options.passthrough);
 		}
 
-		void PrintNotes(const std::vector<std::string>& notes)
-		{
-			for (const auto& note : notes) { std::println(stderr, "anpcx: {}", note); }
-		}
 
 		// What a build would do. Reads only.
 		Result<int> ShowPlan(const Options& options, CliCommand /*command*/)
@@ -386,7 +389,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				             { "generator", generator },
 				             { "compiler", "delegated" },
 				             { "compilerCache", cache },
-				             { "buildType", ToString(plan.configuration.buildType) } };
+				             { "buildType", ToString(plan.options.configuration.buildType) } };
 			if (options.format == OutputFormat::Json)
 			{
 				auto report = json;
@@ -440,7 +443,8 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("`anpcx run` is not implemented for " + std::string{ system.name } + " projects", ErrorKind::NotImplemented);
 			}
 			PrintNotes(plan.notes);
-			ANPCX_TRY(report, Execute(components, plan, options.build));
+			ANPCX_TRY(report, Execute(components, plan));
+			PrintNotes(report.notes);
 			if ((options.format == OutputFormat::Json) && ((command == CliCommand::Build) || (command == CliCommand::Profile)))
 			{
 				std::println("{}", ToJson(report));
@@ -454,11 +458,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			std::println(stderr, "{}", Summary(report));
 			if (command == CliCommand::Test)
 			{
-				return plan.system->test(report, options.build, options.passthrough);
+				return plan.system->test(report, plan.options, options.passthrough);
 			}
 			if (command == CliCommand::Run)
 			{
-				ANPCX_TRY(program, plan.system->findExecutable(report, options.build.target));
+				ANPCX_TRY(program, plan.system->findExecutable(report, plan.options.target));
 				return RunProgram(program, options.passthrough);
 			}
 			return 0;

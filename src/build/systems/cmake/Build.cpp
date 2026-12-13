@@ -1,11 +1,13 @@
 #include <build/systems/cmake/Build.h>
 
+#include <build/systems/cmake/Preset.h>
 #include <build/systems/cmake/Project.h>
 #include <core/Hash.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
 #include <registry/Registry.h>
+#include <toolchain/Compiler.h>
 
 #include <nlohmann/json.hpp>
 
@@ -92,97 +94,46 @@ namespace anpcx
 		}
 
 		// The toolchain the user chose with -D or the environment, as CMake would pick it.
-		fs::path UserToolchain(const Session& session)
+		fs::path UserToolchain(const Project& project, const BuildOptions& options)
 		{
 			auto chosen = GetEnvironment(std::string{ ToolchainDefinition });
-			for (const auto& definition : session.options.definitions)
+			for (const auto& definition : options.definitions)
 			{
 				if (IsToolchainDefinition(definition))
 				{
 					chosen = definition.substr(definition.find('=') + 1);
 				}
 			}
-			return chosen.empty() ? fs::path{} : session.project.root / chosen;
+			return chosen.empty() ? fs::path{} : project.root / chosen;
 		}
 
-		// Every toolchain file a preset file names; none when it cannot be read as JSON.
-		std::vector<std::string> ToolchainReferences(const std::string& text)
-		{
-			std::vector<std::string> references;
-			const auto document = nlohmann::json::parse(text, nullptr, false);
-			const auto add = [&](const nlohmann::json& value) {
-				if (value.is_string())
-				{
-					references.push_back(value.get<std::string>());
-				}
-				else if (value.is_object() && value.contains("value") && value.at("value").is_string())
-				{
-					references.push_back(value.at("value").get<std::string>());
-				}
-			};
-			if (document.is_discarded() || !document.is_object())
-			{
-				return references;
-			}
-			for (const auto& preset : document.value("configurePresets", nlohmann::json::array()))
-			{
-				if (!preset.is_object())
-				{
-					continue;
-				}
-				if (preset.contains("toolchainFile"))
-				{
-					add(preset.at("toolchainFile"));
-				}
-				const auto variables = preset.value("cacheVariables", nlohmann::json::object());
-				if (variables.contains(ToolchainDefinition))
-				{
-					add(variables.at(ToolchainDefinition));
-				}
-			}
-			return references;
-		}
-
-		// The preset files that set a toolchain, unless the user passed one that wins over them.
-		std::vector<PresetToolchain> PresetToolchains(const Session& session)
+		// The toolchain the selected preset sets, unless the user passed one that wins over it.
+		std::vector<PresetToolchain>
+		PresetToolchains(const Project& project, const BuildOptions& options, const std::optional<ResolvedPreset>& preset)
 		{
 			std::vector<PresetToolchain> found;
-			if (session.options.preset.empty() || !UserToolchain(session).empty())
+			if (options.preset.empty() || !UserToolchain(project, options).empty())
 			{
 				return found;
 			}
+			if (preset)
+			{
+				if (preset->toolchain)
+				{
+					found.push_back({ .file = "preset " + options.preset, .references = { *preset->toolchain } });
+				}
+				return found;
+			}
+			// The preset could not be read, so any toolchain may be its own.
 			for (const auto* const file : { "CMakePresets.json", "CMakeUserPresets.json" })
 			{
-				const auto text = ReadFile(session.project.root / file).value_or("");
-				if (text.contains("toolchainFile") || text.contains(ToolchainDefinition))
+				const auto text = ReadFile(project.root / file).value_or("");
+				if (text.contains("toolchainFile") || text.contains(ToolchainDefinition) || text.contains("\"include\""))
 				{
-					found.push_back({ .file = file, .references = ToolchainReferences(text) });
+					found.push_back({ .file = file });
 				}
 			}
 			return found;
-		}
-
-		Result<PackageEnvironment> PrepareDependencies(const Session& session)
-		{
-			if (session.isUserConfigured)
-			{
-				return PackageEnvironment{};
-			}
-			const auto& project = session.project;
-			PackageNeeds needs{ .directory = project.state,
-				                .lockfile = project.root / "anpcx.lock",
-				                .integration = ToolchainRequest{ .user = UserToolchain(session),
-				                                                 .preset = session.options.preset,
-				                                                 .presets = PresetToolchains(session) } };
-			if (project.IsGenerated() && project.manifest)
-			{
-				for (const auto& [name, version] : project.manifest->dependencies)
-				{
-					needs.requirements.push_back({ .name = name, .version = version });
-				}
-				needs.standard = project.manifest->standard;
-			}
-			return session.request.packages(needs);
 		}
 
 		// The registered generator behind the name CMake recorded.
@@ -207,13 +158,20 @@ namespace anpcx
 			if (!options.preset.empty())
 			{
 				arguments.insert(arguments.end(), { "--preset", options.preset });
+				// Set only when the user asked; the dependencies are prepared for the same type.
+				if (options.configuration.buildType != BuildType::Default)
+				{
+					arguments.push_back("-DCMAKE_BUILD_TYPE=" + std::string{ ToString(options.configuration.buildType) });
+				}
 			}
 			else if (!session.isUserConfigured)
 			{
+				// A configured directory keeps the generator it has.
+				const auto configured = session.isOwned ? std::string{} : CacheValue(session.cache, "CMAKE_GENERATOR");
 				const auto* const planned = std::get_if<RegisteredGenerator>(&session.request.generator);
-				if (options.components.generator.empty() && (planned != nullptr))
+				if (options.components.generator.empty() && (!configured.empty() || (planned != nullptr)))
 				{
-					arguments.insert(arguments.end(), { "-G", std::string{ planned->name } });
+					arguments.insert(arguments.end(), { "-G", configured.empty() ? std::string{ planned->name } : configured });
 				}
 				if (options.configuration.buildType != BuildType::Default)
 				{
@@ -227,7 +185,7 @@ namespace anpcx
 			if (!toolchain.empty())
 			{
 				arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + toolchain.string());
-				if (const auto own = UserToolchain(session); !own.empty() && !chainloadVariable.empty())
+				if (const auto own = UserToolchain(session.project, session.options); !own.empty() && !chainloadVariable.empty())
 				{
 					arguments.push_back("-D" + chainloadVariable + "=" + own.string());
 				}
@@ -302,8 +260,7 @@ namespace anpcx
 			{
 				inputs += '\0' + GetEnvironment(std::string{ name });
 			}
-			std::error_code error;
-			inputs += fs::read_symlink("/var/db/xcode_select_link", error).string();
+			inputs += SelectedToolchain();
 			inputs += PresetInputs(session);
 			if (const auto* const toolchain = std::get_if<ToolchainFile>(&dependencies.integration))
 			{
@@ -330,6 +287,11 @@ namespace anpcx
 			if (session.isUserConfigured)
 			{
 				return !session.options.definitions.empty() || !session.options.preset.empty();
+			}
+			// A preset in a directory the user owns is always applied.
+			if (!session.isOwned && !session.options.preset.empty())
+			{
+				return true;
 			}
 			const auto isGenerated = fs::exists(session.directory / "build.ninja") || fs::exists(session.directory / "Makefile");
 			return session.cache.empty() || !isGenerated ||
@@ -366,8 +328,16 @@ namespace anpcx
 			}
 			ANPCX_CHECK(WriteFile(session.directory / ".cmake/api/v1/query/codemodel-v2", ""));
 			const auto stampFile = session.directory / "anpcx-configure.stamp";
+			// An empty stamp still says that anpcx configures this directory.
 			std::error_code error;
-			fs::remove(stampFile, error);
+			if (session.isOwned)
+			{
+				fs::remove(stampFile, error);
+			}
+			else if (!session.isUserConfigured)
+			{
+				ANPCX_CHECK(WriteFile(stampFile, ""));
+			}
 			const auto start = Clock::now();
 			ANPCX_TRY(code, Run({ .arguments = command, .environment = launcher, .output = session.options.toolOutput }));
 			if (code != 0)
@@ -491,6 +461,34 @@ namespace anpcx
 		}
 	}
 
+	PackageNeeds CMakeSystem::DescribePackages(const Project& project, const BuildOptions& options)
+	{
+		const auto preset = options.preset.empty() ? std::nullopt : ResolvePreset(project.root, options.preset);
+		PackageNeeds needs{ .directory = project.state,
+			                .lockfile = project.root / "anpcx.lock",
+			                .integration = ToolchainRequest{ .user = UserToolchain(project, options),
+			                                                 .preset = options.preset,
+			                                                 .presets = PresetToolchains(project, options, preset) },
+			                .presetBuildType = preset ? preset->buildType : BuildType::Default };
+		if (!options.preset.empty() && !preset)
+		{
+			needs.buildTypeProblem = "preset " + options.preset + " cannot be read";
+		}
+		else if (preset && !preset->customBuildType.empty())
+		{
+			needs.buildTypeProblem = "preset " + options.preset + " sets CMAKE_BUILD_TYPE=" + preset->customBuildType;
+		}
+		if (project.IsGenerated() && project.manifest)
+		{
+			for (const auto& [name, version] : project.manifest->dependencies)
+			{
+				needs.requirements.push_back({ .name = name, .version = version });
+			}
+			needs.standard = project.manifest->standard;
+		}
+		return needs;
+	}
+
 	Result<BuildResult> CMakeSystem::Build(const BuildRequest& request)
 	{
 		const auto* const source = ProjectOf(request.source);
@@ -513,10 +511,13 @@ namespace anpcx
 			             .isOwned = options.buildDirectory.empty() };
 		ANPCX_CHECK(PrepareDirectories(session));
 		session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
-		session.isUserConfigured = !session.isOwned && !session.cache.empty();
+		session.isUserConfigured =
+		    !session.isOwned && !session.cache.empty() && !fs::exists(session.directory / "anpcx-configure.stamp");
 
-		BuildResult report{ .buildDirectory = session.directory };
-		ANPCX_TRY(dependencies, PrepareDependencies(session));
+		BuildResult report{ .buildDirectory = session.directory, .isUserConfigured = session.isUserConfigured };
+		auto needs = DescribePackages(project, options);
+		needs.isUserConfigured = session.isUserConfigured;
+		ANPCX_TRY(dependencies, request.packages(needs));
 		ANPCX_CHECK(Configure(session, dependencies, report));
 		session.configuration = Configuration(session);
 		ANPCX_CHECK(Compile(session, report));

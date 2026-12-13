@@ -1,3 +1,6 @@
+if(WIN32)
+    message(FATAL_ERROR "Windows is not supported yet")
+endif()
 if(APPLE)
     set(host_directory macos)
 else()

@@ -63,14 +63,14 @@ namespace anpcx
 			const auto& directory = report.buildDirectory;
 			const auto isConfigured = fs::exists(directory / "build.ninja");
 			const auto isOwned = options.buildDirectory.empty();
-			if (!isOwned && isConfigured && options.definitions.empty())
+			if (report.isUserConfigured && options.definitions.empty())
 			{
 				return {};
 			}
 			const auto arguments = SetupArguments(options, native);
 			const auto stamp = SetupStamp(meson, arguments, native.path);
 			const auto stampFile = directory / "anpcx-configure.stamp";
-			if (isOwned && isConfigured && (ReadFile(stampFile) == stamp))
+			if (isConfigured && !report.isUserConfigured && (ReadFile(stampFile) == stamp))
 			{
 				return {};
 			}
@@ -80,8 +80,17 @@ namespace anpcx
 			{
 				command.emplace_back(isOwned ? "--wipe" : "--reconfigure");
 			}
+			// An empty stamp still says that anpcx configures this directory.
 			std::error_code error;
-			fs::remove(stampFile, error);
+			if (isOwned)
+			{
+				fs::remove(stampFile, error);
+			}
+			else if (!report.isUserConfigured)
+			{
+				fs::create_directories(directory, error);
+				ANPCX_CHECK(WriteFile(stampFile, ""));
+			}
 			const auto start = Clock::now();
 			ANPCX_TRY(code, Run({ .arguments = command, .output = options.toolOutput }));
 			if (code != 0)
@@ -90,8 +99,13 @@ namespace anpcx
 			}
 			report.configureTime = SecondsSince(start);
 			report.configure = ConfigureStatus::Performed;
-			return isOwned ? WriteFile(stampFile, stamp) : Result<>{};
+			return report.isUserConfigured ? Result<>{} : WriteFile(stampFile, stamp);
 		}
+	}
+
+	PackageNeeds MesonSystem::DescribePackages(const Project& project, const BuildOptions& /*options*/)
+	{
+		return { .directory = project.state, .lockfile = project.root / "anpcx.lock", .integration = MachineFileRequest{} };
 	}
 
 	Result<BuildResult> MesonSystem::Build(const BuildRequest& request)
@@ -114,7 +128,11 @@ namespace anpcx
 			                    project.state / "build" / ("meson-" + (type.empty() ? std::string{ "default" } : type)) :
 			                    fs::absolute(options.buildDirectory) };
 
-		ANPCX_TRY(dependencies, request.packages({ .directory = project.state, .lockfile = project.root / "anpcx.lock", .integration = MachineFileRequest{} }));
+		report.isUserConfigured = !options.buildDirectory.empty() && fs::exists(report.buildDirectory / "build.ninja") &&
+		    !fs::exists(report.buildDirectory / "anpcx-configure.stamp");
+		auto needs = DescribePackages(project, options);
+		needs.isUserConfigured = report.isUserConfigured;
+		ANPCX_TRY(dependencies, request.packages(needs));
 		const auto* const integration = std::get_if<MachineFile>(&dependencies.integration);
 		ANPCX_CHECK(Setup(project, options, *meson, (integration != nullptr) ? *integration : MachineFile{}, report));
 

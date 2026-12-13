@@ -34,7 +34,7 @@ TEST_F(Planner, GivenAPlanWhenBuiltThenCMakeUsesThePlannedGenerator)
 	ASSERT_TRUE(plan.has_value()) << plan.error().message;
 
 	// When
-	const auto built = anpcx::Execute(All(), *plan, options);
+	const auto built = anpcx::Execute(All(), *plan);
 
 	// Then
 	ASSERT_TRUE(built.has_value()) << built.error().message;
@@ -102,7 +102,7 @@ TEST_F(Planner, GivenAProviderThatCannotServeASingleFileWhenPlannedThenRefuses)
 	EXPECT_EQ(built.error().kind, anpcx::ErrorKind::NotImplemented) << built.error().message;
 }
 
-TEST_F(Planner, GivenOfflineWhenTheProviderNeedsTheNetworkThenItIsRefusedOrNoted)
+TEST_F(Planner, GivenOfflineWhenTheProviderNeedsTheNetworkThenItIsRefusedHoweverItWasChosen)
 {
 	// Given
 	CMakeApp();
@@ -116,24 +116,50 @@ TEST_F(Planner, GivenOfflineWhenTheProviderNeedsTheNetworkThenItIsRefusedOrNoted
 	// Then
 	ASSERT_FALSE(named.has_value());
 	EXPECT_EQ(named.error().kind, anpcx::ErrorKind::NotImplemented);
-	ASSERT_TRUE(detected.has_value());
-	EXPECT_EQ(detected->notes.size(), 1U);
+	ASSERT_FALSE(detected.has_value());
+	EXPECT_EQ(detected.error().kind, anpcx::ErrorKind::NotImplemented);
 }
 
-TEST_F(Planner, GivenAManifestTheSystemCannotUseWhenDetectedThenItIsLeftOutAndSaidSo)
+TEST_F(Planner, GivenAManifestTheSystemCannotUseWhenPlannedThenItIsOnlyLeftOutOnRequest)
 {
 	// Given
 	File("meson.build", "project('app', 'cpp')\n");
 	File("vcpkg.json", "{}");
+	const anpcx::ComponentChoice none{ .provider = "none" };
 
 	// When
-	const auto plan = anpcx::MakePlan(All(), Here(), {});
+	const auto detected = anpcx::MakePlan(All(), Here(), {});
+	const auto delegated = anpcx::MakePlan(All(), Here(), { .components = none });
+	const auto offline =
+	    anpcx::MakePlan(All(), Here(), { .components = none, .policies = { .network = anpcx::NetworkPolicy::Offline } });
+	const auto file = anpcx::MakeFilePlan(
+	    All(), { .file = File("main.cpp", "") }, { .components = none, .policies = { .lock = anpcx::LockPolicy::Locked } });
 
 	// Then
-	ASSERT_TRUE(plan.has_value()) << plan.error().message;
-	EXPECT_EQ(plan->provider, nullptr);
-	ASSERT_EQ(plan->notes.size(), 1U);
-	EXPECT_TRUE(plan->notes.front().contains("vcpkg.json is ignored"));
+	ASSERT_FALSE(detected.has_value());
+	EXPECT_TRUE(detected.error().message.contains("--provider none"));
+	ASSERT_TRUE(delegated.has_value()) << delegated.error().message;
+	EXPECT_EQ(delegated->provider, nullptr);
+	ASSERT_EQ(delegated->notes.size(), 1U);
+	EXPECT_FALSE(offline.has_value());
+	EXPECT_FALSE(file.has_value());
+}
+
+TEST_F(Planner, GivenAConfiguredDirectoryWithoutDependenciesWhenOfflineThenItBuilds)
+{
+	// Given
+	CMakeApp();
+	const anpcx::BuildOptions own{ .buildDirectory = Root() / "out", .toolOutput = anpcx::OutputRouting::Stderr };
+	ASSERT_TRUE(anpcx::Build(All(), Here(), own).has_value());
+	fs::remove(Root() / "out/anpcx-configure.stamp");
+	auto offline = own;
+	offline.policies.network = anpcx::NetworkPolicy::Offline;
+
+	// When
+	const auto built = anpcx::Build(All(), Here(), offline);
+
+	// Then
+	EXPECT_TRUE(built.has_value()) << built.error().message;
 }
 
 TEST_F(Planner, GivenARequestThatCannotWorkWhenSyncingOrLockingThenNothingIsWritten)
@@ -158,9 +184,9 @@ TEST_F(Planner, GivenARequestThatCannotWorkWhenSyncingOrLockingThenNothingIsWrit
 TEST_F(Planner, GivenAPresetNamingTheProvidersToolchainWhenRejectingThenOnlyOthersFail)
 {
 	// Given
-	const anpcx::IntegrationRequest own =
+	const anpcx::ToolchainRequest own =
 	    anpcx::ToolchainRequest{ .presets = { { .file = "CMakePresets.json", .references = { "x/conan_toolchain.cmake" } } } };
-	const anpcx::IntegrationRequest unreadable =
+	const anpcx::ToolchainRequest unreadable =
 	    anpcx::ToolchainRequest{ .presets = { { .file = "CMakePresets.json" } } };
 
 	// When
@@ -170,4 +196,157 @@ TEST_F(Planner, GivenAPresetNamingTheProvidersToolchainWhenRejectingThenOnlyOthe
 	// Then
 	EXPECT_TRUE(accepted.has_value());
 	EXPECT_FALSE(refused.has_value());
+}
+
+TEST_F(Planner, GivenAPolicyTheProviderCannotKeepWhenPlannedThenRefuses)
+{
+	// Given
+	CMakeApp();
+	File("vcpkg.json", "{}");
+
+	// When
+	const auto locked = anpcx::MakePlan(All(), Here(), { .policies = { .lock = anpcx::LockPolicy::Locked } });
+	const auto refreshed = anpcx::MakePlan(All(), Here(), { .policies = { .reuse = anpcx::ReusePolicy::Refresh } });
+
+	// Then
+	EXPECT_FALSE(locked.has_value());
+	EXPECT_FALSE(refreshed.has_value());
+}
+
+TEST_F(Planner, GivenSeveralCandidatesWhenDetectedThenTheOthersAreNamed)
+{
+	// Given
+	CMakeApp();
+	File("meson.build", "project('app', 'cpp')\n");
+	File("conanfile.txt", "");
+	File("vcpkg.json", "{}");
+
+	// When
+	const auto plan = anpcx::MakePlan(All(), Here(), {});
+
+	// Then
+	ASSERT_TRUE(plan.has_value()) << plan.error().message;
+	ASSERT_EQ(plan->notes.size(), 2U);
+	EXPECT_TRUE(plan->notes.front().contains("--system meson"));
+	EXPECT_TRUE(plan->notes.back().contains("--provider vcpkg"));
+}
+
+TEST_F(Planner, GivenAPresetsBuildTypeWhenPreparingThenDependenciesUseIt)
+{
+	// Given
+	CMakeApp();
+	File("conanfile.txt", "");
+	const auto project = Here();
+	const auto& conan = All().providers.front();
+
+	// When
+	const auto request =
+	    anpcx::MakePrepareRequest(anpcx::ExistingProject{ project }, conan, { .preset = "p" }, { .presetBuildType = anpcx::BuildType::Debug });
+
+	// Then
+	EXPECT_EQ(request.buildType, anpcx::BuildType::Debug);
+}
+
+TEST_F(Planner, GivenMissingToolsWhenPlannedThenNothingIsWritten)
+{
+	// Given
+	CMakeApp();
+	Hide({ "cmake" });
+
+	// When
+	const auto built = anpcx::Build(All(), Here(), {});
+
+	// Then
+	ASSERT_FALSE(built.has_value());
+	EXPECT_TRUE(built.error().message.contains("cmake not found"));
+	EXPECT_FALSE(fs::exists(Root() / ".anpcx"));
+}
+
+namespace
+{
+	class PlannerWithConan : public anpcx::test::ConanSandboxTest
+	{
+	protected:
+		void SetUp() override
+		{
+			CMakeApp();
+			File("conanfile.txt", "[requires]\ndemo/1.0\n");
+			File(
+			    "CMakePresets.json",
+			    R"({"version":3,"configurePresets":[)"
+			    R"({"name":"debug","generator":"Ninja","cacheVariables":{"CMAKE_BUILD_TYPE":"Debug"}},)"
+			    R"({"name":"custom","generator":"Ninja","cacheVariables":{"CMAKE_BUILD_TYPE":"Profile"}}]})");
+		}
+
+		auto Sync(const anpcx::BuildOptions& options)
+		{
+			const auto& all = anpcx::DefaultComponents();
+			return anpcx::SynchronizeProject(all, *anpcx::FindProject(all, Root()), options);
+		}
+	};
+}
+
+TEST_F(PlannerWithConan, GivenAPresetWhenSyncedThenTheDependenciesAreTheOnesABuildPrepares)
+{
+	// Given
+	const anpcx::BuildOptions options{ .preset = "debug", .toolOutput = anpcx::OutputRouting::Stderr };
+	const auto& all = anpcx::DefaultComponents();
+
+	// When
+	const auto synced = Sync(options);
+	const auto built = anpcx::Build(all, *anpcx::FindProject(all, Root()), options);
+
+	// Then
+	ASSERT_TRUE(synced.has_value()) << synced.error().message;
+	ASSERT_TRUE(built.has_value()) << built.error().message;
+	const auto done = synced->value_or(anpcx::Synchronized{});
+	EXPECT_EQ(done.buildType, anpcx::BuildType::Debug);
+	EXPECT_EQ(CallCount(), 1) << "the build reuses what sync prepared";
+}
+
+TEST_F(PlannerWithConan, GivenAPresetWhoseBuildTypeCannotBeMatchedWhenSyncedThenOneMustBeNamed)
+{
+	// Given
+	const anpcx::BuildOptions custom{ .preset = "custom" };
+	const anpcx::BuildOptions unknown{ .preset = "missing" };
+	const anpcx::BuildOptions named{ .configuration = { .buildType = anpcx::BuildType::Debug }, .preset = "custom" };
+
+	// When
+	const auto refused = Sync(custom);
+	const auto unread = Sync(unknown);
+	const auto accepted = Sync(named);
+	const auto& all = anpcx::DefaultComponents();
+	fs::remove_all(Root() / ".anpcx");
+	const auto built = anpcx::Build(all, *anpcx::FindProject(all, Root()), custom);
+
+	// Then
+	ASSERT_FALSE(refused.has_value());
+	EXPECT_TRUE(refused.error().message.contains("CMAKE_BUILD_TYPE=Profile"));
+	ASSERT_FALSE(unread.has_value());
+	EXPECT_TRUE(unread.error().message.contains("cannot be read"));
+	EXPECT_TRUE(accepted.has_value()) << accepted.error().message;
+	EXPECT_FALSE(built.has_value());
+	EXPECT_FALSE(fs::exists(Root() / ".anpcx"));
+}
+
+TEST_F(PlannerWithConan, GivenAConfiguredDirectoryWithDependenciesWhenOfflineThenRefuses)
+{
+	// Given
+	const auto& all = anpcx::DefaultComponents();
+	const anpcx::BuildOptions own{ .buildDirectory = Root() / "out", .toolOutput = anpcx::OutputRouting::Stderr };
+	ASSERT_TRUE(anpcx::Build(all, *anpcx::FindProject(all, Root()), own).has_value());
+	fs::remove(Root() / "out/anpcx-configure.stamp");
+	auto offline = own;
+	offline.policies.network = anpcx::NetworkPolicy::Offline;
+
+	// When
+	const auto online = anpcx::Build(all, *anpcx::FindProject(all, Root()), own);
+	const auto built = anpcx::Build(all, *anpcx::FindProject(all, Root()), offline);
+	const auto synced = Sync({ .components = { .provider = "none" } });
+
+	// Then
+	EXPECT_TRUE(online.has_value()) << online.error().message;
+	EXPECT_TRUE(synced.has_value()) << synced.error().message;
+	ASSERT_FALSE(built.has_value());
+	EXPECT_EQ(built.error().kind, anpcx::ErrorKind::NotImplemented);
 }

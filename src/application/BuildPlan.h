@@ -20,7 +20,7 @@ namespace anpcx
 		GeneratorSelection generator;
 		std::filesystem::path compiler; /**< single files only; a build system chooses its own */
 		CacheSelection cache;
-		BuildConfiguration configuration; /**< with the build type resolved */
-		std::vector<std::string> notes;   /**< what was decided that the user should know */
+		BuildOptions options;           /**< as asked, with the build type resolved */
+		std::vector<std::string> notes; /**< what was decided that the user should know */
 	};
 }

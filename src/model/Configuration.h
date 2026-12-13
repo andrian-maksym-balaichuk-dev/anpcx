@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 #include <cstdint>
 #include <string_view>
 
@@ -12,7 +13,9 @@ namespace anpcx
 	{
 		Default,
 		Debug,
-		Release
+		Release,
+		RelWithDebInfo,
+		MinSizeRel
 	};
 
 	/**
@@ -41,11 +44,15 @@ namespace anpcx
 	 */
 	[[nodiscard]] constexpr std::string_view ToString(const BuildType type)
 	{
-		if (type == BuildType::Default)
+		switch (type)
 		{
-			return "";
+		case BuildType::Default: return "";
+		case BuildType::Debug: return "Debug";
+		case BuildType::Release: return "Release";
+		case BuildType::RelWithDebInfo: return "RelWithDebInfo";
+		case BuildType::MinSizeRel: return "MinSizeRel";
+		default: assert(false); return "";
 		}
-		return (type == BuildType::Debug) ? "Debug" : "Release";
 	}
 
 	/**
