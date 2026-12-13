@@ -60,6 +60,10 @@ namespace anpcx
 			{
 				options.isCheckOnly = true;
 			}
+			else if (argument == "--all")
+			{
+				options.isEverything = true;
+			}
 			else if (argument == "--build")
 			{
 				options.isBuildWanted = true;

@@ -358,6 +358,12 @@ namespace anpcx
 				target.type = found->second;
 				return true;
 			}
+			if (key == "test")
+			{
+				const auto isTest = node.value_exact<bool>();
+				target.isTest = isTest.value_or(false);
+				return isTest.has_value();
+			}
 			if (key == "sources")
 			{
 				const auto paths = ProjectPaths(node);
@@ -399,6 +405,10 @@ namespace anpcx
 			if (isInterface && hasOwn)
 			{
 				return FailAt(node, std::format("target {}: an interface library takes only interface- settings", name));
+			}
+			if (target.isTest && (target.type != TargetType::Executable))
+			{
+				return FailAt(node, std::format("target {}: only an executable can be a test", name));
 			}
 			manifest.targets.push_back(std::move(target));
 			return {};

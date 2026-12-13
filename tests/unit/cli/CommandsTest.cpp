@@ -1,4 +1,5 @@
 #include <cli/Commands.h>
+#include <platform/Environment.h>
 
 #include <TestSupport.h>
 
@@ -618,13 +619,28 @@ TEST_F(Commands, GivenASkippedDirectoryUnderSrcWhenInitializedThenOnlyTheScanned
 	Succeeds({ "build" });
 }
 
-TEST_F(Commands, GivenAMesonProjectWhenInitializedThenItIsRefused)
+TEST_F(Commands, GivenACMakeProjectWhenInitializedThenItIsAdoptedWithoutReconfiguring)
 {
 	// Given
-	File("old/meson.build", "project('x', 'cpp')\n");
+	CMakeApp();
+	Succeeds({ "build" });
 
 	// When
-	Fails({ "init", "old" }, anpcx::ErrorKind::Environment);
+	Succeeds({ "init" });
+	const auto rebuilt = Succeeds({ "build" });
+
+	// Then
+	EXPECT_TRUE(anpcx::ReadFile("anpcx.toml").value_or("").contains("mode = \"legacy\""));
+	EXPECT_TRUE(rebuilt.contains("configure skipped")) << rebuilt;
+}
+
+TEST_F(Commands, GivenAMakefileProjectWhenInitializedThenItIsRefused)
+{
+	// Given
+	File("old/Makefile", "all:\n");
+
+	// When
+	Fails({ "init", "old" }, anpcx::ErrorKind::NotImplemented);
 
 	// Then
 	EXPECT_FALSE(fs::exists("old/anpcx.toml"));
@@ -733,4 +749,32 @@ TEST_F(Commands, GivenAnotherProvidersLockfileWhenLockingThenItIsKept)
 	// Then
 	EXPECT_EQ(anpcx::ReadFile("anpcx.lock"), other);
 	EXPECT_TRUE(fs::exists("anpcx.conan.lock"));
+}
+
+TEST_F(Commands, GivenTwoCompilersWhenSwitchingAndCleaningThenOnlyTheCurrentOneIsRemoved)
+{
+	// Given
+	File("anpcx.toml", "[project]\nname = \"x\"\n[target.x]\nsources = [\"x.cpp\"]\ntest = true\n");
+	File("x.cpp", "int main() {}\n");
+	const auto first = anpcx::GetEnvironment("CXX");
+	Succeeds({ "test" });
+	const auto wrapper = Root() / "wrapper-c++";
+	File("wrapper-c++", "#!/bin/sh\nexec c++ \"$@\"\n");
+	fs::permissions(wrapper, fs::perms::owner_all);
+	SetEnvironment("CXX", wrapper.string());
+
+	// When
+	Succeeds({ "build" });
+	const auto again = Succeeds({ "build" });
+	Succeeds({ "clean" });
+	const auto left = std::distance(fs::directory_iterator{ ".anpcx/build" }, fs::directory_iterator{});
+	SetEnvironment("CXX", first.empty() ? std::nullopt : std::optional{ first });
+	const auto kept = Succeeds({ "build" });
+
+	// Then
+	EXPECT_TRUE(again.contains("configure skipped")) << again;
+	EXPECT_EQ(left, 1);
+	EXPECT_TRUE(kept.contains("configure skipped")) << kept;
+	Succeeds({ "clean", "--all" });
+	EXPECT_FALSE(fs::exists(".anpcx/build"));
 }

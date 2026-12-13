@@ -51,7 +51,7 @@ namespace anpcx
 				               .isCacheOffInManifest = manifest && (manifest->cache == CachePolicy::Disabled) && isCacheInstalled,
 				               .manifestGenerator = manifest ? manifest->generator : std::string{},
 				               .isUnlocked = (plan.provider != nullptr) && (plan.provider->lock != nullptr) &&
-				                   !fs::exists(project.root / "anpcx.lock"),
+				                   !fs::exists(LockfileOf(*plan.provider, project.root / "anpcx.lock")),
 				               .jobs = (jobs == Jobs::Automatic) ? static_cast<long>(std::thread::hardware_concurrency()) :
 				                                                   static_cast<long>(std::to_underlying(jobs)),
 				               .memoryKib = PhysicalMemoryKib() };

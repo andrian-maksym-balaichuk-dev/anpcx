@@ -80,24 +80,10 @@ namespace anpcx
 
 		constexpr std::size_t IdentityLength{ 8 };
 
-		constexpr std::string_view IdentityFile{ "anpcx-identity" };
+		constexpr std::string_view GeneratorFile{ "anpcx-generator" };
 
-		// What tells one build environment from another: the compiler, the target platform and the named components.
-		std::string Identity(const Project& project, const BuildOptions& options)
-		{
-			const auto isNativeBesideLegacy = project.IsGenerated() && !project.markers.empty();
-			std::string identity;
-			for (const auto& part :
-			     { std::string{ isNativeBesideLegacy ? "native" : "" }, GetEnvironment("CC"), GetEnvironment("CXX"),
-			       UserToolchain(project, options).string(), options.components.provider, options.components.generator })
-			{
-				identity += part + '\n';
-			}
-			return identity;
-		}
-
-		// The first environment keeps the plain directory; another one gets its own, so that switching keeps both.
-		fs::path BuildDirectory(const Project& project, const BuildOptions& options)
+		// One directory per build type or preset in each environment; another generator gets its own beside it.
+		fs::path BuildDirectory(const Project& project, const BuildOptions& options, const std::string_view generator)
 		{
 			if (!options.buildDirectory.empty())
 			{
@@ -108,23 +94,16 @@ namespace anpcx
 			{
 				name = "preset-" + options.preset;
 			}
-			name = name.empty() ? "default" : name;
-			const auto identity = Identity(project, options);
-			const auto recorded = ReadFile(project.state / "build" / name / IdentityFile);
-			if (recorded && (*recorded != identity))
+			name = (name.empty() ? "default" : name) + options.environment;
+			if (generator.empty())
 			{
-				name += "-" + Sha256(identity).substr(0, IdentityLength);
+				return project.state / "build" / name;
 			}
-			return project.state / "build" / name;
-		}
-
-		// Native builds of different environments generate different build files.
-		std::string GeneratedName(const Project& project, const BuildOptions& options)
-		{
-			const auto identity = Identity(project, options);
-			const auto isSwitched =
-			    BuildDirectory(project, options).filename().string().ends_with(Sha256(identity).substr(0, IdentityLength));
-			return isSwitched ? "gen-" + Sha256(identity).substr(0, IdentityLength) : "gen";
+			const auto own = project.state / "build" / (name + "-" + Sha256(std::string{ generator }).substr(0, IdentityLength));
+			std::error_code error;
+			const auto recorded = ReadFile(project.state / "build" / name / GeneratorFile);
+			const auto isShared = !fs::exists(own, error) && (!recorded || (*recorded == generator));
+			return isShared ? project.state / "build" / name : own;
 		}
 
 		Result<> PrepareDirectories(const Session& session)
@@ -400,9 +379,7 @@ namespace anpcx
 			auto source = session.project.root;
 			if (session.project.IsGenerated())
 			{
-				ANPCX_TRY(
-				    generated,
-				    GenerateCMakeLists(session.project, dependencies.targets, GeneratedName(session.project, session.options)));
+				ANPCX_TRY(generated, GenerateCMakeLists(session.project, dependencies.targets, "gen" + session.options.environment));
 				source = generated;
 			}
 			const auto arguments = ConfigureArguments(session, source, dependencies);
@@ -453,9 +430,7 @@ namespace anpcx
 			auto source = session.project.root;
 			if (session.project.IsGenerated())
 			{
-				ANPCX_TRY(
-				    generated,
-				    GenerateCMakeLists(session.project, dependencies.targets, GeneratedName(session.project, session.options)));
+				ANPCX_TRY(generated, GenerateCMakeLists(session.project, dependencies.targets, "gen" + session.options.environment));
 				source = generated;
 			}
 			const auto arguments = ConfigureArguments(session, source, dependencies);
@@ -627,8 +602,8 @@ namespace anpcx
 	PackageNeeds CMakeSystem::DescribePackages(const Project& project, const BuildOptions& options)
 	{
 		const auto preset = options.preset.empty() ? std::nullopt : ResolvePreset(project.root, options.preset);
-		PackageNeeds needs{ .directory = project.state,
-			                .buildDirectory = BuildDirectory(project, options),
+		PackageNeeds needs{ .directory = EnvironmentState(project.state, options.environment),
+			                .buildDirectory = BuildDirectory(project, options, options.components.generator),
 			                .lockfile = project.root / "anpcx.lock",
 			                .integration = ToolchainRequest{ .user = UserToolchain(project, options),
 			                                                 .preset = options.preset,
@@ -679,11 +654,13 @@ namespace anpcx
 		{
 			return Fail("cmake not found on PATH");
 		}
+		const auto* const planned = std::get_if<RegisteredGenerator>(&request.generator);
+		const auto generator = (planned != nullptr) ? std::string{ planned->name } : options.components.generator;
 		Session session{ .project = project,
 			             .options = options,
 			             .request = request,
 			             .cmake = *cmake,
-			             .directory = BuildDirectory(project, options),
+			             .directory = BuildDirectory(project, options, generator),
 			             .isOwned = options.buildDirectory.empty() };
 		ANPCX_CHECK(PrepareDirectories(session));
 		session.cache = ReadFile(session.directory / "CMakeCache.txt").value_or("");
@@ -693,9 +670,13 @@ namespace anpcx
 		BuildResult report{ .buildDirectory = session.directory, .isUserConfigured = session.isUserConfigured };
 		auto needs = DescribePackages(project, options);
 		needs.isUserConfigured = session.isUserConfigured;
-		if (session.isOwned && !options.isExplainOnly && !fs::exists(session.directory / IdentityFile))
+		if (session.isOwned && !options.isExplainOnly)
 		{
-			ANPCX_CHECK(WriteFile(session.directory / IdentityFile, Identity(project, options)));
+			ANPCX_CHECK(WriteFile(session.directory / EnvironmentRecord, options.identity));
+			if (!fs::exists(session.directory / GeneratorFile))
+			{
+				ANPCX_CHECK(WriteFile(session.directory / GeneratorFile, generator));
+			}
 		}
 		ANPCX_TRY(dependencies, request.packages(needs));
 		if (options.isExplainOnly)

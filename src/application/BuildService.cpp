@@ -85,6 +85,7 @@ namespace anpcx
 			inUse = std::move(cache);
 			ANPCX_TRY(own, FileLock::Acquire(project->state / "lock"));
 			lock = std::move(own);
+			ANPCX_CHECK(RecordEnvironment(*project, plan.options));
 		}
 		ANPCX_TRY(result, plan.system->build(request));
 		if (inUse)

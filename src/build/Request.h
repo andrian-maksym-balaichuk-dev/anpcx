@@ -48,6 +48,8 @@ namespace anpcx
 	{
 		ComponentChoice components;
 		BuildOwner mode{ BuildOwner::Unspecified }; /**< --mode: which build description this command uses */
+		std::string identity;    /**< what tells this environment from another; filled when the build is planned */
+		std::string environment; /**< directory suffix of the environment; empty for the project's first one */
 		BuildConfiguration configuration;
 		BuildPolicies policies;
 		std::string preset;

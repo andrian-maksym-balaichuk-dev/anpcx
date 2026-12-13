@@ -85,6 +85,24 @@ namespace anpcx
 	MakePrepareRequest(const BuildSource& source, const ProviderEntry& provider, const BuildOptions& options, const PackageNeeds& needs);
 
 	/**
+	 * @brief Notes the environment a project is first built or synchronized in. Call under the project lock.
+	 *
+	 * @param project The project.
+	 * @param options The planned options.
+	 * @return An error when it cannot be written.
+	 */
+	[[nodiscard]] Result<> RecordEnvironment(const Project& project, const BuildOptions& options);
+
+	/**
+	 * @brief The lockfile a provider uses: anpcx.lock, or one of its own when another provider wrote that.
+	 *
+	 * @param provider The provider.
+	 * @param shared Where anpcx.lock is; may be empty.
+	 * @return The file.
+	 */
+	[[nodiscard]] std::filesystem::path LockfileOf(const ProviderEntry& provider, const std::filesystem::path& shared);
+
+	/**
 	 * @brief Selects and validates what every command on a project shares. Looks no tools up.
 	 *
 	 * @param components The registry.

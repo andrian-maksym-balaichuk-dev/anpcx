@@ -1,6 +1,7 @@
 #include <application/Planner.h>
 
 #include <artifact/Cache.h>
+#include <build/Definition.h>
 #include <core/Hash.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
@@ -16,6 +17,7 @@ namespace anpcx
 	namespace
 	{
 		namespace fs = std::filesystem;
+		constexpr std::size_t EnvironmentLength{ 8 };
 
 		bool IsBuildSystem(const SystemEntry& system)
 		{
@@ -548,24 +550,21 @@ namespace anpcx
 		return needsOne ? BuildType::Release : BuildType::Default;
 	}
 
-	namespace
+	// anpcx.lock stays with whoever wrote it; another provider's resolution goes beside it.
+	fs::path LockfileOf(const ProviderEntry& provider, const fs::path& shared)
 	{
-		// anpcx.lock stays with whoever wrote it; another provider's resolution goes beside it.
-		fs::path LockfileFor(const ProviderEntry& provider, const fs::path& shared)
+		if (shared.empty() || (provider.ownsLockfile == nullptr))
 		{
-			if (shared.empty() || (provider.ownsLockfile == nullptr))
-			{
-				return shared;
-			}
-			auto own = shared.parent_path() / ("anpcx." + std::string{ provider.descriptor.id.value } + ".lock");
-			std::error_code error;
-			if (fs::exists(own, error))
-			{
-				return own;
-			}
-			const auto text = ReadFile(shared);
-			return (!text || provider.ownsLockfile(*text)) ? shared : own;
+			return shared;
 		}
+		auto own = shared.parent_path() / ("anpcx." + std::string{ provider.descriptor.id.value } + ".lock");
+		std::error_code error;
+		if (fs::exists(own, error))
+		{
+			return own;
+		}
+		const auto text = ReadFile(shared);
+		return (!text || provider.ownsLockfile(*text)) ? shared : own;
 	}
 
 	PrepareRequest
@@ -582,7 +581,7 @@ namespace anpcx
 			                    .buildDirectory = needs.buildDirectory,
 			                    .directory = needs.directory,
 			                    .output = needs.directory / "deps" / provider.descriptor.id.value / ToString(buildType),
-			                    .lockfile = LockfileFor(provider, needs.lockfile),
+			                    .lockfile = LockfileOf(provider, needs.lockfile),
 			                    .buildType = buildType,
 			                    .standard = needs.standard,
 			                    .integration = needs.integration,
@@ -691,6 +690,87 @@ namespace anpcx
 		}
 	}
 
+	namespace
+	{
+		// The installation behind a compiler name, so that "clang" and its full path are one environment. Content
+		// is left out: an upgrade in place is the configure record's to notice.
+		std::string Installation(const std::string& name)
+		{
+			const auto found = Which(name);
+			std::error_code error;
+			const auto canonical = found ? fs::weakly_canonical(*found, error) : fs::path{};
+			return (found && !error) ? canonical.string() : name;
+		}
+
+		// What a build's environment is made of. Sources, build targets and plain definitions are not part of it.
+		std::string Identity(const BuildPlan& plan)
+		{
+			const auto& options = plan.options;
+			const auto& project = *ProjectOf(plan.source);
+			std::string identity;
+			const auto add = [&](const std::string_view name, const std::string_view value) {
+				if (!value.empty())
+				{
+					identity.append(name).append("=").append(value).append("\n");
+				}
+			};
+			add("mode", (project.IsGenerated() && !project.markers.empty()) ? "native" : "");
+			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
+			{
+				const auto named = GetEnvironment(variable);
+				add(variable, Installation(named.empty() ? std::string{ fallback } : named));
+			}
+			for (const auto name : plan.system->descriptor.targetDefinitions)
+			{
+				add(name, DefinedValue(options, name).value_or(""));
+				add(name, GetEnvironment(std::string{ name }));
+			}
+			for (const auto* const variable : { "SDKROOT", "DEVELOPER_DIR" })
+			{
+				add(variable, GetEnvironment(variable));
+			}
+			if (plan.provider == nullptr)
+			{
+				return identity;
+			}
+			const auto& descriptor = plan.provider->descriptor;
+			add("provider", descriptor.id.value);
+			for (const auto name : descriptor.buildVariables) { add(name, GetEnvironment(std::string{ name })); }
+			if (!project.manifest)
+			{
+				return identity;
+			}
+			if (const auto own = project.manifest->providers.find(std::string{ descriptor.id.value });
+			    own != project.manifest->providers.end())
+			{
+				for (const auto& [key, values] : own->second)
+				{
+					for (const auto& value : values) { add(key, value); }
+				}
+			}
+			return identity;
+		}
+
+		// The first environment of a project keeps the plain directories; every other one gets a suffix.
+		void NameEnvironment(const Project& project, BuildPlan& plan)
+		{
+			auto& options = plan.options;
+			options.identity = Identity(plan);
+			const auto first = ReadFile(project.state / "environment");
+			if (first && (*first != options.identity))
+			{
+				options.environment = "-" + Sha256(options.identity).substr(0, EnvironmentLength);
+			}
+		}
+	}
+
+	Result<> RecordEnvironment(const Project& project, const BuildOptions& options)
+	{
+		const auto file = project.state / "environment";
+		std::error_code error;
+		return fs::exists(file, error) ? Result<>{} : WriteFile(file, options.identity);
+	}
+
 	Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& asked)
 	{
 		if (project.manifest)
@@ -705,8 +785,10 @@ namespace anpcx
 			            .system = system,
 			            .options = options };
 		ANPCX_CHECK(ChooseProvider(components, project, options, plan));
+		NameEnvironment(project, plan);
 		// Refused here, before anything is written.
-		const auto needs = (system->describePackages != nullptr) ? system->describePackages(project, options) : PackageNeeds{};
+		const auto needs =
+		    (system->describePackages != nullptr) ? system->describePackages(project, plan.options) : PackageNeeds{};
 		if (!needs.buildTypeConflict.empty())
 		{
 			return Fail(needs.buildTypeConflict, ErrorKind::Usage);

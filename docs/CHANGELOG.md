@@ -1,7 +1,10 @@
 # Changelog
 
 ## 0.1.0 (unreleased)
-- `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings.
+- `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings, and
+  `test = true` for `anpcx test`.
+- `anpcx init` in a CMake or Meson project adds an `anpcx.toml` beside it, and the project builds as before.
+- Changed: `anpcx clean` removes the current environment's build directories; `--all` removes every one.
 - Added `[project] mode`, `--mode` and `[package] dependencies`: who describes the build and who the dependencies.
 - Changed: a switched compiler, toolchain, provider, generator or mode builds in its own directory, and another
   provider's `anpcx.lock` is kept. Cached Conan environments are prepared once again after the upgrade.

@@ -10,6 +10,7 @@
 #include <application/SyncService.h>
 #include <application/ToolchainService.h>
 #include <artifact/Cache.h>
+#include <build/Definition.h>
 #include <composition/Registry.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
@@ -71,7 +72,7 @@ namespace anpcx
 
 usage: anpcx <command> [options]
 
-  init [name]            create anpcx.toml: for the sources that are there, or a new src/main.cpp;
+  init [name]            create anpcx.toml: beside existing build files, for loose sources, or a new src/main.cpp;
                          --provider is kept in it
   inspect                describe the project without running anything
   plan                   show what `build` would use, without running it
@@ -104,6 +105,7 @@ options:
   --preset <name>        CMake configure preset
   --build-dir <dir>      use your own build directory (never wiped)
   --target <name>        build or run one target
+  --all                  clean: every environment's build directories, not only the current one
   --mode legacy|native   build with the project's own build files, or natively from anpcx.toml
   --provider <name>      package manager (see `anpcx support`), or none: leave them to the build
   --system <name>        cmake or meson
@@ -157,12 +159,36 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return line("sources", layout.sources, "src") + line("include", layout.include, "include");
 		}
 
+		// Adopted as it is: the project's own files keep building it, and nothing of theirs changes.
+		Result<int> Adopt(const fs::path& directory, const std::string& name, const std::string& package)
+		{
+			const auto around = FindProject(DefaultComponents(), directory);
+			if (around && (around->root != fs::weakly_canonical(directory)) && (around->root != directory))
+			{
+				return Fail("this is part of the project in " + around->root.string() + "; run `anpcx init` there");
+			}
+			ANPCX_CHECK(WriteFile(
+			    directory / "anpcx.toml",
+			    "[project]\nname = \"" + name + "\"\nmode = \"legacy\"\n" + (package.empty() ? "" : "\n" + package)));
+			std::println("created {}; the project's own build files still build it", (directory / "anpcx.toml").string());
+			return 0;
+		}
+
+		// The name of a directory, with what a project name cannot hold replaced.
+		std::string NameOf(const fs::path& directory)
+		{
+			auto name = directory.filename().string();
+			for (auto& c : name) { c = IsValidName(std::string{ 'a', c }) ? c : '-'; }
+			return IsValidName(name) ? name : "project";
+		}
+
 		Result<int> Init(const Options& options, CliCommand /*command*/)
 		{
 			const auto operands = Operands(options);
 			const auto current = fs::current_path();
-			const auto directory = operands.empty() ? current : current / operands.front();
-			const auto name = operands.empty() ? current.filename().string() : operands.front();
+			const auto isHereNamed = operands.empty() || (operands.front() == ".");
+			const auto directory = isHereNamed ? current : current / operands.front();
+			const auto name = isHereNamed ? NameOf(current) : operands.front();
 			if (!IsValidName(name))
 			{
 				return Fail("'" + name + "' is not a valid project name; use `anpcx init <name>`", ErrorKind::Usage);
@@ -183,17 +209,22 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				    ErrorKind::Usage);
 			}
 			const auto package = provider.empty() ? std::string{} : "[package]\nprovider = \"" + provider + "\"\n\n";
-			std::vector<std::string_view> buildFiles{ "anpcx.toml" };
-			for (const auto& system : DefaultComponents().systems)
+			if (fs::exists(directory / "anpcx.toml"))
 			{
-				buildFiles.insert(buildFiles.end(), system.descriptor.markers.begin(), system.descriptor.markers.end());
+				return Fail("anpcx.toml already exists; `anpcx build` works as it is");
 			}
-			for (const auto file : buildFiles)
+			const auto isHere = [&](const std::string_view file) { return fs::exists(directory / file); };
+			const auto hasBuild = std::ranges::any_of(DefaultComponents().systems, [&](const SystemEntry& system) {
+				return std::ranges::any_of(system.descriptor.markers, isHere);
+			});
+			if (hasBuild)
 			{
-				if (fs::exists(directory / file))
-				{
-					return Fail(std::string{ file } + " already exists; `anpcx build` works as it is");
-				}
+				return Adopt(directory, name, package);
+			}
+			if (const auto* const found = std::ranges::find_if(UnsupportedBuildFiles, isHere);
+			    found != UnsupportedBuildFiles.end())
+			{
+				return Fail(std::string{ *found } + " builds this project, and anpcx cannot drive it yet", ErrorKind::NotImplemented);
 			}
 			SourceLayout layout;
 			if (fs::is_directory(directory))
@@ -538,8 +569,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			std::print("{}", text);
 			if (command == CliCommand::Why)
 			{
-				const auto* const lockfile = fs::exists(project.root / "anpcx.lock") ? " with anpcx.lock" : "";
-				std::println("resolved by {}{}", found->provider, lockfile);
+				auto lockfile = "anpcx." + options.build.components.provider + ".lock";
+				lockfile = fs::exists(project.root / lockfile) ? lockfile : "anpcx.lock";
+				const auto with = fs::exists(project.root / lockfile) ? " with " + lockfile : std::string{};
+				std::println("resolved by {}{}", found->provider, with);
 			}
 			return 0;
 		}
@@ -554,13 +587,36 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			ANPCX_CHECK(PrepareState(project));
 			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock")); // waits for a running build
 			static_cast<void>(lock);                                    // held to the end of the scope
+			const auto builds = project.state / "build";
+			std::vector<fs::path> doomed;
 			std::error_code error;
-			fs::remove_all(project.state / "build", error);
-			if (error)
+			if (options.isEverything)
 			{
-				return Fail("cannot clean: " + error.message());
+				doomed.push_back(builds);
 			}
-			std::println("removed {}", (project.state / "build").string());
+			else
+			{
+				// Only the directories of the environment a build would use now; no tool is needed to tell.
+				ANPCX_TRY(plan, Resolve(DefaultComponents(), project, options.build));
+				for (fs::directory_iterator it{ builds, error }, end; !error && (it != end); it.increment(error))
+				{
+					const auto record = ReadFile(it->path() / EnvironmentRecord);
+					if (record ? (*record == plan.options.identity) : plan.options.environment.empty())
+					{
+						doomed.push_back(it->path());
+					}
+				}
+			}
+			for (const auto& directory : doomed)
+			{
+				fs::remove_all(directory, error);
+				if (error)
+				{
+					return Fail("cannot clean: " + error.message());
+				}
+				std::println("removed {}", directory.string());
+			}
+			fs::remove(builds, error); // only when nothing is left in it
 			return 0;
 		}
 
@@ -639,9 +695,12 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("usage: anpcx profile build", ErrorKind::Usage);
 			}
 			ANPCX_TRY(project, CurrentProject(options));
-			if ((command == CliCommand::Test) && project.IsGenerated())
+			const auto hasTest = [](const Manifest& manifest) {
+				return std::ranges::any_of(manifest.targets, &Target::isTest);
+			};
+			if ((command == CliCommand::Test) && project.IsGenerated() && !hasTest(project.manifest.value_or(Manifest{})))
 			{
-				return Fail("tests are not supported for anpcx.toml projects yet", ErrorKind::NotImplemented);
+				return Fail("anpcx.toml has no test; set test = true on an executable target", ErrorKind::NotImplemented);
 			}
 			const auto& components = DefaultComponents();
 			ANPCX_TRY(plan, MakePlan(components, project, options.build));
@@ -763,6 +822,16 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			const auto hasBenchOption = options.runs || options.warmup || !options.scenario.empty() ||
 			    !options.save.empty() || !options.baseline.empty();
+			const auto isWithoutProject = (name == "support") || (name == "version") || (name == "init") ||
+			    ((name == "run") && (options.words.size() > 1));
+			if ((options.build.mode != BuildOwner::Unspecified) && isWithoutProject)
+			{
+				return Fail("--mode applies to commands on a project", ErrorKind::Usage);
+			}
+			if (options.isEverything && (name != "clean"))
+			{
+				return Fail("--all only applies to `anpcx clean`", ErrorKind::Usage);
+			}
 			if ((hasBenchOption && (name != "bench")) || (options.isBuildWanted && (name != "optimize")) ||
 			    (options.isGlobal && (name != "toolchain")))
 			{

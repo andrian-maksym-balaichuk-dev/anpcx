@@ -35,6 +35,10 @@ namespace anpcx
 				GeneratorBinding{ .id = { "ninja-multi" }, .name = "Ninja Multi-Config" },
 				GeneratorBinding{ .id = { "makefiles" }, .name = "Unix Makefiles" }
 			};
+			static constexpr std::array<std::string_view, 8> TargetDefinitions{
+				"CMAKE_C_COMPILER",       "CMAKE_CXX_COMPILER", "CMAKE_TOOLCHAIN_FILE",    "CMAKE_SYSTEM_NAME",
+				"CMAKE_SYSTEM_PROCESSOR", "CMAKE_OSX_SYSROOT",  "CMAKE_OSX_ARCHITECTURES", "VCPKG_TARGET_TRIPLET"
+			};
 			SystemDescriptor descriptor;
 			descriptor.id = { "cmake" };
 			descriptor.name = "CMake";
@@ -43,6 +47,7 @@ namespace anpcx
 			descriptor.markers = Markers;
 			descriptor.generators = Generators;
 			descriptor.generatorVariable = "CMAKE_GENERATOR";
+			descriptor.targetDefinitions = TargetDefinitions;
 			descriptor.consumes = IntegrationKind::Toolchain;
 			descriptor.traits = { SystemTrait::Presets, SystemTrait::AnyGenerator, SystemTrait::GeneratedProject };
 			return descriptor;

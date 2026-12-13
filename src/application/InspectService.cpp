@@ -72,9 +72,8 @@ namespace anpcx
 				facts.notes.emplace_back(provider.note);
 			}
 		}
-		constexpr std::array<std::string_view, 5> Unsupported{ "Makefile", "MODULE.bazel", "xmake.lua", "configure.ac", "BUILD.gn" };
 		out["packageManifests"] = ExistingFiles(root, manifests);
-		out["unsupportedBuildSystems"] = ExistingFiles(root, Unsupported);
+		out["unsupportedBuildSystems"] = ExistingFiles(root, UnsupportedBuildFiles);
 		out["presets"] = facts.presets;
 		out["buildDirectories"] = facts.buildDirectories;
 		out["gitSubmodules"] = fs::exists(root / ".gitmodules");

@@ -202,6 +202,18 @@ namespace anpcx
 					settings += commands;
 				}
 			}
+			// Only with a test, so that other projects generate what they did before.
+			if (std::ranges::any_of(manifest.targets, &Target::isTest))
+			{
+				settings += "enable_testing()\n";
+				for (const auto& target : manifest.targets)
+				{
+					if (target.isTest)
+					{
+						settings += "add_test(NAME " + Quote(target.name) + " COMMAND " + Quote(target.name) + ")\n";
+					}
+				}
+			}
 			return declarations + settings;
 		}
 	}

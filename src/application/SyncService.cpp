@@ -85,6 +85,7 @@ namespace anpcx
 		ANPCX_CHECK(PrepareState(project));
 		ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
 		static_cast<void>(lock); // held to the end of the scope
+		ANPCX_CHECK(RecordEnvironment(project, resolution.plan.options));
 		ANPCX_TRY(synced, resolution.plan.provider->sync(resolution.request));
 		if (!synced)
 		{
@@ -154,6 +155,7 @@ namespace anpcx
 		ANPCX_CHECK(PrepareState(project));
 		ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
 		static_cast<void>(lock); // held to the end of the scope
+		ANPCX_CHECK(RecordEnvironment(project, resolution.plan.options));
 		ANPCX_TRY(locked, resolution.plan.provider->lock({ .prepare = resolution.request, .pins = pins }));
 		return locked ? Lockfile{ locked->lockfile } : Lockfile{};
 	}

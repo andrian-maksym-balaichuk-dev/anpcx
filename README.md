@@ -58,7 +58,7 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 
 | Command | What it does |
 |---|---|
-| `init [name] [--provider id]` | `anpcx.toml` for the sources already there, or a new project with `src/main.cpp` |
+| `init [name] [--provider id]` | `anpcx.toml` beside existing CMake or Meson files or for loose sources, or a new project with `src/main.cpp` |
 | `inspect` | describe the project without running any of its code |
 | `plan` | show what `build` would use, without building |
 | `support` | list providers, build systems, generators, caches and compilers |
@@ -157,14 +157,19 @@ fmt = "*"
 
 Without `mode`, a project with its own build files is built from them; `--mode legacy|native` overrides it for one
 command. The environment a build was first made in uses `.anpcx/build/<type>`; another compiler, toolchain,
-provider, generator or mode gets a directory of its own. A second provider locks into `anpcx.<provider>.lock`.
+provider, its settings, generator or mode gets directories of its own, dependencies included. A second provider
+locks into `anpcx.<provider>.lock`. `anpcx clean` removes the build directories of the environment a build would
+use now, and `clean --all` every one; a `--build-dir` is never removed.
+
+`test = true` on an executable target makes `anpcx test` run it.
 
 ## Support
 
 | Area | State |
 |---|---|
 | CMake projects (incl. nested, presets, own build directory) | yes |
-| `anpcx.toml` projects, single C and C++ files | yes (executables only, no tests yet) |
+| `anpcx.toml` projects | yes: executables and libraries, tests of executables |
+| Single C and C++ files | yes |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; `conanfile.py` is not covered by tests |
 | vcpkg (`vcpkg.json`, `anpcx.toml`) | with CMake only; `vcpkg.json` projects have no `--offline` or `--refresh` |
 | Meson (`meson.build`) | with Conan or no dependencies; build, run, test |

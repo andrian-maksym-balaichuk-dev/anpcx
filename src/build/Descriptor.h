@@ -42,6 +42,7 @@ namespace anpcx
 	{
 		std::span<const GeneratorBinding> generators; /**< the registered ones it works with; the first is preferred */
 		std::string_view generatorVariable;           /**< environment that names one; may be empty */
+		std::span<const std::string_view> targetDefinitions; /**< definitions that choose compiler, platform or ABI */
 		IntegrationKind consumes{ IntegrationKind::Toolchain };
 		EnumSet<SystemTrait> traits;
 	};

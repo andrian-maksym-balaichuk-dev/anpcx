@@ -151,7 +151,9 @@ namespace anpcx
 
 	PackageNeeds MesonSystem::DescribePackages(const Project& project, const BuildOptions& options)
 	{
-		PackageNeeds needs{ .directory = project.state, .lockfile = project.root / "anpcx.lock", .integration = MachineFileRequest{} };
+		PackageNeeds needs{ .directory = EnvironmentState(project.state, options.environment),
+			                .lockfile = project.root / "anpcx.lock",
+			                .integration = MachineFileRequest{} };
 		if (project.manifest)
 		{
 			needs.settings = project.manifest->providers;
@@ -190,12 +192,16 @@ namespace anpcx
 			return Fail("a Meson project needs meson and ninja on PATH");
 		}
 		const std::string type{ ToString(options.configuration.buildType) };
-		BuildResult report{ .buildDirectory = options.buildDirectory.empty() ?
-			                    project.state / "build" / ("meson-" + (type.empty() ? std::string{ "default" } : type)) :
-			                    fs::absolute(options.buildDirectory) };
+		BuildResult report{ .buildDirectory = options.buildDirectory.empty() ? project.state / "build" /
+			                        ("meson-" + (type.empty() ? std::string{ "default" } : type) + options.environment) :
+			                                                                   fs::absolute(options.buildDirectory) };
 
 		report.isUserConfigured = !options.buildDirectory.empty() && fs::exists(report.buildDirectory / "build.ninja") &&
 		    !fs::exists(report.buildDirectory / "anpcx-configure.stamp");
+		if (options.buildDirectory.empty())
+		{
+			ANPCX_CHECK(WriteFile(report.buildDirectory / EnvironmentRecord, options.identity));
+		}
 		auto needs = DescribePackages(project, options);
 		needs.isUserConfigured = report.isUserConfigured;
 		ANPCX_TRY(dependencies, request.packages(needs));

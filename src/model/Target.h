@@ -37,6 +37,7 @@ namespace anpcx
 	{
 		std::string name;
 		TargetType type{ TargetType::Executable };
+		bool isTest{ false };             /**< an executable that `anpcx test` runs */
 		std::vector<std::string> sources; /**< files and directories, relative to the project */
 		std::vector<std::string> aliases;
 		Usage own;       /**< this target only */
