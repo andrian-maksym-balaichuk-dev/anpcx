@@ -23,7 +23,7 @@ namespace anpcx
 	 * @brief Looks for compilers on PATH and where Homebrew keeps LLVM. Runs each one found.
 	 *
 	 * @param components The registry.
-	 * @return One entry per installation.
+	 * @return One entry per compiler, version and directory the program really is in.
 	 */
 	[[nodiscard]] std::vector<Toolchain> DiscoverToolchains(const Components& components);
 

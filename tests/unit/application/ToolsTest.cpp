@@ -3,6 +3,7 @@
 #include <application/BenchmarkService.h>
 #include <application/Optimizer.h>
 #include <application/ToolchainService.h>
+#include <composition/Registry.h>
 
 TEST(Benchmark, GivenSamplesWhenSummarisedThenStatisticsAreExact)
 {
@@ -86,3 +87,27 @@ TEST(ToolchainSelection, GivenInstalledCompilersWhenSelectedThenTheNewestMatchWi
 	EXPECT_EQ(byPath.value().compiler, "gcc");
 	EXPECT_FALSE(anpcx::SelectToolchain(toolchains, "clang@2").has_value());
 }
+
+#ifndef _WIN32
+class Toolchains : public anpcx::test::SandboxTest
+{
+};
+
+TEST_F(Toolchains, GivenTheSameVersionInTwoDirectoriesWhenDiscoveredThenBothAreListedOnce)
+{
+	// Given
+	const std::string clang{ "echo '#define __clang__ 1'\necho '#define __clang_major__ 99'\necho '#define __clang_minor__ 0'\n" };
+	for (const auto* const directory : { "one", "two" })
+	{
+		anpcx::test::WriteTool(Root() / directory / "clang++", clang);
+		std::filesystem::create_symlink("clang++", Root() / directory / "clang++-99");
+	}
+	SetEnvironment("PATH", (Root() / "one").string() + ":" + (Root() / "two").string() + ":/bin:/usr/bin");
+
+	// When
+	const auto found = anpcx::DiscoverToolchains(anpcx::DefaultComponents());
+
+	// Then
+	EXPECT_EQ(std::ranges::count(found, "99.0", &anpcx::Toolchain::version), 2);
+}
+#endif

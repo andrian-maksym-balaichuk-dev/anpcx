@@ -170,7 +170,7 @@ namespace anpcx
 	std::vector<Toolchain> DiscoverToolchains(const Components& components)
 	{
 		std::vector<Toolchain> found;
-		std::set<std::string> seen; // one installation, however many names it has
+		std::set<std::pair<std::string, fs::path>> seen; // one installation, however many names it has
 		for (const auto& directory : Directories())
 		{
 			for (const auto& candidate : Candidates(directory))
@@ -182,7 +182,9 @@ namespace anpcx
 				}
 				const auto identity = Probe(components, *program);
 				const auto space = identity.find(' ');
-				if ((space != std::string::npos) && seen.insert(identity).second)
+				// The same version elsewhere is another installation: other target, SDK or patches.
+				std::error_code error;
+				if ((space != std::string::npos) && seen.emplace(identity, fs::canonical(*program, error).parent_path()).second)
 				{
 					found.push_back({ .compiler = identity.substr(0, space), .version = identity.substr(space + 1), .cxx = *program });
 				}
