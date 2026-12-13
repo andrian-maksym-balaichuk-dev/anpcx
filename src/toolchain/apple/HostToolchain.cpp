@@ -32,4 +32,6 @@ namespace anpcx
 		std::error_code error;
 		return std::filesystem::read_symlink("/var/db/xcode_select_link", error).string();
 	}
+
+	void UseInstalledToolchain() {}
 }

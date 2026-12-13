@@ -138,4 +138,10 @@ namespace anpcx
 	 * @return A value that changes with the switch; empty where there is none.
 	 */
 	[[nodiscard]] std::string SelectedToolchain();
+
+	/**
+	 * @brief Adds an installed toolchain that is not on PATH to this process's environment, so that every tool anpcx
+	 *        starts finds it as well. Only Windows has one; does nothing elsewhere or when none is found.
+	 */
+	void UseInstalledToolchain();
 }

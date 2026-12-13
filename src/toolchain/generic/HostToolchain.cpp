@@ -13,4 +13,6 @@ namespace anpcx
 	{
 		return {};
 	}
+
+	void UseInstalledToolchain() {}
 }

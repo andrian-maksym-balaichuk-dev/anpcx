@@ -165,6 +165,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		Result<int> Doctor(const Options& options, CliCommand /*command*/)
 		{
 			const auto& components = DefaultComponents();
+			EnsureCompiler(components, Language::Cxx);
 			const auto candidates = CompilerNames(components, Language::Cxx);
 			const auto found = std::ranges::find_if(candidates, [](const auto& name) { return Which(name).has_value(); });
 			const auto compiler = (found == candidates.end()) ? candidates.front() : *found;

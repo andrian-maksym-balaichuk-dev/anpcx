@@ -1,5 +1,6 @@
 #include <application/SupportService.h>
 
+#include <application/Planner.h>
 #include <platform/Process.h>
 
 #include <algorithm>
@@ -108,6 +109,7 @@ namespace anpcx
 
 	SupportReport DescribeSupport(const Components& components)
 	{
+		EnsureCompiler(components, Language::Cxx);
 		SupportReport report;
 		for (const auto& entry : components.providers)
 		{

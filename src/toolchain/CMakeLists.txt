@@ -1,11 +1,17 @@
-if(APPLE)
+if(WIN32)
+    set(host_toolchain windows)
+elseif(APPLE)
     set(host_toolchain apple)
 else()
     set(host_toolchain generic)
 endif()
 anpcx_add_module(toolchain Compiler.cpp Makefile.cpp drivers/gnu/GnuDriver.cpp drivers/msvc/MsvcDriver.cpp
+    drivers/msvc/VisualStudio.cpp
     ${host_toolchain}/HostToolchain.cpp)
 target_link_libraries(anpcx_toolchain PUBLIC anpcx::platform PRIVATE nlohmann_json::nlohmann_json)
+if(WIN32)
+    target_link_libraries(anpcx_toolchain PRIVATE advapi32)
+endif()
 # Registration order is identification order, the most specific first, and the order they are looked for in.
 add_subdirectory(compilers/appleclang)
 add_subdirectory(compilers/msvc)

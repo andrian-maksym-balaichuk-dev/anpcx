@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cstdlib>
 #include <system_error>
 
 namespace anpcx
@@ -31,17 +30,19 @@ namespace anpcx
 		std::vector<std::string> Variables()
 		{
 			std::vector<std::string> variables;
-			auto* const block = GetEnvironmentStringsA();
-			for (const char* entry = block; (entry != nullptr) && (*entry != '\0'); entry += variables.back().size() + 1)
+			auto* const block = GetEnvironmentStringsW();
+			for (const wchar_t* entry = block; (entry != nullptr) && (*entry != L'\0');)
 			{
-				variables.emplace_back(entry);
+				const std::wstring_view variable{ entry };
+				variables.push_back(Narrow(variable));
+				entry += variable.size() + 1;
 			}
-			FreeEnvironmentStringsA(block);
+			FreeEnvironmentStringsW(block);
 			return variables;
 		}
 
 		// Names are not case sensitive here.
-		std::string EnvironmentBlock(const Environment& added)
+		std::wstring EnvironmentBlock(const Environment& added)
 		{
 			std::map<std::string, std::string> merged;
 			for (const auto& variable : Variables())
@@ -50,9 +51,9 @@ namespace anpcx
 				merged[Upper(variable.substr(0, variable.find('=', 1)))] = variable;
 			}
 			for (const auto& [name, value] : added) { merged[Upper(name)] = name + '=' + value; }
-			std::string block;
-			for (const auto& [name, variable] : merged) { block += variable + '\0'; }
-			return block + '\0';
+			std::wstring block;
+			for (const auto& [name, variable] : merged) { block += Widen(variable) + L'\0'; }
+			return block + L'\0';
 		}
 
 		std::string Message(const DWORD error)
@@ -61,77 +62,131 @@ namespace anpcx
 		}
 	}
 
+	namespace
+	{
+		// While anpcx lives its tools are in this job; when it is killed the system ends them all, so that none goes on
+		// writing after the locks are gone.
+		class ToolJob
+		{
+		public:
+			ToolJob() : m_job{ CreateJobObjectW(nullptr, nullptr) }
+			{
+				SetLimits(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK);
+			}
+
+			// The tool ended by itself: a daemon it left running, such as a compiler cache's, may stay.
+			~ToolJob()
+			{
+				SetLimits(0);
+			}
+
+			ToolJob(const ToolJob&) = delete;
+			ToolJob& operator=(const ToolJob&) = delete;
+			ToolJob(ToolJob&&) = delete;
+			ToolJob& operator=(ToolJob&&) = delete;
+
+			[[nodiscard]] bool Add(const HANDLE process) const
+			{
+				return m_job && (AssignProcessToJobObject(m_job.get(), process) != 0);
+			}
+
+		private:
+			void SetLimits(const DWORD flags) const
+			{
+				JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+				limits.BasicLimitInformation.LimitFlags = flags;
+				if (m_job)
+				{
+					SetInformationJobObject(m_job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+				}
+			}
+
+			UniqueHandle m_job;
+		};
+
+		void ReadAll(const HANDLE pipe, std::string& output)
+		{
+			std::array<char, PipeChunkBytes> buffer{};
+			for (DWORD count{ 0 }; (::ReadFile(pipe, buffer.data(), PipeChunkBytes, &count, nullptr) != 0) && (count > 0);)
+			{
+				output.append(buffer.data(), count);
+			}
+		}
+	}
+
 	Result<int> Run(const Command& command)
 	{
-		const auto program = Which(command.arguments.front());
+		const auto& name = command.arguments.front();
+		const auto program = Which(name);
 		if (!program)
 		{
-			return Fail("cannot run '" + command.arguments.front() + "': not found");
+			return Fail("cannot run '" + name + "': not found");
 		}
 		// Batch files go through cmd.exe, which reads arguments differently and can be made to run commands.
 		const auto extension = Upper(program->extension().string());
 		if ((extension == ".BAT") || (extension == ".CMD"))
 		{
-			return Fail("cannot run '" + command.arguments.front() + "': batch files are not run");
+			return Fail("cannot run '" + name + "': batch files are not run");
 		}
 
-		SECURITY_ATTRIBUTES inherited{ .nLength = sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE };
-		HANDLE readEnd{ nullptr };
-		HANDLE writeEnd{ nullptr };
+		UniqueHandle readEnd;
+		UniqueHandle writeEnd;
 		if (command.capture != nullptr)
 		{
-			if (CreatePipe(&readEnd, &writeEnd, &inherited, 0) == 0)
+			SECURITY_ATTRIBUTES inherited{ .nLength = sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE };
+			HANDLE read{ nullptr };
+			HANDLE write{ nullptr };
+			const auto isOpen = CreatePipe(&read, &write, &inherited, 0) != 0;
+			readEnd.reset(read);
+			writeEnd.reset(write);
+			if (!isOpen || (SetHandleInformation(readEnd.get(), HANDLE_FLAG_INHERIT, 0) == 0))
 			{
-				return Fail("pipe failed");
+				return Fail("pipe failed: " + Message(GetLastError()));
 			}
-			SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
 		}
-		STARTUPINFOA startup{};
+		STARTUPINFOW startup{};
 		startup.cb = sizeof(startup);
 		startup.dwFlags = STARTF_USESTDHANDLES;
 		startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 		startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-		startup.hStdOutput = (command.capture != nullptr) ?
-		    writeEnd :
+		startup.hStdOutput = writeEnd ?
+		    writeEnd.get() :
 		    GetStdHandle((command.output == OutputRouting::Stderr) ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
 
-		auto line = WindowsCommandLine(command.arguments);
-		auto block = command.environment.empty() ? std::string{} : EnvironmentBlock(command.environment);
-		PROCESS_INFORMATION process{};
-		const auto started = CreateProcessA(
-		    program->string().c_str(), line.data(), nullptr, nullptr, TRUE, 0, block.empty() ? nullptr : block.data(),
-		    nullptr, &startup, &process);
-		const auto error = GetLastError();
+		auto line = Widen(WindowsCommandLine(command.arguments));
+		auto block = command.environment.empty() ? std::wstring{} : EnvironmentBlock(command.environment);
+		PROCESS_INFORMATION started{};
+		// Suspended until it is in the job, so that nothing it starts can be outside.
+		if (CreateProcessW(
+		        program->c_str(), line.data(), nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+		        block.empty() ? nullptr : block.data(), nullptr, &startup, &started) == 0)
+		{
+			return Fail("cannot run '" + name + "': " + Message(GetLastError()));
+		}
+		const UniqueHandle process{ started.hProcess };
+		const UniqueHandle thread{ started.hThread };
+		const ToolJob job;
+		if (!job.Add(process.get()) || (ResumeThread(thread.get()) == static_cast<DWORD>(-1)))
+		{
+			const auto reason = Message(GetLastError());
+			TerminateProcess(process.get(), 1);
+			return Fail("cannot run '" + name + "': " + reason);
+		}
+		writeEnd.reset(); // or reading would wait for anpcx itself
 		if (command.capture != nullptr)
 		{
-			CloseHandle(writeEnd);
-		}
-		if ((started != 0) && (command.capture != nullptr))
-		{
-			std::array<char, PipeChunkBytes> buffer{};
-			for (DWORD count{ 0 }; (::ReadFile(readEnd, buffer.data(), PipeChunkBytes, &count, nullptr) != 0) && (count > 0);)
-			{
-				command.capture->append(buffer.data(), count);
-			}
-		}
-		if (command.capture != nullptr)
-		{
-			CloseHandle(readEnd);
-		}
-		if (started == 0)
-		{
-			return Fail("cannot run '" + command.arguments.front() + "': " + Message(error));
+			ReadAll(readEnd.get(), *command.capture);
 		}
 		DWORD code{ 1 };
-		WaitForSingleObject(process.hProcess, INFINITE);
-		GetExitCodeProcess(process.hProcess, &code);
+		if ((WaitForSingleObject(process.get(), INFINITE) != WAIT_OBJECT_0) || (GetExitCodeProcess(process.get(), &code) == 0))
+		{
+			return Fail("cannot wait for '" + name + "': " + Message(GetLastError()));
+		}
 		PROCESS_MEMORY_COUNTERS memory{};
-		if (GetProcessMemoryInfo(process.hProcess, &memory, sizeof(memory)) != 0)
+		if (GetProcessMemoryInfo(process.get(), &memory, sizeof(memory)) != 0)
 		{
 			peakChildBytes = (std::max)(peakChildBytes, memory.PeakWorkingSetSize);
 		}
-		CloseHandle(process.hThread);
-		CloseHandle(process.hProcess);
 		return static_cast<int>(code);
 	}
 
@@ -152,8 +207,12 @@ namespace anpcx
 
 	std::string GetEnvironment(const std::string& name)
 	{
-		const auto* const value = std::getenv(name.c_str());
-		return (value != nullptr) ? value : "";
+		const auto wide = Widen(name);
+		std::wstring value;
+		// The size may change between the two calls only if another thread sets it, and anpcx has none.
+		value.resize(GetEnvironmentVariableW(wide.c_str(), nullptr, 0));
+		value.resize(value.empty() ? 0 : GetEnvironmentVariableW(wide.c_str(), value.data(), static_cast<DWORD>(value.size())));
+		return Narrow(value);
 	}
 
 	// As cmd.exe does: the name as written when it has an extension, else each of PATHEXT.

@@ -112,6 +112,15 @@ namespace anpcx
 	[[nodiscard]] std::vector<std::string> CompilerNames(const Components& components, Language language);
 
 	/**
+	 * @brief Makes a compiler usable that is installed but on no PATH, as Visual Studio's is outside its own prompt.
+	 *        Does nothing when one is found already.
+	 *
+	 * @param components The registry.
+	 * @param language What it has to compile.
+	 */
+	void EnsureCompiler(const Components& components, Language language);
+
+	/**
 	 * @brief The plan for one source file.
 	 *
 	 * @param components The registry.

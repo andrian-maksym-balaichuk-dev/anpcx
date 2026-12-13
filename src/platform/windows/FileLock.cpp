@@ -18,9 +18,9 @@ namespace anpcx
 
 	Result<FileLock> FileLock::Acquire(const std::filesystem::path& path, const Mode mode)
 	{
-		const auto file = CreateFileA(
-		    path.string().c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-		    nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		const auto file = CreateFileW(
+		    path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+		    OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		FileLock lock{ reinterpret_cast<std::intptr_t>(file) }; // NOLINT
 		OVERLAPPED whole{};
 		const DWORD flags = (mode == Mode::Shared) ? 0 : LOCKFILE_EXCLUSIVE_LOCK;

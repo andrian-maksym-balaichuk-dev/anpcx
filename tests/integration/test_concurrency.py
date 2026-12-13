@@ -113,6 +113,17 @@ def test_cache_clean_waits_for_a_running_script(executable, environment, tmp_pat
             running.kill()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="elsewhere the tools outlive anpcx and keep its locks")
+def test_a_killed_anpcx_takes_its_tools_with_it(executable, environment, tmp_path):
+    (tmp_path / "waits.cpp").write_text(WAITS)
+    with subprocess.Popen([executable, "run", "waits.cpp"], cwd=tmp_path, env=environment, stdout=subprocess.PIPE,
+                          text=True) as running:
+        assert running.stdout.readline() == "started\n"
+        running.kill()
+        # The program holds the other end of the pipe until it ends.
+        assert running.communicate(timeout=30)[0] == ""
+
+
 def test_parallel_adds_keep_every_dependency(anpcx, tmp_path):
     assert anpcx("init", "app").returncode == 0
     names = [f"package{i}" for i in range(16)]

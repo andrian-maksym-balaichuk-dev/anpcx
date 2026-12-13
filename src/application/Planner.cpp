@@ -115,6 +115,7 @@ namespace anpcx
 		Result<CompilerSelection> FindCompiler(const Components& components, const fs::path& source)
 		{
 			const auto language = (source.extension() == ".c") ? Language::C : Language::Cxx;
+			EnsureCompiler(components, language);
 			const auto names = CompilerNames(components, language);
 			for (const auto& name : names)
 			{
@@ -506,9 +507,19 @@ namespace anpcx
 		return names;
 	}
 
+	void EnsureCompiler(const Components& components, const Language language)
+	{
+		const auto isFound = [](const std::string& name) { return Which(name).has_value(); };
+		if (std::ranges::none_of(CompilerNames(components, language), isFound))
+		{
+			UseInstalledToolchain();
+		}
+	}
+
 	Result<BuildPlan> MakePlan(const Components& components, const Project& project, const BuildOptions& options)
 	{
 		ANPCX_TRY(plan, Resolve(components, project, options));
+		EnsureCompiler(components, Language::Cxx);
 		ANPCX_CHECK(CheckTools(components, *plan.system));
 		if ((plan.provider != nullptr) && options.components.provider.empty() && !plan.provider->isAvailable())
 		{
