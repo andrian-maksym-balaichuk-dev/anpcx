@@ -392,4 +392,42 @@ namespace anpcx
 		}
 		return edited;
 	}
+
+	Result<std::string> EditBuildSetting(const std::string_view text, const std::string& key, const std::string& value)
+	{
+		std::vector<std::string> lines;
+		const auto entry = key + " = " + value;
+		auto isInBuild = false;
+		auto isDone = false;
+		std::optional<std::size_t> header;
+		for (const auto raw : SplitLines(text))
+		{
+			const auto line = StripComment(raw);
+			if (line.starts_with('['))
+			{
+				isInBuild = line == "[build]";
+			}
+			const auto isEntry = isInBuild && (Trim(line.substr(0, line.find('='))) == key);
+			lines.emplace_back(isEntry ? entry : std::string{ raw });
+			if (line == "[build]")
+			{
+				header = lines.size();
+			}
+			isDone = isDone || isEntry;
+		}
+		if (!isDone && header)
+		{
+			lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(*header), entry);
+		}
+		else if (!isDone)
+		{
+			lines.insert(lines.end(), { "", "[build]", entry });
+		}
+		auto edited = JoinLines(lines);
+		if (!ParseManifest(edited))
+		{
+			return Fail("cannot set " + key + " in anpcx.toml; write it under [build] by hand");
+		}
+		return edited;
+	}
 }

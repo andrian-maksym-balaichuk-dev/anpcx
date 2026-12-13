@@ -1,0 +1,239 @@
+#include <TestSupport.h>
+
+#include <application/Distribution.h>
+#include <application/ManagedTools.h>
+#include <application/SelfService.h>
+#include <config/Manifest.h>
+#include <core/Hash.h>
+
+#include <sstream>
+
+namespace
+{
+	namespace fs = std::filesystem;
+
+	class Releases : public anpcx::test::SandboxTest
+	{
+	protected:
+		void SetUp() override
+		{
+#ifdef _WIN32
+			GTEST_SKIP() << "the fixture release is a shell script";
+#endif
+			SetEnvironment("ANPCX_DATA_DIR", (Root() / "data").string());
+		}
+
+		static void Succeeds(const std::vector<std::string>& command)
+		{
+			const auto code = anpcx::Run({ .arguments = command });
+			ASSERT_EQ(code.value_or(-1), 0) << command.front();
+		}
+
+		// Packs `directory`'s contents into an archive.
+		static void Pack(const fs::path& directory, const fs::path& archive)
+		{
+			fs::create_directories(archive.parent_path());
+			Succeeds({ "tar", "-czf", archive.string(), "-C", directory.string(), "." });
+		}
+
+		// The sandbox's path has spaces, which a URL may not.
+		static std::string FileUrl(const fs::path& path)
+		{
+			std::string url{ "file://" };
+			for (const auto character : path.string())
+			{
+				url += (character == ' ') ? std::string{ "%20" } : std::string{ character };
+			}
+			return url;
+		}
+
+		static std::string Digest(const fs::path& file)
+		{
+			return anpcx::Sha256(anpcx::ReadFile(file).value_or(""));
+		}
+
+		// A signed release 9.9.9 whose anpcx only says its version. Returns the public key.
+		std::string Publish()
+		{
+			const auto key = Root() / "key";
+			Succeeds({ "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key.string() });
+			const auto tool = Root() / "build/bin/anpcx";
+			anpcx::test::WriteTool(tool, "echo anpcx 9.9.9\n");
+			const std::string name{ "anpcx-9.9.9-test.tar.gz" };
+			const auto archive = Root() / "releases/v9.9.9" / name;
+			Pack(Root() / "build", archive);
+			const auto checksum = anpcx::test::Write(archive.string() + ".sha256", Digest(archive) + "  " + name + "\n");
+			Succeeds({ "ssh-keygen", "-q", "-Y", "sign", "-f", key.string(), "-n", "anpcx", checksum.string() });
+			return anpcx::ReadFile(key.string() + ".pub").value_or("");
+		}
+
+		anpcx::SelfInstallation Installation(const std::string& publicKey)
+		{
+			const auto executable = anpcx::test::WriteTool(Root() / "installed/anpcx", "echo anpcx 0.1.0\n");
+			return { .executable = executable,
+				     .version = "0.1.0",
+				     .platform = "test",
+				     .publicKey = publicKey,
+				     .releases = FileUrl(Root() / "releases"),
+				     .latest = FileUrl(File("latest.json", R"({"tag_name":"v9.9.9"})")) };
+		}
+	};
+}
+
+TEST(Hashing, GivenAStreamWhenHashedThenMatchesTheWholeText)
+{
+	// Given
+	for (const auto size : { 0U, 1U, 63U, 64U, 65535U, 65536U, 70000U })
+	{
+		const std::string text(size, 'a');
+		std::istringstream stream{ text };
+
+		// When
+		const auto streamed = anpcx::Sha256(stream);
+
+		// Then
+		EXPECT_EQ(streamed, anpcx::Sha256(text)) << size;
+	}
+}
+
+TEST(ArchiveNames, GivenEntryNamesWhenCheckedThenOnlyContainedOnesPass)
+{
+	// Given
+	for (const auto* const safe : { "bin/clang", "./x", "a..b/c" })
+	{
+		// When, Then
+		EXPECT_TRUE(anpcx::IsSafeEntry(safe)) << safe;
+	}
+	for (const auto* const unsafe : { "", "/etc/passwd", "../x", "a/../../x", "C:/x", "\\x", "a/..\\x" })
+	{
+		EXPECT_FALSE(anpcx::IsSafeEntry(unsafe)) << unsafe;
+	}
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
+TEST(Assets, GivenACatalogWhenSelectingThenTheNewestChecksummedArchiveWins)
+{
+	// Given
+	const auto name = anpcx::AssetName("ninja", "", anpcx::CurrentHost(), anpcx::CurrentArchitecture());
+	const auto release = [&](const std::string& tag, const std::string& digest, const bool isPrerelease) {
+		return R"({"tag_name":")" + tag + R"(","prerelease":)" + (isPrerelease ? "true" : "false") +
+		    R"(,"assets":[{"name":")" + name + R"(","browser_download_url":"u",)" + digest + R"("size":1}]})";
+	};
+	const auto catalog = "[" + release("v3.0", R"("digest":"sha256:aa",)", true) + "," + release("v2.1", "", false) + "," +
+	    release("v2.0", R"("digest":"sha256:bb",)", false) + "," + release("v1.9", R"("digest":"sha256:cc",)", false) + "]";
+
+	// When
+	const auto newest = anpcx::SelectAsset(catalog, "ninja", "");
+	const auto older = anpcx::SelectAsset(catalog, "ninja", "1");
+
+	// Then
+	EXPECT_EQ(newest.value().version, "2.0");
+	EXPECT_EQ(newest.value().digest, "bb");
+	EXPECT_EQ(older.value().version, "1.9");
+	EXPECT_FALSE(anpcx::SelectAsset(catalog, "ninja", "7").has_value());
+	EXPECT_FALSE(anpcx::SelectAsset("nonsense", "ninja", "").has_value());
+	EXPECT_FALSE(anpcx::SelectAsset(catalog, "rustc", "").has_value());
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
+TEST_F(Releases, GivenACatalogWhenInstalledThenItIsVerifiedAndCanBeRemoved)
+{
+	// Given
+	anpcx::test::WriteTool(Root() / "build/ninja", "echo 2.0\n");
+	const auto archive = Root() / "files/ninja.tar.gz";
+	Pack(Root() / "build", archive);
+	const auto name = anpcx::AssetName("ninja", "2.0", anpcx::CurrentHost(), anpcx::CurrentArchitecture());
+	const auto publish = [&](const std::string& digest) {
+		File(
+		    "catalog/ninja.json",
+		    R"([{"tag_name":"v2.0","assets":[{"name":")" + name + R"(","browser_download_url":")" + FileUrl(archive) +
+		        R"(","digest":"sha256:)" + digest + R"("}]}])");
+	};
+	SetEnvironment("ANPCX_CATALOG_URL", FileUrl(Root() / "catalog"));
+
+	// When: a wrong checksum, then the right one. The fixture is a tar, whatever its published name says.
+	publish(std::string(64, '0'));
+	const auto refused = anpcx::InstallTool("ninja");
+	publish(Digest(archive));
+	const auto installed = anpcx::InstallTool("ninja@2");
+
+	// Then
+	EXPECT_FALSE(refused.has_value());
+	ASSERT_TRUE(installed.has_value()) << installed.error().message;
+	EXPECT_EQ(installed->name, "ninja-2.0");
+	EXPECT_TRUE(fs::exists(anpcx::ProgramDirectory(*installed) / "ninja"));
+	EXPECT_EQ(anpcx::ManagedInstallations().size(), 1);
+	EXPECT_FALSE(anpcx::RemoveTool("ninja").has_value());
+	EXPECT_FALSE(anpcx::RemoveTool("..@..").has_value());
+	EXPECT_TRUE(anpcx::RemoveTool("ninja@2.0").has_value());
+	EXPECT_TRUE(anpcx::ManagedInstallations().empty());
+}
+
+TEST_F(Releases, GivenASignedReleaseWhenUpdatedThenItReplacesAndCanBeRolledBack)
+{
+	// Given
+	const auto installation = Installation(Publish());
+	const auto content = [&] { return anpcx::ReadFile(installation.executable).value_or(""); };
+
+	// When
+	const auto latest = anpcx::LatestVersion(installation);
+	const auto updated = anpcx::Update(installation, "9.9.9");
+	const auto after = content();
+	const auto restored = anpcx::Rollback(installation.executable);
+
+	// Then
+	EXPECT_EQ(latest.value_or(""), "9.9.9");
+	ASSERT_TRUE(updated.has_value()) << updated.error().message;
+	EXPECT_TRUE(after.contains("9.9.9"));
+	ASSERT_TRUE(restored.has_value()) << restored.error().message;
+	EXPECT_TRUE(content().contains("0.1.0"));
+}
+
+TEST_F(Releases, GivenAReleaseThatCannotBeTrustedWhenUpdatedThenNothingChanges)
+{
+	// Given
+	static_cast<void>(Publish());
+	Succeeds({ "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", (Root() / "other").string() });
+	const auto foreign = Installation(anpcx::ReadFile(Root() / "other.pub").value_or(""));
+	const auto keyless = Installation("");
+
+	// When
+	const auto untrusted = anpcx::Update(foreign, "9.9.9");
+	const auto keylessUpdate = anpcx::Update(keyless, "9.9.9");
+	const auto missing = anpcx::Update(foreign, "1.0.0");
+	const auto nothingToRestore = anpcx::Rollback(foreign.executable);
+
+	// Then
+	EXPECT_FALSE(untrusted.has_value());
+	EXPECT_FALSE(keylessUpdate.has_value());
+	EXPECT_FALSE(missing.has_value());
+	EXPECT_FALSE(nothingToRestore.has_value());
+	EXPECT_TRUE(anpcx::ReadFile(foreign.executable).value_or("").contains("0.1.0"));
+}
+
+TEST(Versions, GivenTwoVersionsWhenComparedThenNumbersDecide)
+{
+	// Given, When, Then
+	EXPECT_TRUE(anpcx::IsOlder("0.9.0", "0.10.0"));
+	EXPECT_FALSE(anpcx::IsOlder("1.0.0", "1.0.0"));
+	EXPECT_FALSE(anpcx::IsOlder("2.0", "1.9.9"));
+}
+
+TEST(BuildSettings, GivenAManifestWhenASettingIsAppliedThenOtherLinesStay)
+{
+	// Given
+	const std::string plain{ "[project]\nname = \"a\"\n" };
+
+	// When
+	const auto added = anpcx::EditBuildSetting(plain, "jobs", "4");
+	const auto replaced = anpcx::EditBuildSetting(added.value_or(""), "jobs", "2");
+	const auto inside = anpcx::EditBuildSetting(plain + "[build]\ncache = false\n", "generator", "\"ninja\"");
+	const auto broken = anpcx::EditBuildSetting(plain, "jobs", "\"many\"");
+
+	// Then
+	EXPECT_TRUE(anpcx::ParseManifest(replaced.value_or("")).has_value());
+	EXPECT_TRUE(replaced.value_or("").contains("jobs = 2"));
+	EXPECT_TRUE(replaced.value_or("").starts_with(plain));
+	EXPECT_EQ(anpcx::ParseManifest(inside.value_or("")).value().generator, "ninja");
+	EXPECT_FALSE(broken.has_value());
+}

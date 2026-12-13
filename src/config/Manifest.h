@@ -86,6 +86,16 @@ namespace anpcx
 	[[nodiscard]] Result<Manifest> ParseScriptMetadata(std::string_view source);
 
 	/**
+	 * @brief Sets one key of [build]; other lines are kept as they are.
+	 *
+	 * @param text The manifest text.
+	 * @param key The key.
+	 * @param value The value as TOML writes it.
+	 * @return The new text, or an error when the result would not be a manifest.
+	 */
+	[[nodiscard]] Result<std::string> EditBuildSetting(std::string_view text, const std::string& key, const std::string& value);
+
+	/**
 	 * @brief Sets or removes one dependency; other lines are kept as they are.
 	 *
 	 * @param text The manifest text.
