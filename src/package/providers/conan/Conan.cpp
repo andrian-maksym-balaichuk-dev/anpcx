@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <set>
 #include <utility>
@@ -45,16 +46,79 @@ namespace anpcx
 			return ConanHome() / "anpcx.lock";
 		}
 
-		Result<fs::path> FindConan()
+		constexpr std::array KnownSettings{ std::string_view{ "profile-host" }, std::string_view{ "profile-build" },
+			                                std::string_view{ "build-policy" }, std::string_view{ "remotes" } };
+		// The tables whose entries are passed on, and the option that takes them.
+		constexpr std::array KnownTables{ std::pair{ std::string_view{ "settings." }, "-s" },
+			                              std::pair{ std::string_view{ "options." }, "-o" },
+			                              std::pair{ std::string_view{ "conf." }, "-c" } };
+
+		Result<> CheckSettings(const ProviderSettings& settings)
+		{
+			for (const auto& [key, values] : settings)
+			{
+				const auto isInTable =
+				    std::ranges::any_of(KnownTables, [&](const auto& table) { return key.starts_with(table.first); });
+				if (!isInTable && !std::ranges::contains(KnownSettings, key))
+				{
+					return Fail(
+					    "anpcx.toml: unknown setting '" + key +
+					    "' in [providers.conan]; it takes profile-host, profile-build, build-policy, remotes and the "
+					    "tables "
+					    "settings, options and conf");
+				}
+				if (key == "settings.build_type")
+				{
+					return Fail("anpcx.toml: the build type is set by configuration in [build], for the project and its packages");
+				}
+				if ((key != "remotes") && (values.size() != 1))
+				{
+					return Fail("anpcx.toml: '" + key + "' in [providers.conan] takes one value");
+				}
+			}
+			return {};
+		}
+
+		// The profile for `key`: a file of the project, or a name Conan knows.
+		std::string Profile(const PrepareRequest& request, const std::string& key)
+		{
+			const auto found = request.settings.find(key);
+			const auto name = (found == request.settings.end()) ? std::string{ "default" } : found->second.front();
+			std::error_code error;
+			const auto file = request.root / name;
+			return fs::is_regular_file(file, error) ? file.string() : name;
+		}
+
+		std::string ReadProfile(const std::string& profile)
+		{
+			return ReadFile(ConanHome() / "profiles" / profile).value_or(""); // an absolute path replaces the directory
+		}
+
+		Result<fs::path> FindConan(const PrepareRequest& request)
 		{
 			const auto conan = Which("conan");
 			if (!conan)
 			{
 				return Fail("dependencies need Conan 2 (not found on PATH): https://docs.conan.io/2/installation.html");
 			}
-			if (!fs::exists(ConanHome() / "profiles/default"))
+			const auto file = ConanHome() / "profiles/default";
+			const auto isUsed = (Profile(request, "profile-host") == "default") || (Profile(request, "profile-build") == "default");
+			if (!isUsed || fs::exists(file))
 			{
-				return Fail("Conan has no default profile. Create one with: conan profile detect");
+				return *conan;
+			}
+			// What a user would be told to do; an existing profile is never touched.
+			std::error_code error;
+			fs::create_directories(ConanHome(), error); // for the lock; a failure shows there
+			ANPCX_TRY(lock, FileLock::Acquire(ConanLock()));
+			static_cast<void>(lock); // held to the end of the scope
+			if (!fs::exists(file))
+			{
+				ANPCX_TRY(code, Run({ .arguments = { conan->string(), "profile", "detect" }, .output = OutputRouting::Stderr }));
+				if ((code != 0) || !fs::exists(file))
+				{
+					return Fail("Conan has no default profile, and `conan profile detect` could not create one");
+				}
 			}
 			return *conan;
 		}
@@ -65,16 +129,49 @@ namespace anpcx
 			return (toolchain != nullptr) ? toolchain->user : fs::path{};
 		}
 
+		// Conan compares options and reads configuration as Python does, where TOML's booleans mean nothing.
+		std::string PythonValue(const std::string& value)
+		{
+			if (value == "true")
+			{
+				return "True";
+			}
+			return (value == "false") ? "False" : value;
+		}
+
 		void AppendSettings(std::vector<std::string>& arguments, const Job& request)
 		{
+			for (const auto& [key, option] : { std::pair{ "profile-host", "-pr:h=" }, std::pair{ "profile-build", "-pr:b=" } })
+			{
+				if (request.settings.contains(key))
+				{
+					arguments.push_back(option + Profile(request, key));
+				}
+			}
 			arguments.insert(arguments.end(), { "-s", "build_type=" + std::string{ ToString(request.buildType) } });
 			if (request.standard != CppStandard::Unspecified)
 			{
 				arguments.insert(arguments.end(), { "-s", "compiler.cppstd=" + std::to_string(std::to_underlying(request.standard)) });
 			}
+			// After the standard of [project], so that a setting of the same name wins.
+			for (const auto& [key, values] : request.settings)
+			{
+				for (const auto& [table, option] : KnownTables)
+				{
+					if (key.starts_with(table))
+					{
+						arguments.insert(arguments.end(), { option, key.substr(table.size()) + "=" + PythonValue(values.front()) });
+					}
+				}
+			}
+			const auto remotes = request.settings.find("remotes");
 			if (request.network == NetworkPolicy::Offline)
 			{
 				arguments.emplace_back("--no-remote");
+			}
+			else if (remotes != request.settings.end())
+			{
+				for (const auto& remote : remotes->second) { arguments.push_back("-r=" + remote); }
 			}
 		}
 
@@ -115,7 +212,7 @@ namespace anpcx
 				return false;
 			}
 			// Templated or including profiles can read files and variables Anpcx does not track.
-			const auto profile = ReadFile(ConanHome() / "profiles/default").value_or("");
+			const auto profile = ReadProfile(Profile(request, "profile-host")) + ReadProfile(Profile(request, "profile-build"));
 			return !profile.contains("{{") && !profile.contains("{%") && !profile.contains("include(");
 		}
 
@@ -127,7 +224,7 @@ namespace anpcx
 				key += part;
 				key += '\0';
 			};
-			add("anpcx env 4"); // bump when what an environment holds changes
+			add("anpcx env 5"); // bump when what an environment holds changes
 			add(HostName());    // a cache directory can be shared between machines
 			add(recipe);
 			add(ReadFile(request.lockfile).value_or(""));
@@ -140,6 +237,16 @@ namespace anpcx
 				add(ReadFile(ConanHome() / file).value_or(""));
 			}
 			add(ReadTree(ConanHome() / "profiles"));
+			for (const auto& [name, values] : request.settings)
+			{
+				add(name);
+				for (const auto& value : values) { add(value); }
+			}
+			for (const auto* const name : { "profile-host", "profile-build" })
+			{
+				add(Profile(request, name));
+				add(ReadProfile(Profile(request, name)));
+			}
 			add(ReadTree(ConanHome() / "extensions"));
 			// The compiler itself, not only its name: an upgrade in place must reinstall.
 			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
@@ -222,10 +329,28 @@ namespace anpcx
 			return std::nullopt;
 		}
 
+		std::string BuildPolicy(const PrepareRequest& request)
+		{
+			const auto found = request.settings.find("build-policy");
+			return (found == request.settings.end()) ? "missing" : found->second.front();
+		}
+
+		// Conan would report another provider's lockfile as a missing version.
+		Result<> CheckLockfile(const fs::path& lockfile)
+		{
+			const auto lock = Json::parse(ReadFile(lockfile).value_or(""), nullptr, false);
+			if (lock.is_object() && lock.contains("provider"))
+			{
+				return Fail(lockfile.string() + " was not written for Conan; `anpcx update` writes a new one");
+			}
+			return {};
+		}
+
 		std::vector<std::string> InstallArguments(const Job& request, const std::string& recipe, const fs::path& conan)
 		{
 			std::vector<std::string> arguments{ conan.string(), "install", request.recipe.string(),
-				                                "--output-folder=" + request.output.string(), "--build=missing", "--format=json",
+				                                "--output-folder=" + request.output.string(),
+				                                "--build=" + BuildPolicy(request), "--format=json",
 				                                // never write CMakeUserPresets.json into the source tree
 				                                "-c", "tools.cmake.cmaketoolchain:user_presets=" };
 			const auto generators = (KindOf(request.integration) == IntegrationKind::MachineFile) ?
@@ -511,6 +636,7 @@ namespace anpcx
 		// The conanfile to install, written here for declared requirements; empty with nothing to install.
 		Result<Job> MakeJob(const PrepareRequest& request)
 		{
+			ANPCX_CHECK(CheckSettings(request.settings));
 			Job job{ request, {} };
 			if (const auto* const native = std::get_if<NativeManifest>(&request.source))
 			{
@@ -536,7 +662,8 @@ namespace anpcx
 			{
 				return PackageEnvironment{};
 			}
-			ANPCX_TRY(conan, FindConan());
+			ANPCX_TRY(conan, FindConan(request));
+			ANPCX_CHECK(CheckLockfile(request.lockfile));
 			if ((request.lockPolicy == LockPolicy::Locked) && !fs::exists(request.lockfile))
 			{
 				return Fail("--locked needs " + request.lockfile.string() + "; create it with `anpcx lock`");
@@ -576,7 +703,11 @@ namespace anpcx
 	{
 		ANPCX_TRY(request, MakeJob(lock.prepare));
 		const auto isKeepingPins = lock.pins == PinPolicy::Keep;
-		ANPCX_TRY(conan, FindConan());
+		ANPCX_TRY(conan, FindConan(request));
+		if (isKeepingPins)
+		{
+			ANPCX_CHECK(CheckLockfile(request.lockfile));
+		}
 		std::vector<std::string> arguments{ conan.string(), "lock", "create", request.recipe.string(),
 			                                "--lockfile-out=" + request.lockfile.string() };
 		AppendSettings(arguments, request);

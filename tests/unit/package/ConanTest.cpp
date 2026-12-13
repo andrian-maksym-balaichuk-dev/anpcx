@@ -211,6 +211,7 @@ TEST_F(Conan, GivenNoProfileOrNoConanWhenUsedThenExplainsWhatToDo)
 	// Given
 	const auto request = Request();
 	fs::remove(Root() / "home/profiles/default");
+	SetEnvironment("FAKE_NO_FILES", "1");
 
 	// When
 	const auto noProfile = anpcx::InstallDependencies(request);
@@ -496,4 +497,90 @@ TEST_F(Conan, GivenAFailedInstallWhenItEndsThenNoDirectoryIsLeft)
 	// Then
 	EXPECT_FALSE(failed.has_value());
 	EXPECT_TRUE(fs::is_empty(Root() / "cache/envs/generators"));
+}
+
+TEST_F(Conan, GivenNoDefaultProfileWhenInstalledThenConanDetectsOne)
+{
+	// Given
+	const auto request = Request();
+	fs::remove(Root() / "home/profiles/default");
+
+	// When
+	const auto installed = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(installed.has_value()) << installed.error().message;
+	EXPECT_TRUE(anpcx::ReadFile(Calls()).value_or("").starts_with("profile detect\n"));
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
+TEST_F(Conan, GivenSettingsWhenInstalledThenConanGetsThemAndAChangeInstallsAgain)
+{
+	// Given
+	auto request = Request();
+	File("project/mine.profile", "[settings]\nos=Linux\n");
+	fs::remove(Root() / "home/profiles/default"); // neither profile is the default one
+	request.root = Root() / "project";
+	request.settings = { { "profile-host", { "mine.profile" } },   { "profile-build", { "named" } },
+		                 { "build-policy", { "never" } },          { "remotes", { "company", "conancenter" } },
+		                 { "settings.compiler.cppstd", { "17" } }, { "options.demo/*:shared", { "true" } },
+		                 { "conf.tools.build:jobs", { "4" } } };
+
+	// When
+	const auto first = anpcx::InstallDependencies(request);
+	const auto again = anpcx::InstallDependencies(request);
+	const auto calls = anpcx::ReadFile(Calls()).value_or("");
+	File("project/mine.profile", "[settings]\nos=Macos\n");
+	const auto edited = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+	ASSERT_TRUE(again.has_value() && edited.has_value());
+	EXPECT_EQ(again->status, anpcx::EnvironmentStatus::Reused);
+	EXPECT_EQ(edited->status, anpcx::EnvironmentStatus::Installed);
+	for (const auto& argument : { "-pr:h=" + (Root() / "project/mine.profile").string(), std::string{ "-pr:b=named" },
+	                              std::string{ "--build=never" }, std::string{ "-r=company -r=conancenter" },
+	                              std::string{ "-o demo/*:shared=True" }, std::string{ "-c tools.build:jobs=4" } })
+	{
+		EXPECT_TRUE(calls.contains(argument)) << argument << "\n" << calls;
+	}
+	// The later one wins in Conan.
+	EXPECT_LT(calls.find("compiler.cppstd=20"), calls.find("compiler.cppstd=17"));
+}
+
+TEST_F(Conan, GivenSettingsConanCannotTakeWhenInstalledThenRefuses)
+{
+	for (const auto& settings : { anpcx::ProviderSettings{ { "profile", { "x" } } },
+	                              anpcx::ProviderSettings{ { "settings.build_type", { "Debug" } } },
+	                              anpcx::ProviderSettings{ { "profile-host", { "a", "b" } } } })
+	{
+		// Given
+		auto request = Request();
+		request.settings = settings;
+
+		// When
+		const auto installed = anpcx::InstallDependencies(request);
+
+		// Then
+		ASSERT_FALSE(installed.has_value()) << settings.begin()->first;
+		EXPECT_EQ(CallCount(), 0);
+	}
+}
+
+TEST_F(Conan, GivenAnotherProvidersLockfileWhenUsedThenRefusesUnlessUpdating)
+{
+	// Given
+	const auto request = Request();
+	File("project/anpcx.lock", R"({"provider":"vcpkg"})");
+
+	// When
+	const auto installed = anpcx::InstallDependencies(request);
+	const auto locked = anpcx::LockDependencies({ .prepare = request, .pins = anpcx::PinPolicy::Keep });
+	const auto updated = anpcx::LockDependencies({ .prepare = request, .pins = anpcx::PinPolicy::Resolve });
+
+	// Then
+	ASSERT_FALSE(installed.has_value());
+	EXPECT_TRUE(installed.error().message.contains("anpcx update"));
+	EXPECT_FALSE(locked.has_value());
+	EXPECT_TRUE(updated.has_value());
 }

@@ -239,6 +239,7 @@ namespace anpcx::test
 echo "$@" >> ")sh" + Calls().string() +
 			        R"sh("
 [ -n "$FAKE_FAIL" ] && exit 1
+[ "$1" = profile ] && { [ -z "$FAKE_NO_FILES" ] && echo "[settings]" > "$CONAN_HOME/profiles/default"; exit 0; }
 for argument in "$@"; do
   case "$argument" in
     --output-folder=*) out=${argument#*=} ;;
