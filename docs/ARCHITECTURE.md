@@ -16,7 +16,7 @@ composition (generated) -> application + every concrete component
 | `artifact`, `config`, `workspace`, `toolchain` | shared cache, anpcx.toml, project discovery, compiler output parsing. |
 | `registry` | identifiers and descriptors. |
 | `package`, `build`, `generator`, `acceleration` | one contract each; concrete components below them. |
-| `application` | planning and the build, sync, lock, inspect and support services. |
+| `application` | planning and the build, sync, lock, graph, inspect, support, toolchain, benchmark, optimization, managed-tool and self-update services. |
 | `cli` | options, commands, output. |
 
 Concrete components live in `package/providers/`, `build/systems/`, `generator/generators/` and

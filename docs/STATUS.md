@@ -19,10 +19,17 @@
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
 | Xmake, Make, Bazel | NOT STARTED | detected only |
 | `config`, vcpkg with Meson and single files, vcpkg features and registries in `anpcx.toml`, managing Conan remotes and profiles | NOT STARTED | |
-| `tree`, `why`, `bench`, `optimize`, `toolchain`, `self update`, shell completions | NOT STARTED | |
+| `tree`, `why` | PARTIAL | tried on macOS arm64 only. `why --rebuild` is CMake only, and names files only with Ninja |
+| `bench`, `optimize` | PARTIAL | tried on macOS arm64 only |
+| `toolchain` | PARTIAL | a real Ninja install on macOS arm64; an LLVM or CMake download has not been tried, nor Linux or Windows |
+| `self update`, `rollback` | UNVERIFIED | only against a signed local fixture; there is no release, no signing key, and Windows replacement has not run |
+| Shell completions | NOT STARTED | |
 
 ## Release blockers
 - The whole CI workflow has to pass on the release commit, above all on Windows.
+- `self update`: create a key with `ssh-keygen -t ed25519 -N "" -f anpcx-release`, store the private file as the
+  `ANPCX_SIGNING_KEY` secret and the public one as the
+  `ANPCX_RELEASE_KEY` repository variable.
 - Private vulnerability reporting has to be turned on in the repository's settings; [SECURITY.md](SECURITY.md) relies on it.
 
 ## Known limits

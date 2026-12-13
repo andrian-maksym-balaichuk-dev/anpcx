@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.1.0 (unreleased)
+- Added `anpcx tree` and `anpcx why <package>` for Conan and vcpkg dependencies.
+- Added `anpcx bench`, `anpcx optimize`, `anpcx toolchain` and `anpcx self`.
+- Changed: the configure record keeps one hash per input, so `why --rebuild` can name what changed. Each build
+  directory configures once more after the upgrade.
 - vcpkg installs the dependencies of `anpcx.toml` projects: `init --provider vcpkg`, `add`, `sync`, `lock`, `update`,
   `--locked` and `--offline`. `vcpkg.json` projects have `sync`, `lock` and `update` too.
 - `anpcx.toml` takes the provider, build system, generator and build type, and settings for Conan and vcpkg. It is read

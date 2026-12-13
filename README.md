@@ -66,10 +66,20 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 | `sync`, `lock`, `update` | install, lock (keeping versions), re-resolve |
 | `build`, `run`, `test`, `clean` | the usual |
 | `run file.cpp [--with pkg] [-- args]` | single file |
+| `tree [--depth n] [--invert] [--package name] [--json]` | the dependency graph the provider resolved |
+| `why <package>` | what requires a package |
+| `why [--rebuild\|--provider\|--system\|--generator\|--compiler\|--configuration\|--cache] [--json]` | what was chosen and why; `--rebuild` prepares dependencies but configures and compiles nothing |
+| `bench build\|sync\|run [file]\|startup` | median, mean, deviation and p95; `--scenario noop\|clean\|configure\|incremental`, `--compare gcc,clang` or `ninja,makefiles`, `--save`, `--baseline` |
+| `optimize [--build] [--dependencies\|--memory]` | suggestions; only `--apply <id>` writes, one key of `[build]` |
+| `toolchain list\|current\|info\|use\|pin` | choose a compiler per project (`.anpcx-toolchain`) or `--global`; `CC` and `CXX` win |
+| `toolchain install\|remove\|update` | LLVM, Ninja and CMake from their GitHub releases, checked against the published SHA-256 |
+| `self version\|update\|rollback` | `update` needs a build with a release key; releases are not published yet |
 | `profile build` | time per phase, slowest steps, cache hits, peak memory |
 | `cache stats` / `cache clean`, `doctor`, `env` | housekeeping |
 
-`tree`, `why`, `bench`, `optimize`, `toolchain` and `self update` are not implemented and say so.
+With vcpkg, `tree` and `why` install first, because vcpkg reports only what it installed.
+
+Managed tools live in `~/.local/share/anpcx` (`ANPCX_DATA_DIR` overrides it).
 `anpcx --help` lists the options.
 
 ## anpcx.toml
