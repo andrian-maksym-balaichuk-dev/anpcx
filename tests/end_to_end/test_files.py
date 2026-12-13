@@ -34,7 +34,6 @@ def test_single_file_options(anpcx, ok, tmp_path):
         'int main() { std::printf("%ld %d\\n", __cplusplus / 100, X); }\n')
     for value in ("5", "6"):
         result = anpcx("run", "std.cpp", f"-DX={value}")
-        # MSVC reports an old __cplusplus unless asked, but anpcx does not support it yet.
         assert result.stdout == f"2020 {value}\n", result.stderr
 
     (tmp_path / "a.cpp").write_text("#include <cassert>\nint main() { assert(false); }\n")

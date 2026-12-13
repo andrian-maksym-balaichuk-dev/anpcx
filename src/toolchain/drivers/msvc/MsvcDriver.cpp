@@ -39,7 +39,8 @@ namespace anpcx
 			std::vector<std::string> command{ request.compiler.string(), "-nologo", standard };
 			if (!isC)
 			{
-				command.emplace_back("-EHsc");
+				// Without the second, cl reports C++98 in __cplusplus whatever the standard.
+				command.insert(command.end(), { "-EHsc", "-Zc:__cplusplus" });
 			}
 			const auto runtime = RuntimeFlags(request.buildType);
 			command.insert(command.end(), runtime.begin(), runtime.end());

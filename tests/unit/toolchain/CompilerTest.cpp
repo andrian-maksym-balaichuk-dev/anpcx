@@ -182,7 +182,7 @@ TEST(ClDriver, GivenGnuSpelledFlagsWhenTheCommandsAreMadeThenTheyAreTranslated)
 	for (const auto& argument : anpcx::ClLink(request)) { link += argument + " "; }
 
 	// Then
-	EXPECT_EQ(compile, "cl -nologo -std:c++latest -EHsc -MDd -Od -Z7 -I inc -DX=1 -c a.cpp -Foa.exe ");
+	EXPECT_EQ(compile, "cl -nologo -std:c++latest -EHsc -Zc:__cplusplus -MDd -Od -Z7 -I inc -DX=1 -c a.cpp -Foa.exe ");
 	EXPECT_TRUE(link.ends_with("-link -INCREMENTAL:NO -PDBALTPATH:%_PDB% -LIBPATH:lib fmt.lib ")) << link;
 }
 
