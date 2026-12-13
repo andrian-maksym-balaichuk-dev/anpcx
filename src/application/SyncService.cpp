@@ -23,9 +23,18 @@ namespace anpcx
 
 		// What `sync`, `lock` and `update` share. Reads only.
 		Result<Resolution>
-		ResolveDependencies(const Components& components, const Project& project, const BuildOptions& options, const DependencyCommand command)
+		ResolveDependencies(
+		    const Components& components,
+		    const Project& project,
+		    const BuildOptions& options,
+		    const DependencyCommand command,
+		    const NoteSink& notes = {})
 		{
 			ANPCX_TRY(plan, Resolve(components, project, options));
+			if (notes)
+			{
+				notes(plan.notes);
+			}
 			const auto* const provider = plan.provider;
 			if (provider == nullptr)
 			{
@@ -65,9 +74,9 @@ namespace anpcx
 	}
 
 	Result<std::optional<Synchronized>>
-	SynchronizeProject(const Components& components, const Project& project, const BuildOptions& options)
+	SynchronizeProject(const Components& components, const Project& project, const BuildOptions& options, const NoteSink& notes)
 	{
-		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, DependencyCommand::Sync));
+		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, DependencyCommand::Sync, notes));
 		if (resolution.plan.provider == nullptr)
 		{
 			return std::optional<Synchronized>{};
@@ -128,11 +137,11 @@ namespace anpcx
 	}
 
 	Result<std::optional<std::filesystem::path>>
-	LockProject(const Components& components, const Project& project, const BuildOptions& options, const PinPolicy pins)
+	LockProject(const Components& components, const Project& project, const BuildOptions& options, const PinPolicy pins, const NoteSink& notes)
 	{
 		using Lockfile = std::optional<std::filesystem::path>;
 		const std::string command{ (pins == PinPolicy::Keep) ? "lock" : "update" };
-		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, DependencyCommand::Lock));
+		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, DependencyCommand::Lock, notes));
 		if (resolution.plan.provider == nullptr)
 		{
 			return Lockfile{};

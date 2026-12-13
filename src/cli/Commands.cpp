@@ -363,14 +363,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		Result<int> Dependency(const Options& options, const CliCommand command)
 		{
 			ANPCX_TRY(project, CurrentProject(options));
-			// What was decided on the way, e.g. a manifest that is left out.
-			if (const auto plan = Resolve(DefaultComponents(), project, options.build))
-			{
-				PrintNotes(plan->notes);
-			}
 			if (command == CliCommand::Sync)
 			{
-				ANPCX_TRY(synchronized, SynchronizeProject(DefaultComponents(), project, options.build));
+				ANPCX_TRY(synchronized, SynchronizeProject(DefaultComponents(), project, options.build, PrintNotes));
 				if (synchronized)
 				{
 					const auto type = ToString(synchronized->buildType);
@@ -380,7 +375,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			else
 			{
-				ANPCX_TRY(lockfile, LockProject(DefaultComponents(), project, options.build, (command == CliCommand::Lock) ? PinPolicy::Keep : PinPolicy::Resolve));
+				ANPCX_TRY(lockfile, LockProject(DefaultComponents(), project, options.build, (command == CliCommand::Lock) ? PinPolicy::Keep : PinPolicy::Resolve, PrintNotes));
 				if (lockfile)
 				{
 					std::println("versions are locked in {}", lockfile->string());

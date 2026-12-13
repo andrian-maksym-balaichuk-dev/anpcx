@@ -8,6 +8,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace anpcx
 {
@@ -21,16 +22,22 @@ namespace anpcx
 	};
 
 	/**
+	 * @brief Hears what was decided on the way, before the package manager runs.
+	 */
+	using NoteSink = std::function<void(const std::vector<std::string>&)>;
+
+	/**
 	 * @brief Installs a project's dependencies without building.
 	 *
 	 * @param components The registry.
 	 * @param project The project.
 	 * @param options What the user asked for.
+	 * @param notes Told what was decided; may be empty.
 	 * @return What was installed; empty when the project has no dependencies anpcx manages, and an error when its
 	 *         provider cannot install them without a build.
 	 */
 	[[nodiscard]] Result<std::optional<Synchronized>>
-	SynchronizeProject(const Components& components, const Project& project, const BuildOptions& options);
+	SynchronizeProject(const Components& components, const Project& project, const BuildOptions& options, const NoteSink& notes = {});
 
 	/**
 	 * @brief Whether an edit of anpcx.toml is installed before it is kept.
@@ -67,10 +74,11 @@ namespace anpcx
 	 * @param project The project.
 	 * @param options What the user asked for.
 	 * @param pins Keep locked versions (`lock`) or resolve again (`update`).
+	 * @param notes Told what was decided; may be empty.
 	 * @return The lockfile; empty when there is nothing to lock.
 	 */
 	[[nodiscard]] Result<std::optional<std::filesystem::path>>
-	LockProject(const Components& components, const Project& project, const BuildOptions& options, PinPolicy pins);
+	LockProject(const Components& components, const Project& project, const BuildOptions& options, PinPolicy pins, const NoteSink& notes = {});
 
 	/**
 	 * @brief What `tree` and `why` show.
