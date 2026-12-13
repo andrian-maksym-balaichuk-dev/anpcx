@@ -27,4 +27,4 @@ runs:
         ccache --version
         cmake --preset ${{ inputs.preset }} || exit /b 1
         cmake --build --preset ${{ inputs.preset }} -- -k 0 || exit /b 1
-        if "${{ inputs.preset }}"=="debug" ctest --preset debug
+        if "${{ inputs.preset }}"=="debug" ctest --preset debug -L "%TEST_LABEL%"

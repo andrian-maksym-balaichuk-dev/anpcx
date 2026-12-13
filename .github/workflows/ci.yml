@@ -6,6 +6,32 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      linux:
+        description: Linux arm64, and a release build on x64
+        type: boolean
+        default: true
+      macos:
+        description: macOS arm64 and x64
+        type: boolean
+        default: true
+      windows:
+        description: Windows x64 with cl and clang-cl, arm64 with cl
+        type: boolean
+        default: true
+      analysis:
+        description: AddressSanitizer and clang-tidy
+        type: boolean
+        default: true
+      distributions:
+        description: Ubuntu, Debian, Fedora and Alpine in containers
+        type: boolean
+        default: true
+      tests:
+        description: Which tests to run
+        type: choice
+        default: all
+        options: [all, unit, contract, end_to_end, integration]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,6 +39,10 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # A pull request has no inputs and runs every test. The distributions always do.
+  TEST_LABEL: ${{ (inputs.tests || 'all') == 'all' && '.' || inputs.tests }}
 
 jobs:
   essential:
@@ -23,11 +53,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
-      - run: cmake --workflow --preset debug
+      - run: |
+          cmake --preset debug
+          cmake --build --preset debug
+          ctest --preset debug -L "$TEST_LABEL"
 
   linux:
     name: Linux ${{ matrix.arch }} ${{ matrix.preset }}
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.linux
     strategy:
       fail-fast: false
       matrix:
@@ -44,11 +77,11 @@ jobs:
       - run: |
           cmake --preset ${{ matrix.preset }} -DANPCX_BUILD_TESTS=ON
           cmake --build --preset ${{ matrix.preset }}
-          ctest --test-dir out/${{ matrix.preset }} --output-on-failure
+          ctest --test-dir out/${{ matrix.preset }} --output-on-failure -L "$TEST_LABEL"
 
   macos:
     name: macOS ${{ matrix.arch }}
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.macos
     strategy:
       fail-fast: false
       matrix:
@@ -61,11 +94,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
-      - run: cmake --workflow --preset debug
+      - run: |
+          cmake --preset debug
+          cmake --build --preset debug
+          ctest --preset debug -L "$TEST_LABEL"
 
   windows:
     name: Windows ${{ matrix.arch }} ${{ matrix.compiler }}
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.windows
     strategy:
       fail-fast: false
       matrix:
@@ -84,7 +120,7 @@ jobs:
 
   analysis:
     name: Analysis ${{ matrix.preset }}
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.analysis
     strategy:
       fail-fast: false
       matrix:
@@ -95,11 +131,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
-      - run: cmake --workflow --preset ${{ matrix.preset }}
+      - run: |
+          cmake --preset ${{ matrix.preset }}
+          cmake --build --preset ${{ matrix.preset }}
+          ctest --preset ${{ matrix.preset }} -L "$TEST_LABEL"
 
   distributions:
     name: Linux distributions
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.distributions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
