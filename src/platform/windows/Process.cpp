@@ -153,6 +153,19 @@ namespace anpcx
 		    writeEnd.get() :
 		    GetStdHandle((command.output == OutputRouting::Stderr) ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
 
+		UniqueHandle input;
+		if (!command.input.empty())
+		{
+			SECURITY_ATTRIBUTES inherited{ .nLength = sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE };
+			const auto file =
+			    CreateFileW(command.input.c_str(), GENERIC_READ, FILE_SHARE_READ, &inherited, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+			if (file == INVALID_HANDLE_VALUE)
+			{
+				return Fail("cannot read " + command.input.string() + ": " + Message(GetLastError()));
+			}
+			input.reset(file);
+			startup.hStdInput = input.get();
+		}
 		auto line = Widen(WindowsCommandLine(command.arguments));
 		auto block = command.environment.empty() ? std::wstring{} : EnvironmentBlock(command.environment);
 		PROCESS_INFORMATION started{};
@@ -190,6 +203,14 @@ namespace anpcx
 		return static_cast<int>(code);
 	}
 
+	long PhysicalMemoryKib()
+	{
+		MEMORYSTATUSEX status{};
+		status.dwLength = sizeof(status);
+		constexpr DWORDLONG BytesPerKib{ 1024 };
+		return (GlobalMemoryStatusEx(&status) != 0) ? static_cast<long>(status.ullTotalPhys / BytesPerKib) : 0;
+	}
+
 	Environment EnvironmentWithPrefix(const std::string_view prefix)
 	{
 		Environment found;
@@ -213,6 +234,11 @@ namespace anpcx
 		value.resize(GetEnvironmentVariableW(wide.c_str(), nullptr, 0));
 		value.resize(value.empty() ? 0 : GetEnvironmentVariableW(wide.c_str(), value.data(), static_cast<DWORD>(value.size())));
 		return Narrow(value);
+	}
+
+	void SetEnvironment(const std::string& name, const std::string& value)
+	{
+		SetEnvironmentVariableW(Widen(name).c_str(), Widen(value).c_str());
 	}
 
 	// As cmd.exe does: the name as written when it has an extension, else each of PATHEXT.

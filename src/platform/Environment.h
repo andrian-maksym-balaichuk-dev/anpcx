@@ -22,6 +22,14 @@ namespace anpcx
 	[[nodiscard]] std::string GetEnvironment(const std::string& name);
 
 	/**
+	 * @brief Sets a variable for this process and what it starts.
+	 *
+	 * @param name Variable name.
+	 * @param value Its value.
+	 */
+	void SetEnvironment(const std::string& name, const std::string& value);
+
+	/**
 	 * @brief Collects inherited variables.
 	 *
 	 * @param prefix Start of the names.

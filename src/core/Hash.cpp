@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstdint>
 #include <format>
+#include <istream>
 
 namespace anpcx
 {
@@ -55,28 +56,72 @@ namespace anpcx
 		}
 	}
 
+	namespace
+	{
+		constexpr State InitialState{ 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+			                          0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+		constexpr std::size_t ChunkBytes{ 1024 * BlockBytes };
+
+		// Pads the last, incomplete part of a message of `total` bytes and returns the digest.
+		std::string Finish(State state, const std::string_view tail, const std::uint64_t total)
+		{
+			std::string message{ tail };
+			message.push_back('\x80');
+			while (message.size() % BlockBytes != BlockBytes - LengthBytes) { message.push_back('\0'); }
+			const auto bits = total * 8U;
+			for (auto shift = 56U;; shift -= 8U)
+			{
+				message.push_back(static_cast<char>(bits >> shift));
+				if (shift == 0U)
+				{
+					break;
+				}
+			}
+			const std::string_view padded{ message };
+			for (auto offset = std::size_t{ 0 }; offset < padded.size(); offset += BlockBytes)
+			{
+				Compress(state, padded.substr(offset, BlockBytes));
+			}
+			std::string hex;
+			for (const auto word : state) { hex += std::format("{:08x}", word); }
+			return hex;
+		}
+
+		// Returns what is left over after the whole blocks.
+		std::string_view CompressBlocks(State& state, std::string_view data)
+		{
+			while (data.size() >= BlockBytes)
+			{
+				Compress(state, data.substr(0, BlockBytes));
+				data.remove_prefix(BlockBytes);
+			}
+			return data;
+		}
+	}
+
 	std::string Sha256(const std::string_view data)
 	{
-		State state{ 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
-		std::string message{ data };
-		message.push_back('\x80');
-		while (message.size() % BlockBytes != BlockBytes - LengthBytes) { message.push_back('\0'); }
-		const auto bits = static_cast<std::uint64_t>(data.size()) * 8U;
-		for (auto shift = 56U;; shift -= 8U)
+		auto state = InitialState;
+		const auto tail = CompressBlocks(state, data);
+		return Finish(state, tail, data.size());
+	}
+
+	std::string Sha256(std::istream& data)
+	{
+		auto state = InitialState;
+		std::string chunk(ChunkBytes, '\0');
+		std::uint64_t total{ 0 };
+		while (true)
 		{
-			message.push_back(static_cast<char>(bits >> shift));
-			if (shift == 0U)
+			// read() stops short only at the end, so every chunk but the last is whole blocks.
+			data.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+			const auto count = static_cast<std::size_t>(data.gcount());
+			total += count;
+			const auto tail = CompressBlocks(state, std::string_view{ chunk }.substr(0, count));
+			if (count < chunk.size())
 			{
-				break;
+				return Finish(state, tail, total);
 			}
 		}
-		const std::string_view padded{ message };
-		for (auto offset = std::size_t{ 0 }; offset < padded.size(); offset += BlockBytes)
-		{
-			Compress(state, padded.substr(offset, BlockBytes));
-		}
-		std::string hex;
-		for (const auto word : state) { hex += std::format("{:08x}", word); }
-		return hex;
 	}
 }

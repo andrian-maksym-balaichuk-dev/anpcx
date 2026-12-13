@@ -30,6 +30,7 @@ namespace anpcx
 		Environment environment;         /**< added to the inherited environment */
 		std::string* capture{ nullptr }; /**< receives stdout; must outlive Run */
 		OutputRouting output{ OutputRouting::Inherit };
+		std::filesystem::path input; /**< read as the child's stdin; empty to inherit */
 	};
 
 	/**
@@ -47,6 +48,13 @@ namespace anpcx
 	 * @return The path of a file that exists and may be executed, or empty.
 	 */
 	[[nodiscard]] std::optional<std::filesystem::path> Which(std::string_view program);
+
+	/**
+	 * @brief The memory of this machine.
+	 *
+	 * @return Kibibytes; zero when unknown.
+	 */
+	[[nodiscard]] long PhysicalMemoryKib();
 
 	/**
 	 * @brief Peak resident set of the largest child process waited for so far.

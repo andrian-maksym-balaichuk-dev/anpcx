@@ -3,6 +3,7 @@
 #include <array>
 #include <cerrno>
 #include <cstdlib>
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -107,6 +108,10 @@ namespace anpcx
 		{
 			posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO);
 		}
+		if (!command.input.empty())
+		{
+			posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, command.input.c_str(), O_RDONLY, 0);
+		}
 		pid_t process{ 0 };
 		const auto status = posix_spawnp(
 		    &process, argumentPointers.front(), &actions, nullptr, argumentPointers.data(),
@@ -132,6 +137,14 @@ namespace anpcx
 		return Wait(process);
 	}
 
+	long PhysicalMemoryKib()
+	{
+		const auto pages = sysconf(_SC_PHYS_PAGES);
+		const auto size = sysconf(_SC_PAGE_SIZE);
+		constexpr long BytesPerKib{ 1024 };
+		return ((pages > 0) && (size > 0)) ? pages * (size / BytesPerKib) : 0;
+	}
+
 	Environment EnvironmentWithPrefix(const std::string_view prefix)
 	{
 		Environment found;
@@ -150,8 +163,13 @@ namespace anpcx
 
 	std::string GetEnvironment(const std::string& name)
 	{
-		const auto* const value = std::getenv(name.c_str()); // NOLINT(concurrency-mt-unsafe): anpcx never calls setenv
+		const auto* const value = std::getenv(name.c_str()); // NOLINT(concurrency-mt-unsafe): anpcx has one thread
 		return (value != nullptr) ? value : "";
+	}
+
+	void SetEnvironment(const std::string& name, const std::string& value)
+	{
+		setenv(name.c_str(), value.c_str(), 1); // NOLINT(concurrency-mt-unsafe): anpcx has one thread
 	}
 
 	std::optional<std::filesystem::path> Which(const std::string_view program)
