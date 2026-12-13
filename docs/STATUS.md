@@ -1,40 +1,43 @@
-# Status (2026-12-12)
+# Status (2026-12-13)
 
 | Area | State | Notes |
 |---|---|---|
-| macOS arm64: `debug`, `asan`, `tidy`, coverage, Conan end-to-end | DONE | 174 CTest tests (end-to-end in Python), 100% line and function, 92% branch coverage |
-| End-to-end tests in Python (`tests/end_to_end/`) | DONE | written to be portable; never run on Windows |
-| Linux arm64 test matrix, 4 distributions x GCC and Clang | DONE | local containers, 174 of 174 each |
-| Linux x86-64 | PARTIAL | emulated Debian only, not native, before the latest fixes: 160 of 161. The one failure is the emulator's: it reports a successful `posix_spawnp` for a missing program |
-| GitHub Actions | BLOCKED | no remote repository; the workflow has never run |
-| Windows | NOT STARTED | `src/system` is POSIX only; needs a Windows machine or CI to validate |
-| Standalone macOS binary | DONE | checked with `otool -L`; not tried on a clean or older macOS |
-| Multi-process safety of caches | DONE | no kill-during-install or full-disk tests |
-| Benchmarks | PARTIAL | fmt only, warm caches, busy desktop; no other package manager besides Conan |
-| Competitor research | PARTIAL | `docs/research/`; not all claims verified |
-| License audit, notices, SBOM, branding documents | BLOCKED | the write was denied by the permission mode |
+| macOS arm64: `debug`, `asan`, `tidy` | DONE | 301 CTest tests each, 3 of them skipped as not applicable |
+| Coverage | PARTIAL | 93% of lines; the rest is mostly compile-time code, error paths and other systems' code |
+| Real Conan and vcpkg | DONE | 6 tests on macOS arm64 |
+| Linux arm64, 4 distributions x GCC and Clang | DONE | local containers, release builds, 301 tests each |
+| Linux x86-64 | PARTIAL | passed in CI before the 0.1.0 fixes (run 49110646998); not run since |
+| Windows x86-64 and arm64 | PARTIAL | passed in CI with cl, and clang-cl on x86-64, before the 0.1.0 fixes (the same run). The platform code was rewritten since: cross-compiled with MinGW, its unit tests pass under Wine. Finding Visual Studio and ending tools with anpcx have not run on Windows |
+| macOS x86-64 | UNVERIFIED | no CI run has finished |
+| Release workflow | UNVERIFIED | its tag and platform checks were tried locally; it has never run on GitHub |
+| Standalone binaries | PARTIAL | macOS arm64 and Linux arm64 built and started; no clean or older macOS; Windows not built |
+| Xcode and Visual Studio generators | UNVERIFIED | tested with a stand-in CMake only |
+| Multi-process safety | PARTIAL | concurrent runs and a killed build or install are tested; a full disk is not |
+| Benchmarks | PARTIAL | fmt only, warm caches, busy desktop; cold builds not measured since the 0.1.0 fixes |
+| vcpkg with CMake | PARTIAL | `vcpkg.json` projects only; no `sync`, lock or offline |
+| Meson with Conan or no dependencies | PARTIAL | build, run, test |
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
-| vcpkg with CMake | PARTIAL | `vcpkg.json` projects only; no `sync`, lock or offline; macOS |
-| Meson with Conan or no dependencies | PARTIAL | build, run, test; macOS only so far |
-| `--provider`, `--system`, `--generator` | DONE | command line only; no configuration file settings yet |
-| Xmake, Make, MSBuild, Bazel | NOT STARTED | detected only |
+| Xmake, Make, Bazel | NOT STARTED | detected only |
 | `tree`, `why`, `bench`, `optimize`, `toolchain`, `self update`, shell completions | NOT STARTED | |
-| Release packaging | NOT STARTED | |
 
 ## Release blockers
-- `cmake --install` and the Conan package ship no license or third-party notices, although
-  nlohmann/json is compiled into the binary.
-- No private channel for security reports.
+- The whole CI workflow has to pass on the release commit, above all on Windows.
+- Private vulnerability reporting has to be turned on in the repository's settings; [SECURITY.md](SECURITY.md) relies on it.
 
 ## Known limits
 - Conan's skip check reads the default profile file, not profiles it includes. `anpcx sync --refresh` forces a run.
 - A Conan default profile that names a different compiler than `CXX` is not detected.
 - With Conan dependencies, a preset that sets its own toolchain is rejected; pass the file as `-DCMAKE_TOOLCHAIN_FILE` so both apply.
-- A single file is not relinked when a library found only on the linker's default path or `LIBRARY_PATH` changes.
 - `anpcx cache clean` waits until programs started by `anpcx run` from the cache exit.
 - A changed file inside a Conan package is noticed only if the package manifest changes too.
-- A header added earlier on the include path than the one in use is found only when Ninja finds it.
 - `anpcx run` on a `--build-dir` configured without anpcx needs one reconfigure to list executables.
 - Conan runs from anpcx take turns per Conan home; a `conan` you start yourself is not coordinated.
 - Environments replaced by `--refresh` stay on disk until `anpcx cache clean`.
 - Tests for `anpcx.toml` projects are thin; `conanfile.py` consumers are not covered.
+- A CMake or Meson project is rebuilt when Ninja or Make says so: a new header that is found before the one in use is
+  not noticed there. ccache's direct mode has the same limit. Single files are checked for both.
+- A single file is not rebuilt when a header appears in one of the compiler's own directories other than
+  `/usr/local/include`, or when one that `__has_include` asked for appears.
+- With sccache a single file may get an object from before a header was shadowed; its own direct mode is not turned off.
+- Windows: batch files are not run as tools, so a `.bat` or `.cmd` wrapper of a compiler or of Conan is refused.
+- The macOS and Windows binaries are not signed.

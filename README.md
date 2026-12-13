@@ -31,7 +31,7 @@ anpcx init hello && cd hello && anpcx add fmt && anpcx run # a new project
 
 anpcx does not compile faster than a well configured CMake + Ninja + ccache setup. What you get is
 that setup without doing it by hand, and no Conan run when dependencies are unchanged: about 4 ms
-against 260 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs/performance/BENCHMARKS.md).
+against 230 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs/performance/BENCHMARKS.md).
 
 ## Requirements
 
