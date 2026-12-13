@@ -87,7 +87,7 @@ anpcx does not choose a linker.
 
 | Tool | Priority | Status | Note |
 |---|---|---|---|
-| ccache | P0 | DONE | with statistics; with `cl`, CMake's default Debug build (`/Zi`) is not cached, and single files need ccache 4.13 |
+| ccache | P0 | DONE | with statistics; with `cl`, CMake's default Debug build (`/Zi`) is not cached, and single files need ccache 4.13; CMake projects with `clang-cl` are not cached since ccache 4.14.1 |
 | sccache | P0 | PARTIAL | used when ccache is absent; no statistics, remote storage untested, single files untested |
 | anpcx environment and script cache | P0 | DONE | Conan environments and single-file binaries |
 | BuildCache | P1 | UNVERIFIED | through `CMAKE_CXX_COMPILER_LAUNCHER` |

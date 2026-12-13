@@ -1,5 +1,6 @@
 """An existing CMake project, driven by the real CMake and compiler. No network."""
 import json
+import os
 import shutil
 import subprocess
 
@@ -51,6 +52,8 @@ def test_edits_and_flags_reach_the_build(anpcx, ok, project):
 
 
 @pytest.mark.skipif(not shutil.which("ccache"), reason="ccache is not installed")
+@pytest.mark.skipif(os.environ.get("CXX") == "clang-cl",
+                    reason="CMake passes clang-cl -clang:-MF, which ccache refuses since 4.14.1")
 def test_a_clean_rebuild_is_served_from_the_compiler_cache(ok, project):
     # With cl, CMake's Debug default passes /Zi, which ccache does not cache.
     ok("build", "--release", cwd=project)

@@ -131,6 +131,10 @@ TEST_F(Build, GivenCcacheWhenBuiltThenReportsThisBuildOnly)
 	{
 		GTEST_SKIP() << "ccache is not installed";
 	}
+	if (anpcx::GetEnvironment("CXX") == "clang-cl")
+	{
+		GTEST_SKIP() << "CMake passes clang-cl -clang:-MF, which ccache refuses since 4.14.1";
+	}
 	CMakeApp();
 
 	// When
