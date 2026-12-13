@@ -61,11 +61,14 @@ namespace anpcx
 
 	/**
 	 * @brief Makes the selected compiler the one every tool sees, through CC and CXX. Leaves them alone when either
-	 *        is set already, and says so.
+	 *        is set already and the compiler was not asked for, and says so.
 	 *
 	 * @param components The registry.
 	 * @param root The project's directory, or the working directory outside one.
+	 * @param asked The compiler named for this command; it beats CC, CXX and every selection.
+	 * @param declared The compiler anpcx.toml sets for every build; it beats the selection files.
 	 * @return What was selected and where, for the user; empty when nothing was.
 	 */
-	[[nodiscard]] Result<std::string> ApplySelectedToolchain(const Components& components, const std::filesystem::path& root);
+	[[nodiscard]] Result<std::string>
+	ApplySelectedToolchain(const Components& components, const std::filesystem::path& root, std::string_view asked = {}, std::string_view declared = {});
 }

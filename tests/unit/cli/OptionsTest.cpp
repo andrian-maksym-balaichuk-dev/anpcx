@@ -43,6 +43,22 @@ TEST(Options, GivenEveryOptionWhenParsedThenFillsTheBuildOptions)
 	EXPECT_EQ(options->build.policies.compilerCache, anpcx::CachePolicy::Disabled);
 }
 
+TEST(Options, GivenAnEnvironmentAndACompilerWhenParsedThenWhyKeepsItsTopic)
+{
+	// Given
+	const std::vector<std::string> arguments{ "why", "--compiler", "--env", "gcc" };
+
+	// When
+	const auto why = Parse(arguments);
+	const auto build = Parse({ "build", "--compiler", "clang@21" });
+
+	// Then
+	ASSERT_TRUE(why.has_value() && build.has_value());
+	EXPECT_EQ(why->topic, "compiler");
+	EXPECT_EQ(why->build.environmentName, "gcc");
+	EXPECT_EQ(build->build.compiler, "clang@21");
+}
+
 TEST(Options, GivenShortFormsWhenParsedThenTheyBecomeCommands)
 {
 	// Given

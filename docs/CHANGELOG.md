@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.2.0 (unreleased)
+- Added named environments: `[environments.<name>]` in `anpcx.toml` with `compiler`, `provider`, `system`,
+  `generator` and `configuration`, chosen with `--env <name>`; `default` applies without it.
+- Added `--compiler <spec>` for one command.
+- Fixed: with a toolchain chosen by `toolchain use`, `clean` could remove another environment's build directories.
+
+## 0.1.0 (2026-12-13)
 - `anpcx.toml` projects take header-only vcpkg ports that name no target, such as `stb`.
 - `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings, and
   `test = true` for `anpcx test`.

@@ -98,12 +98,12 @@ namespace anpcx
 		bool IsValueOption(const std::string_view argument)
 		{
 			return (argument == "--preset") || (argument == "--target") || (argument == "--build-dir") ||
-			    (argument == "--with") || (argument == "--provider") || (argument == "--system") ||
-			    (argument == "--mode") || (argument == "--generator") || (argument == "--depth") ||
-			    (argument == "--package") || (argument == "--runs") || (argument == "--warmup") ||
-			    (argument == "--scenario") || (argument == "--compare") || (argument == "--touch") ||
-			    (argument == "--apply") || (argument == "--version") || (argument == "--save") ||
-			    (argument == "--baseline") || (argument == "--resolution") || (argument == "-j");
+			    (argument == "--with") || (argument == "--provider") || (argument == "--system") || (argument == "--mode") ||
+			    (argument == "--generator") || (argument == "--depth") || (argument == "--package") ||
+			    (argument == "--runs") || (argument == "--warmup") || (argument == "--scenario") ||
+			    (argument == "--compare") || (argument == "--touch") || (argument == "--apply") ||
+			    (argument == "--version") || (argument == "--save") || (argument == "--baseline") ||
+			    (argument == "--resolution") || (argument == "--env") || (argument == "--compiler") || (argument == "-j");
 		}
 
 		// The options that only keep their text.
@@ -187,6 +187,14 @@ namespace anpcx
 			else if (argument == "--system")
 			{
 				build.components.system = value;
+			}
+			else if (argument == "--env")
+			{
+				build.environmentName = value;
+			}
+			else if (argument == "--compiler")
+			{
+				build.compiler = value;
 			}
 			else if (argument == "--generator")
 			{

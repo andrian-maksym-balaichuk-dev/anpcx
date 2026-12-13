@@ -771,52 +771,78 @@ namespace anpcx
 		return fs::exists(file, error) ? Result<>{} : WriteFile(file, options.identity);
 	}
 
+	namespace
+	{
+		Result<BuildPlan> ResolveIn(const Components& components, const Project& project, const BuildOptions& asked)
+		{
+			if (project.manifest)
+			{
+				ANPCX_CHECK(CheckProviderTables(components, *project.manifest));
+			}
+			const auto options = WithManifest(components, project, asked);
+			ANPCX_TRY(system, SelectSystem(components, project, options.components.system));
+			ANPCX_CHECK(CheckOptions(*system, options));
+			BuildPlan plan{ .source = project.IsGenerated() ? BuildSource{ GeneratedProject{ .project = project } } :
+				                                              BuildSource{ ExistingProject{ .project = project } },
+				            .system = system,
+				            .options = options };
+			ANPCX_CHECK(ChooseProvider(components, project, options, plan));
+			NameEnvironment(project, plan);
+			// Refused here, before anything is written.
+			const auto needs =
+			    (system->describePackages != nullptr) ? system->describePackages(project, plan.options) : PackageNeeds{};
+			if (!needs.buildTypeConflict.empty())
+			{
+				return Fail(needs.buildTypeConflict, ErrorKind::Usage);
+			}
+			if (plan.provider != nullptr)
+			{
+				ANPCX_CHECK(CheckBuildType(*plan.provider, options, needs));
+			}
+			NoteOthers(components, project, options, plan);
+			if (asked.isExplaining)
+			{
+				RecordComponents(project, asked, plan);
+			}
+			// A preset says its own build type, unless the user says otherwise.
+			if (options.preset.empty() || project.IsGenerated())
+			{
+				auto type = options.configuration.buildType;
+				type = (type == BuildType::Default) ? needs.declaredBuildType : type;
+				const auto isDeclared = !needs.buildTypeProblem.empty() || !project.manifest;
+				type = ((type == BuildType::Default) && !isDeclared) ? project.manifest->buildType : type;
+				plan.options.configuration.buildType = ResolveBuildType(project, plan.provider, type);
+			}
+			plan.options.configuration.isTypeInferred = options.configuration.buildType == BuildType::Default;
+			if (asked.isExplaining)
+			{
+				RecordBuildType(project, asked, plan);
+			}
+			return plan;
+		}
+	}
+
+	namespace
+	{
+		// The project with its environment laid over anpcx.toml, so that everything after sees one manifest.
+		Result<Project> InEnvironment(Project project, const std::string& name)
+		{
+			if (project.manifest)
+			{
+				ANPCX_CHECK(UseEnvironment(*project.manifest, name));
+			}
+			else if (!name.empty())
+			{
+				return Fail("--env needs an anpcx.toml with [environments.<name>]", ErrorKind::Usage);
+			}
+			return std::move(project);
+		}
+	}
+
 	Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& asked)
 	{
-		if (project.manifest)
-		{
-			ANPCX_CHECK(CheckProviderTables(components, *project.manifest));
-		}
-		const auto options = WithManifest(components, project, asked);
-		ANPCX_TRY(system, SelectSystem(components, project, options.components.system));
-		ANPCX_CHECK(CheckOptions(*system, options));
-		BuildPlan plan{ .source = project.IsGenerated() ? BuildSource{ GeneratedProject{ .project = project } } :
-			                                              BuildSource{ ExistingProject{ .project = project } },
-			            .system = system,
-			            .options = options };
-		ANPCX_CHECK(ChooseProvider(components, project, options, plan));
-		NameEnvironment(project, plan);
-		// Refused here, before anything is written.
-		const auto needs =
-		    (system->describePackages != nullptr) ? system->describePackages(project, plan.options) : PackageNeeds{};
-		if (!needs.buildTypeConflict.empty())
-		{
-			return Fail(needs.buildTypeConflict, ErrorKind::Usage);
-		}
-		if (plan.provider != nullptr)
-		{
-			ANPCX_CHECK(CheckBuildType(*plan.provider, options, needs));
-		}
-		NoteOthers(components, project, options, plan);
-		if (asked.isExplaining)
-		{
-			RecordComponents(project, asked, plan);
-		}
-		// A preset says its own build type, unless the user says otherwise.
-		if (options.preset.empty() || project.IsGenerated())
-		{
-			auto type = options.configuration.buildType;
-			type = (type == BuildType::Default) ? needs.declaredBuildType : type;
-			const auto isDeclared = !needs.buildTypeProblem.empty() || !project.manifest;
-			type = ((type == BuildType::Default) && !isDeclared) ? project.manifest->buildType : type;
-			plan.options.configuration.buildType = ResolveBuildType(project, plan.provider, type);
-		}
-		plan.options.configuration.isTypeInferred = options.configuration.buildType == BuildType::Default;
-		if (asked.isExplaining)
-		{
-			RecordBuildType(project, asked, plan);
-		}
-		return plan;
+		ANPCX_TRY(laid, InEnvironment(project, asked.environmentName));
+		return ResolveIn(components, laid, asked);
 	}
 
 	std::vector<std::string> CompilerNames(const Components& components, const Language language)

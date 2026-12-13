@@ -290,7 +290,9 @@ namespace anpcx
 
 	std::optional<FileLock> HoldTools()
 	{
-		if (ManagedInstallations().empty())
+		// Not a listing: the caller lists the tools once, under this lease.
+		std::error_code error;
+		if (!fs::exists(ToolsDirectory(), error))
 		{
 			return std::nullopt;
 		}

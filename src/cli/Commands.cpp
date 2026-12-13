@@ -106,6 +106,8 @@ options:
   --build-dir <dir>      use your own build directory (never wiped)
   --target <name>        build or run one target
   --all                  clean: every environment's build directories, not only the current one
+  --env <name>           use [environments.<name>] of anpcx.toml
+  --compiler <spec>      clang, clang@21, gcc@15.1 or the path of a C++ compiler, for this command
   --mode legacy|native   build with the project's own build files, or natively from anpcx.toml
   --provider <name>      package manager (see `anpcx support`), or none: leave them to the build
   --system <name>        cmake or meson
@@ -812,6 +814,23 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 
 	namespace
 	{
+		// The commands that have to know which compiler and environment a build would use.
+		constexpr std::array<std::string_view, 15> Planning{ "add",      "bench", "build",   "clean",  "lock",
+			                                                 "optimize", "plan",  "profile", "remove", "run",
+			                                                 "sync",     "test",  "tree",    "update", "why" };
+
+		// The compiler [environments.<name>] sets, when anpcx.toml has that environment.
+		std::string EnvironmentCompiler(const Result<Project>& project, const std::string& name)
+		{
+			if (!project || !project->manifest)
+			{
+				return {};
+			}
+			const auto& all = project->manifest->environments;
+			const auto found = all.find(name.empty() ? std::string{ DefaultEnvironment } : name);
+			return (found == all.end()) ? std::string{} : found->second.compiler;
+		}
+
 		// An option of one command must not be silently ignored by another.
 		Result<> CheckOptionOwners(const Options& options, const std::string& name)
 		{
@@ -822,6 +841,15 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			const auto hasBenchOption = options.runs || options.warmup || !options.scenario.empty() ||
 			    !options.save.empty() || !options.baseline.empty();
+			const auto hasEnvironmentOption = !options.build.environmentName.empty() || !options.build.compiler.empty();
+			if (hasEnvironmentOption && !std::ranges::contains(Planning, name))
+			{
+				return Fail("--env and --compiler do not apply to " + name, ErrorKind::Usage);
+			}
+			if (!options.build.environmentName.empty() && (name == "run") && (options.words.size() > 1))
+			{
+				return Fail("--env applies to commands on a project", ErrorKind::Usage);
+			}
 			const auto isWithoutProject = (name == "support") || (name == "version") || (name == "init") ||
 			    ((name == "run") && (options.words.size() > 1));
 			if ((options.build.mode != BuildOwner::Unspecified) && isWithoutProject)
@@ -867,13 +895,17 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			options.build.toolOutput = OutputRouting::Stderr;
 		}
 		const auto tools = UseManagedTools(name);
-		constexpr std::array Compiling{ "add",    "bench", "build", "lock", "optimize", "plan",   "profile",
-			                            "remove", "run",   "sync",  "test", "tree",     "update", "why" };
-		if (std::ranges::contains(Compiling, name))
+		// `clean --all` removes every environment, so it needs none of them.
+		if (std::ranges::contains(Planning, name) && !((name == "clean") && options.isEverything))
 		{
 			options.project = FindProject(DefaultComponents(), fs::current_path(), options.build.mode);
 			const auto& found = *options.project;
-			ANPCX_TRY(selected, ApplySelectedToolchain(DefaultComponents(), found ? found->root : fs::current_path()));
+			// A compiler named on the command line, by itself or through --env, beats CC and CXX.
+			const auto& named = options.build.environmentName;
+			auto asked = options.build.compiler;
+			const auto declared = EnvironmentCompiler(found, named);
+			asked = (asked.empty() && !named.empty()) ? declared : asked;
+			ANPCX_TRY(selected, ApplySelectedToolchain(DefaultComponents(), found ? found->root : fs::current_path(), asked, declared));
 			if (!selected.empty())
 			{
 				std::println(stderr, "anpcx: {}", selected);

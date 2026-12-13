@@ -252,22 +252,29 @@ namespace anpcx
 		return {};
 	}
 
-	Result<std::string> ApplySelectedToolchain(const Components& components, const fs::path& root)
+	Result<std::string>
+	ApplySelectedToolchain(const Components& components, const fs::path& root, const std::string_view asked, const std::string_view declared)
 	{
-		auto file = ProjectToolchainFile(root);
-		auto spec = ReadSelection(file);
+		std::string spec{ asked.empty() ? declared : asked };
+		std::string from{ asked.empty() ? "anpcx.toml" : "this command" };
 		if (spec.empty())
 		{
-			file = GlobalToolchainFile();
+			auto file = ProjectToolchainFile(root);
 			spec = ReadSelection(file);
+			if (spec.empty())
+			{
+				file = GlobalToolchainFile();
+				spec = ReadSelection(file);
+			}
+			from = file.string();
 		}
 		if (spec.empty())
 		{
 			return std::string{};
 		}
-		if (!GetEnvironment("CC").empty() || !GetEnvironment("CXX").empty())
+		if (asked.empty() && (!GetEnvironment("CC").empty() || !GetEnvironment("CXX").empty()))
 		{
-			return "CC or CXX is set and wins over " + file.string() + "; unset both to use " + spec;
+			return "CC or CXX is set and wins over " + from + "; unset both to use " + spec;
 		}
 		// A path needs no search.
 		Toolchain toolchain{ .cxx = spec };
@@ -278,6 +285,6 @@ namespace anpcx
 		}
 		SetEnvironment("CXX", toolchain.cxx.string());
 		SetEnvironment("CC", CCompilerOf(toolchain.cxx).string());
-		return "toolchain " + spec + " from " + file.string() + ": " + toolchain.cxx.string();
+		return "toolchain " + spec + " from " + from + ": " + toolchain.cxx.string();
 	}
 }

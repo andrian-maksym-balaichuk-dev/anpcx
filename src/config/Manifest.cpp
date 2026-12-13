@@ -269,6 +269,49 @@ namespace anpcx
 			return Flatten(manifest.providers[std::string{ key }], "", *table);
 		}
 
+		Result<> ApplyEnvironment(Manifest& manifest, const std::string_view name, const toml::node& node)
+		{
+			const auto* const table = node.as_table();
+			if ((table == nullptr) || !IsValidName(name))
+			{
+				return FailAt(node, std::format("expected a section [environments.{}]", name));
+			}
+			auto& environment = manifest.environments[std::string{ name }];
+			for (const auto& [key, value] : *table)
+			{
+				const auto text = Text(value);
+				if (!text || text->empty())
+				{
+					return Unsupported(key.str(), value);
+				}
+				if ((key.str() == "configuration") && (ParseConfiguration(*text) != BuildType::Default))
+				{
+					environment.buildType = ParseConfiguration(*text);
+				}
+				else if (key.str() == "compiler")
+				{
+					environment.compiler = *text;
+				}
+				else if ((key.str() == "provider") && IsValidName(*text))
+				{
+					environment.provider = *text;
+				}
+				else if ((key.str() == "system") && IsValidName(*text))
+				{
+					environment.system = *text;
+				}
+				else if (key.str() == "generator")
+				{
+					environment.generator = *text;
+				}
+				else
+				{
+					return Unsupported(key.str(), value);
+				}
+			}
+			return {};
+		}
+
 		// A target, alias or package, as CMake spells them: "calc::core".
 		bool IsTargetName(const std::string_view name)
 		{
@@ -454,7 +497,8 @@ namespace anpcx
 			                           Section{ .name = "build", .apply = ApplyBuild },
 			                           Section{ .name = "toolchain", .apply = ApplyToolchain },
 			                           Section{ .name = "providers", .apply = ApplyProvider },
-			                           Section{ .name = "target", .apply = ApplyTarget } };
+			                           Section{ .name = "target", .apply = ApplyTarget },
+			                           Section{ .name = "environments", .apply = ApplyEnvironment } };
 
 		// Without requiring a name, which a single file does not need.
 		Result<Manifest> ReadManifest(const std::string_view text)
@@ -513,6 +557,37 @@ namespace anpcx
 		return package;
 	}
 
+	Result<> UseEnvironment(Manifest& manifest, const std::string_view name)
+	{
+		const std::string wanted{ name.empty() ? DefaultEnvironment : name };
+		const auto found = manifest.environments.find(wanted);
+		if (found == manifest.environments.end())
+		{
+			if (name.empty())
+			{
+				return {};
+			}
+			std::string known;
+			for (const auto& [other, environment] : manifest.environments) { known += ' ' + other; }
+			return Fail("anpcx.toml has no environment " + wanted + (known.empty() ? "" : "; it has:" + known), ErrorKind::Usage);
+		}
+		const auto& environment = found->second;
+		for (const auto& [from, into] :
+		     { std::pair{ &environment.provider, &manifest.provider }, std::pair{ &environment.system, &manifest.system },
+		       std::pair{ &environment.generator, &manifest.generator } })
+		{
+			if (!from->empty())
+			{
+				*into = *from;
+			}
+		}
+		if (environment.buildType != BuildType::Default)
+		{
+			manifest.buildType = environment.buildType;
+		}
+		return {};
+	}
+
 	Result<Manifest> ParseManifest(const std::string_view text)
 	{
 		ANPCX_TRY(manifest, ReadManifest(text));
@@ -539,9 +614,10 @@ namespace anpcx
 			{
 				ANPCX_TRY(manifest, ReadManifest(block));
 				if (!manifest.targets.empty() || !manifest.sources.empty() || !manifest.include.empty() ||
-				    (manifest.buildOwner != BuildOwner::Unspecified) || (manifest.dependencyOwner != DependencyOwner::Unspecified))
+				    !manifest.environments.empty() || (manifest.buildOwner != BuildOwner::Unspecified) ||
+				    (manifest.dependencyOwner != DependencyOwner::Unspecified))
 				{
-					return Fail("script metadata: targets, sources and ownership belong to anpcx.toml projects");
+					return Fail("script metadata: targets, sources, environments and ownership belong to anpcx.toml projects");
 				}
 				return std::move(manifest);
 			}

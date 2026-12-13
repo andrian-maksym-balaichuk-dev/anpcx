@@ -330,3 +330,59 @@ TEST(Manifest, GivenTargetsOrOwnershipInASingleFileWhenParsingThenTheyAreRejecte
 	// Then
 	EXPECT_FALSE(manifest.has_value());
 }
+
+TEST(Manifest, GivenAnEnvironmentWhenUsedThenItsSettingsReplaceTheManifests)
+{
+	// Given
+	auto manifest = anpcx::ParseManifest(
+	    "[project]\nname = \"a\"\n[build]\nconfiguration = \"release\"\ngenerator = \"ninja\"\n"
+	    "[environments.default]\nprovider = \"none\"\n"
+	    "[environments.debug]\nconfiguration = \"debug\"\ncompiler = \"clang\"\n");
+	ASSERT_TRUE(manifest.has_value());
+	auto unnamed = *manifest;
+
+	// When
+	const auto named = anpcx::UseEnvironment(*manifest, "debug");
+	const auto fallback = anpcx::UseEnvironment(unnamed, "");
+
+	// Then
+	ASSERT_TRUE(named.has_value() && fallback.has_value());
+	EXPECT_EQ(manifest->buildType, anpcx::BuildType::Debug);
+	EXPECT_EQ(manifest->generator, "ninja");
+	EXPECT_TRUE(manifest->provider.empty());
+	EXPECT_EQ(manifest->environments.at("debug").compiler, "clang");
+	EXPECT_EQ(unnamed.provider, "none");
+	EXPECT_EQ(unnamed.buildType, anpcx::BuildType::Release);
+}
+
+TEST(Manifest, GivenAMissingEnvironmentWhenNamedThenTheOnesThereAreListed)
+{
+	// Given
+	auto manifest = anpcx::ParseManifest("[project]\nname = \"a\"\n[environments.debug]\nconfiguration = \"debug\"\n");
+	ASSERT_TRUE(manifest.has_value());
+
+	// When
+	const auto missing = anpcx::UseEnvironment(*manifest, "gcc");
+	const auto withoutDefault = anpcx::UseEnvironment(*manifest, "");
+
+	// Then
+	ASSERT_FALSE(missing.has_value());
+	EXPECT_TRUE(missing.error().message.contains("debug"));
+	EXPECT_TRUE(withoutDefault.has_value());
+}
+
+TEST(Manifest, GivenAnEnvironmentSettingAnpcxCannotKeepWhenParsingThenItIsRejected)
+{
+	// Given
+	const std::string project{ "[project]\nname = \"a\"\n[environments.x]\n" };
+
+	// When
+	const auto sanitizers = anpcx::ParseManifest(project + "sanitizers = [\"address\"]\n");
+	const auto target = anpcx::ParseManifest(project + "target = \"aarch64-linux-android\"\n");
+	const auto script = anpcx::ParseScriptMetadata("// /// script\n// [environments.x]\n// compiler = \"clang\"\n// ///\n");
+
+	// Then
+	EXPECT_FALSE(sanitizers.has_value());
+	EXPECT_FALSE(target.has_value());
+	EXPECT_FALSE(script.has_value());
+}

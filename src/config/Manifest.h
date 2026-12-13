@@ -21,6 +21,18 @@ namespace anpcx
 	using ProviderSettings = std::map<std::string, std::vector<std::string>>;
 
 	/**
+	 * @brief One [environments.<name>]: what differs from the rest of anpcx.toml. Empty means no difference.
+	 */
+	struct NamedEnvironment
+	{
+		std::string compiler; /**< as `anpcx toolchain use` takes it */
+		std::string provider;
+		std::string system;
+		std::string generator;
+		BuildType buildType{ BuildType::Default };
+	};
+
+	/**
 	 * @brief The contents of anpcx.toml, or of a single file's metadata block.
 	 */
 	struct Manifest
@@ -40,9 +52,22 @@ namespace anpcx
 		ResolutionMode resolution{ ResolutionMode::Unspecified };
 		std::map<std::string, ProviderSettings> providers; /**< by provider identifier */
 		std::vector<Target> targets; /**< [target.<name>], by name; empty means one program from `sources` */
+		std::map<std::string, NamedEnvironment> environments;
 		BuildOwner buildOwner{ BuildOwner::Unspecified };                /**< `[project] mode` */
 		DependencyOwner dependencyOwner{ DependencyOwner::Unspecified }; /**< `[package] dependencies` */
 	};
+
+	/** @brief The environment used when none is named, if anpcx.toml has it. */
+	inline constexpr std::string_view DefaultEnvironment{ "default" };
+
+	/**
+	 * @brief Lays an environment's settings over the manifest's own.
+	 *
+	 * @param manifest Changed in place.
+	 * @param name The environment, or empty for `DefaultEnvironment`.
+	 * @return A usage error when a named environment is not there.
+	 */
+	[[nodiscard]] Result<> UseEnvironment(Manifest& manifest, std::string_view name);
 
 	/**
 	 * @brief A dependency as typed on the command line.

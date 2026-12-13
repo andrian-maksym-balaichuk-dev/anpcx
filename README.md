@@ -163,6 +163,23 @@ use now, and `clean --all` every one; a `--build-dir` is never removed.
 
 `test = true` on an executable target makes `anpcx test` run it.
 
+## Environments
+
+```toml
+[environments.default]      # used when --env is not given
+configuration = "release"
+
+[environments.gcc]
+compiler = "gcc@15"         # as `toolchain use` takes it
+configuration = "debug"
+provider = "vcpkg"          # also: system, generator
+```
+
+`anpcx build --env gcc` lays these over the rest of `anpcx.toml`; command-line options beat both. A compiler named
+with `--env` or `--compiler` beats `CC` and `CXX`; the one of `default` does not. Each different setup builds in
+its own directory, so going back to one reuses it, and `clean --env gcc` removes only that one. `add` and `remove`
+change the one list of dependencies that all environments share.
+
 ## Support
 
 | Area | State |
