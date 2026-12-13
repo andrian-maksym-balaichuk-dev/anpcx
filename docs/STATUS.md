@@ -40,4 +40,6 @@
   `/usr/local/include`, or when one that `__has_include` asked for appears.
 - With sccache a single file may get an object from before a header was shadowed; its own direct mode is not turned off.
 - Windows: batch files are not run as tools, so a `.bat` or `.cmd` wrapper of a compiler or of Conan is refused.
+- Windows: arguments and file names outside the system's code page need Windows 10 1903 or later and a build with cl or
+  clang-cl, which get the UTF-8 manifest; a MinGW build does not.
 - The macOS and Windows binaries are not signed.

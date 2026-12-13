@@ -61,6 +61,9 @@ jobs:
           if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
             echo "::error::Run this from the tag v$version, the version in CMakeLists.txt, not from $GITHUB_REF_NAME"; exit 1
           fi
+          if ! grep -q "version = \"$version\"" conanfile.py; then
+            echo "::error::conanfile.py has another version than $version"; exit 1
+          fi
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo "::error::$GITHUB_REF_NAME is not a commit of main"; exit 1
           fi
@@ -107,7 +110,8 @@ jobs:
           arch: ${{ matrix.arch }}
           preset: ${{ matrix.preset }}
       - shell: bash
-        run: cd out/dist && cpack -B ../package
+        # Chocolatey has another cpack on the Windows runners' PATH.
+        run: cd out/dist && "$(dirname "$(command -v cmake)")/cpack" -B ../package
       - if: runner.os == 'Linux'
         name: Try it where nothing is installed
         run: docker run --rm -v "$PWD/out/dist/bin:/app:ro" busybox /app/anpcx --version
@@ -115,6 +119,8 @@ jobs:
         name: Compile a file, on Windows outside a developer prompt
         shell: bash
         run: |
+          # Without the runner's own LLVM, anpcx has to find Visual Studio by itself.
+          if [ "$RUNNER_OS" = Windows ]; then PATH=$(tr : '\n' <<< "$PATH" | grep -vi llvm | paste -sd : -); fi
           mkdir "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try"
           printf '#include <cstdio>\nint main() { std::puts("works"); }\n' > try.cpp
           "$GITHUB_WORKSPACE/out/dist/bin/anpcx" run try.cpp | grep works

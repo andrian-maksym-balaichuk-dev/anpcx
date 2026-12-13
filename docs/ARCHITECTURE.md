@@ -89,5 +89,5 @@ job that the system ends together with anpcx. An install that was interrupted le
 
 Linux, macOS and Windows. `platform/` keeps POSIX and Windows code apart, and the rest of the code calls only
 its interface. Strings are UTF-8 everywhere; `platform/windows/` converts them for the wide Win32 functions, and a
-manifest makes UTF-8 the code page of the C++ library. `toolchain/` has one directory per host for what the system's
+manifest makes UTF-8 the code page of the C++ library and of `main`'s arguments (Windows 10 1903, cl and clang-cl builds). `toolchain/` has one directory per host for what the system's
 own compiler needs: the selected Xcode on macOS, and Visual Studio and the SDK on Windows.
