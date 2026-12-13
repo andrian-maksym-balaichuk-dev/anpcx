@@ -433,8 +433,8 @@ namespace anpcx
 		const auto* const project = ProjectOf(source);
 		const auto chosen = options.configuration.buildType;
 		const auto fallback = (project != nullptr) ? BuildType::Release : BuildType::Debug;
-		const auto preset = (needs.presetBuildType == BuildType::Default) ? fallback : needs.presetBuildType;
-		const auto buildType = (chosen == BuildType::Default) ? preset : chosen;
+		const auto declared = (needs.declaredBuildType == BuildType::Default) ? fallback : needs.declaredBuildType;
+		const auto buildType = (chosen == BuildType::Default) ? declared : chosen;
 
 		PrepareRequest request{ .source = DeclaredRequirements{ .packages = needs.requirements },
 			                    .directory = needs.directory,
@@ -471,16 +471,24 @@ namespace anpcx
 			            .options = options };
 		ANPCX_CHECK(ChooseProvider(components, project, options, plan));
 		// Refused here, before anything is written.
-		if ((plan.provider != nullptr) && (system->describePackages != nullptr))
+		const auto needs = (system->describePackages != nullptr) ? system->describePackages(project, options) : PackageNeeds{};
+		if (!needs.buildTypeConflict.empty())
 		{
-			ANPCX_CHECK(CheckBuildType(*plan.provider, options, system->describePackages(project, options)));
+			return Fail(needs.buildTypeConflict, ErrorKind::Usage);
+		}
+		if (plan.provider != nullptr)
+		{
+			ANPCX_CHECK(CheckBuildType(*plan.provider, options, needs));
 		}
 		NoteOthers(components, project, options, plan);
 		// A preset says its own build type, unless the user says otherwise.
 		if (options.preset.empty() || project.IsGenerated())
 		{
-			plan.options.configuration.buildType = ResolveBuildType(project, plan.provider, options.configuration.buildType);
+			const auto asked = options.configuration.buildType;
+			plan.options.configuration.buildType =
+			    ResolveBuildType(project, plan.provider, (asked == BuildType::Default) ? needs.declaredBuildType : asked);
 		}
+		plan.options.configuration.isTypeInferred = options.configuration.buildType == BuildType::Default;
 		return plan;
 	}
 

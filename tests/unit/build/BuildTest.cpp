@@ -538,4 +538,66 @@ TEST_F(Build, GivenADirectoryAnpcxConfiguredWhenTheInputsChangeThenItIsConfigure
 	EXPECT_EQ(unchanged->configure, anpcx::ConfigureStatus::Skipped);
 	EXPECT_EQ(changed->configure, anpcx::ConfigureStatus::Performed);
 }
+
+TEST_F(Build, GivenADirectoryTheUserConfiguredWhenATypeIsAskedForThenItIsApplied)
+{
+	// Given
+	CMakeApp();
+	const auto mine = Root() / "mine";
+	std::string output;
+	ASSERT_EQ(anpcx::Run({ .arguments = { "cmake", "-G", "Ninja", "-S", ".", "-B", mine.string(), "-DCMAKE_BUILD_TYPE=Release" }, .capture = &output }), 0);
+	const anpcx::BuildOptions debug{ .configuration = { .buildType = anpcx::BuildType::Debug },
+		                             .buildDirectory = mine,
+		                             .toolOutput = anpcx::OutputRouting::Stderr };
+
+	// When
+	const auto plain = Run({ .buildDirectory = mine, .toolOutput = anpcx::OutputRouting::Stderr });
+	const auto changed = Run(debug);
+	const auto again = Run(debug);
+
+	// Then
+	ASSERT_TRUE(plain.has_value() && changed.has_value() && again.has_value());
+	EXPECT_EQ(plain->configure, anpcx::ConfigureStatus::Skipped);
+	EXPECT_EQ(changed->configure, anpcx::ConfigureStatus::Performed);
+	EXPECT_TRUE(anpcx::ReadFile(mine / "CMakeCache.txt").value_or("").contains("CMAKE_BUILD_TYPE:STRING=Debug"));
+	EXPECT_EQ(again->configure, anpcx::ConfigureStatus::Skipped);
+}
+
+namespace
+{
+	// A CMake that only writes what one of its generators would leave behind.
+	class ForeignGenerator : public Build, public ::testing::WithParamInterface<std::pair<const char*, const char*>>
+	{};
+}
+
+TEST_P(ForeignGenerator, GivenAGeneratorWithItsOwnProjectFileWhenBuiltAgainThenConfigureIsSkipped)
+{
+	// Given
+	const auto [generator, file] = GetParam();
+	CMakeApp();
+	Tool(
+	    "cmake",
+	    std::string{ "[ \"$1\" = --build ] && exit 0\n"
+	                 "while [ $# -gt 0 ]; do [ \"$1\" = -B ] && out=$2; shift; done\n"
+	                 "printf 'CMAKE_GENERATOR:INTERNAL=" } +
+	        generator + "\\nCMAKE_PROJECT_NAME:STATIC=app\\n' > \"$out/CMakeCache.txt\"\n: > \"$out/" + file + "\"\n");
+	const anpcx::BuildOptions options{ .components = { .generator = generator }, .toolOutput = anpcx::OutputRouting::Stderr };
+	const auto first = Run(options);
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+
+	// When
+	const auto unchanged = Run(options);
+	fs::remove(first->buildDirectory / file);
+	const auto repaired = Run(options);
+
+	// Then
+	ASSERT_TRUE(unchanged.has_value() && repaired.has_value());
+	EXPECT_EQ(unchanged->configure, anpcx::ConfigureStatus::Skipped);
+	EXPECT_EQ(repaired->configure, anpcx::ConfigureStatus::Performed);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    All,
+    ForeignGenerator,
+    ::testing::Values(std::pair{ "Xcode", "app.xcodeproj" }, std::pair{ "Visual Studio 17 2022", "app.sln" }, std::pair{ "Visual Studio 18 2026", "app.slnx" }));
 // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)

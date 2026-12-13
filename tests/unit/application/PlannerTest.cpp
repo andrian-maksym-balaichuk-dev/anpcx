@@ -242,8 +242,8 @@ TEST_F(Planner, GivenAPresetsBuildTypeWhenPreparingThenDependenciesUseIt)
 	const auto& conan = All().providers.front();
 
 	// When
-	const auto request =
-	    anpcx::MakePrepareRequest(anpcx::ExistingProject{ project }, conan, { .preset = "p" }, { .presetBuildType = anpcx::BuildType::Debug });
+	const auto request = anpcx::MakePrepareRequest(
+	    anpcx::ExistingProject{ project }, conan, { .preset = "p" }, { .declaredBuildType = anpcx::BuildType::Debug });
 
 	// Then
 	EXPECT_EQ(request.buildType, anpcx::BuildType::Debug);
@@ -368,4 +368,52 @@ TEST_F(PlannerWithConan, GivenAMultiConfigGeneratorWhenNoTypeIsNamedThenItBuilds
 	EXPECT_EQ(built->configuration, "Release");
 	EXPECT_TRUE(anpcx::ReadFile(Calls()).value_or("").contains("build_type=Release"));
 	EXPECT_TRUE(fs::exists(built->buildDirectory / ("Release/app" + std::string{ anpcx::ExecutableSuffix })));
+}
+
+TEST_F(PlannerWithConan, GivenABuildTypeAsADefinitionWhenBuiltThenTheDependenciesAreForTheSameOne)
+{
+	// Given
+	const auto& all = anpcx::DefaultComponents();
+	const anpcx::BuildOptions options{ .definitions = { "CMAKE_BUILD_TYPE:STRING=debug" }, .toolOutput = anpcx::OutputRouting::Stderr };
+	auto overPreset = options;
+	overPreset.preset = "custom";
+
+	// When
+	const auto built = anpcx::Build(all, *anpcx::FindProject(all, Root()), options);
+	const auto withPreset = Sync(overPreset);
+
+	// Then
+	ASSERT_TRUE(built.has_value()) << built.error().message;
+	EXPECT_EQ(built->buildDirectory.filename(), "Debug");
+	ASSERT_TRUE(withPreset.has_value()) << withPreset.error().message;
+	EXPECT_EQ(withPreset->value_or(anpcx::Synchronized{}).buildType, anpcx::BuildType::Debug);
+	EXPECT_FALSE(anpcx::ReadFile(Calls()).value_or("").contains("build_type=Release"));
+}
+
+TEST_F(PlannerWithConan, GivenTwoDifferentBuildTypesWhenPlannedThenItIsAUsageError)
+{
+	// Given
+	const auto& all = anpcx::DefaultComponents();
+	const anpcx::BuildOptions options{ .configuration = { .buildType = anpcx::BuildType::Release },
+		                               .definitions = { "CMAKE_BUILD_TYPE=Debug" } };
+	auto same = options;
+	same.definitions = { "CMAKE_BUILD_TYPE=Debug", "CMAKE_BUILD_TYPE=Release" }; // the last one counts, as in CMake
+	auto unmanaged = options;
+	unmanaged.components.provider = "none";
+	const anpcx::BuildOptions unknown{ .definitions = { "CMAKE_BUILD_TYPE=Profile" } };
+	const auto project = *anpcx::FindProject(all, Root());
+
+	// When
+	const auto refused = anpcx::MakePlan(all, project, options);
+	const auto refusedWithoutProvider = anpcx::MakePlan(all, project, unmanaged);
+	const auto accepted = anpcx::MakePlan(all, project, same);
+	const auto unmatched = anpcx::MakePlan(all, project, unknown);
+
+	// Then
+	ASSERT_FALSE(refused.has_value());
+	EXPECT_EQ(refused.error().kind, anpcx::ErrorKind::Usage);
+	EXPECT_FALSE(refusedWithoutProvider.has_value());
+	EXPECT_TRUE(accepted.has_value()) << accepted.error().message;
+	ASSERT_FALSE(unmatched.has_value());
+	EXPECT_TRUE(unmatched.error().message.contains("CMAKE_BUILD_TYPE=Profile"));
 }

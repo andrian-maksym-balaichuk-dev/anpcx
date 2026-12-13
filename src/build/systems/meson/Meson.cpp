@@ -1,5 +1,6 @@
 #include <build/systems/meson/Meson.h>
 
+#include <build/Definition.h>
 #include <build/Executables.h>
 #include <core/Hash.h>
 #include <platform/Environment.h>
@@ -10,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <utility>
@@ -26,12 +28,55 @@ namespace anpcx
 			return Clock::now() - start;
 		}
 
-		std::vector<std::string> SetupArguments(const BuildOptions& options, const MachineFile& native)
+		constexpr std::array BuildTypes{ std::pair{ BuildType::Debug, std::string_view{ "debug" } },
+			                             std::pair{ BuildType::Release, std::string_view{ "release" } },
+			                             std::pair{ BuildType::RelWithDebInfo, std::string_view{ "debugoptimized" } },
+			                             std::pair{ BuildType::MinSizeRel, std::string_view{ "minsize" } } };
+
+		std::string MesonName(const BuildType type)
+		{
+			const auto* const found = std::ranges::find(BuildTypes, type, &std::pair<BuildType, std::string_view>::first);
+			return std::string{ (found == BuildTypes.end()) ? std::string_view{} : found->second };
+		}
+
+		// `Default` for "plain", "custom" and what Meson does not know either.
+		BuildType ParseMesonName(const std::string_view name)
+		{
+			const auto* const found = std::ranges::find(BuildTypes, name, &std::pair<BuildType, std::string_view>::second);
+			return (found == BuildTypes.end()) ? BuildType::Default : found->first;
+		}
+
+		std::string ConfiguredType(const fs::path& directory)
+		{
+			const auto options =
+			    nlohmann::json::parse(ReadFile(directory / "meson-info/intro-buildoptions.json").value_or(""), nullptr, false);
+			for (const auto& option : options.is_array() ? options : nlohmann::json::array())
+			{
+				if (option.is_object() && (option.value("name", "") == "buildtype"))
+				{
+					return option.value("value", "");
+				}
+			}
+			return {};
+		}
+
+		// A directory the user configured keeps its build type unless the user asks for another one.
+		bool IsTypePassed(const BuildOptions& options, const BuildResult& report)
+		{
+			const auto& [type, isInferred, jobs] = options.configuration;
+			if ((type == BuildType::Default) || DefinedValue(options, "buildtype")) // Meson refuses to be told twice
+			{
+				return false;
+			}
+			return !report.isUserConfigured || (!isInferred && (ConfiguredType(report.buildDirectory) != MesonName(type)));
+		}
+
+		std::vector<std::string> SetupArguments(const BuildOptions& options, const MachineFile& native, const BuildResult& report)
 		{
 			std::vector<std::string> arguments;
-			if (const auto type = options.configuration.buildType; type != BuildType::Default)
+			if (IsTypePassed(options, report))
 			{
-				arguments.push_back(std::string{ "--buildtype=" } + ((type == BuildType::Release) ? "release" : "debug"));
+				arguments.push_back("--buildtype=" + MesonName(options.configuration.buildType));
 			}
 			if (!native.path.empty())
 			{
@@ -64,11 +109,11 @@ namespace anpcx
 			const auto& directory = report.buildDirectory;
 			const auto isConfigured = fs::exists(directory / "build.ninja");
 			const auto isOwned = options.buildDirectory.empty();
-			if (report.isUserConfigured && options.definitions.empty())
+			if (report.isUserConfigured && options.definitions.empty() && !IsTypePassed(options, report))
 			{
 				return {};
 			}
-			const auto arguments = SetupArguments(options, native);
+			const auto arguments = SetupArguments(options, native, report);
 			const auto stamp = SetupStamp(meson, arguments, native.path);
 			const auto stampFile = directory / "anpcx-configure.stamp";
 			if (isConfigured && !report.isUserConfigured && (ReadFile(stampFile) == stamp))
@@ -104,9 +149,14 @@ namespace anpcx
 		}
 	}
 
-	PackageNeeds MesonSystem::DescribePackages(const Project& project, const BuildOptions& /*options*/)
+	PackageNeeds MesonSystem::DescribePackages(const Project& project, const BuildOptions& options)
 	{
-		return { .directory = project.state, .lockfile = project.root / "anpcx.lock", .integration = MachineFileRequest{} };
+		PackageNeeds needs{ .directory = project.state, .lockfile = project.root / "anpcx.lock", .integration = MachineFileRequest{} };
+		if (const auto defined = DefinedValue(options, "buildtype"))
+		{
+			DeclareBuildType(needs, options, "buildtype=" + *defined, ParseMesonName(*defined));
+		}
+		return needs;
 	}
 
 	Result<BuildResult> MesonSystem::Build(const BuildRequest& request)

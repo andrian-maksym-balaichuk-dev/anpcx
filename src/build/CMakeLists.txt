@@ -1,4 +1,4 @@
-anpcx_add_module(build Executables.cpp)
+anpcx_add_module(build Executables.cpp Definition.cpp)
 target_link_libraries(anpcx_build PUBLIC anpcx::package anpcx::workspace anpcx::platform anpcx::generator anpcx::acceleration)
 
 add_subdirectory(systems/cmake)

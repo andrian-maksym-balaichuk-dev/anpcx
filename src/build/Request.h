@@ -111,9 +111,10 @@ namespace anpcx
 		std::vector<Requirement> requirements;
 		CppStandard standard{ CppStandard::Unspecified };
 		IntegrationRequest integration;
-		BuildType presetBuildType{ BuildType::Default }; /**< what the selected preset sets */
-		std::string buildTypeProblem;                    /**< why the preset's build type cannot be matched */
-		bool isUserConfigured{ false };                  /**< the build directory already decides the dependencies */
+		BuildType declaredBuildType{ BuildType::Default }; /**< what a definition or else the selected preset sets */
+		std::string buildTypeProblem;                      /**< why that build type cannot be matched */
+		std::string buildTypeConflict;                     /**< the user asked for two different build types */
+		bool isUserConfigured{ false };                    /**< the build directory already decides the dependencies */
 	};
 
 	/**

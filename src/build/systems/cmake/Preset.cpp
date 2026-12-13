@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <set>
 
@@ -183,6 +184,21 @@ namespace anpcx
 		}
 	}
 
+	BuildType ParseBuildType(const std::string_view text)
+	{
+		const auto isSame = [](const unsigned char a, const unsigned char b) {
+			return std::tolower(a) == std::tolower(b);
+		};
+		for (const auto known : { BuildType::Debug, BuildType::Release, BuildType::RelWithDebInfo, BuildType::MinSizeRel })
+		{
+			if (std::ranges::equal(text, ToString(known), isSame))
+			{
+				return known;
+			}
+		}
+		return BuildType::Default;
+	}
+
 	std::optional<ResolvedPreset> ResolvePreset(const std::filesystem::path& root, const std::string& name)
 	{
 		Presets presets;
@@ -207,13 +223,7 @@ namespace anpcx
 		if (const auto written = Variable(collected, "CMAKE_BUILD_TYPE"); written && !written->empty())
 		{
 			const auto type = Expand(*written, macros);
-			for (const auto known : { BuildType::Debug, BuildType::Release, BuildType::RelWithDebInfo, BuildType::MinSizeRel })
-			{
-				if (type == ToString(known))
-				{
-					resolved.buildType = known;
-				}
-			}
+			resolved.buildType = ParseBuildType(type);
 			if (resolved.buildType == BuildType::Default)
 			{
 				resolved.customBuildType = type;

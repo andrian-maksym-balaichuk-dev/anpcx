@@ -33,6 +33,7 @@ namespace anpcx
 	struct BuildConfiguration
 	{
 		BuildType buildType{ BuildType::Default };
+		bool isTypeInferred{ false }; /**< anpcx chose the type; nobody asked for it */
 		Jobs jobs{ Jobs::Automatic };
 	};
 

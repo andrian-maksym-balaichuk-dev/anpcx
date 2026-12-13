@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace anpcx
 {
@@ -17,6 +18,14 @@ namespace anpcx
 		BuildType buildType{ BuildType::Default };
 		std::string customBuildType; /**< a CMAKE_BUILD_TYPE that no BuildType names */
 	};
+
+	/**
+	 * @brief Reads a CMAKE_BUILD_TYPE as CMake does, whatever its case.
+	 *
+	 * @param text The value.
+	 * @return The build type; `Default` for one only the project knows.
+	 */
+	[[nodiscard]] BuildType ParseBuildType(std::string_view text);
 
 	/**
 	 * @brief Reads a configure preset and its inheritance from CMakePresets.json, CMakeUserPresets.json and their includes.

@@ -166,3 +166,75 @@ TEST_F(Meson, GivenBothBuildFilesWhenMesonIsChosenThenItBuilds)
 	// Then
 	ASSERT_TRUE(report.has_value()) << report.error().message;
 }
+
+namespace
+{
+	class MesonBuildTypes : public Meson, public ::testing::WithParamInterface<std::pair<anpcx::BuildType, const char*>>
+	{
+	protected:
+		static bool IsConfiguredAs(const fs::path& directory, const std::string& type)
+		{
+			std::string output;
+			EXPECT_EQ(anpcx::Run({ .arguments = { "meson", "introspect", "--buildoptions", directory.string() }, .capture = &output }), 0);
+			std::erase_if(output, [](const char c) { return (c == ' ') || (c == '\n') || (c == '\r'); });
+			return output.contains(R"("name":"buildtype","value":")" + type + '"');
+		}
+	};
+}
+
+TEST_P(MesonBuildTypes, GivenABuildTypeWhenBuiltThenMesonAndConanUseTheSameOne)
+{
+	// Given
+	const auto [type, expected] = GetParam();
+	MesonApp();
+	File("conanfile.txt", "[requires]\ndemo/1.0\n");
+
+	// When
+	const auto asked = Run({ .configuration = { .buildType = type }, .toolOutput = anpcx::OutputRouting::Stderr });
+	const auto defined =
+	    Run({ .definitions = { std::string{ "buildtype=" } + expected }, .toolOutput = anpcx::OutputRouting::Stderr });
+
+	// Then
+	ASSERT_TRUE(asked.has_value()) << asked.error().message;
+	ASSERT_TRUE(defined.has_value()) << defined.error().message;
+	EXPECT_TRUE(IsConfiguredAs(asked->buildDirectory, expected));
+	EXPECT_TRUE(IsConfiguredAs(defined->buildDirectory, expected));
+	EXPECT_EQ(CallCount(), 1) << "both need the same packages";
+	EXPECT_TRUE(anpcx::ReadFile(Calls()).value_or("").contains("build_type=" + std::string{ anpcx::ToString(type) }));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    All,
+    MesonBuildTypes,
+    ::testing::Values(
+        std::pair{ anpcx::BuildType::Debug, "debug" },
+        std::pair{ anpcx::BuildType::Release, "release" },
+        std::pair{ anpcx::BuildType::RelWithDebInfo, "debugoptimized" },
+        std::pair{ anpcx::BuildType::MinSizeRel, "minsize" }));
+
+TEST_F(MesonBuildTypes, GivenADirectoryTheUserConfiguredWhenATypeIsAskedForThenItIsApplied)
+{
+	// Given
+	MesonApp();
+	File("conanfile.txt", "[requires]\ndemo/1.0\n"); // makes anpcx infer Release, which must not count as asked
+	const auto mine = Root() / "mine";
+	std::string output;
+	ASSERT_EQ(anpcx::Run({ .arguments = { "meson", "setup", "--buildtype=debug", mine.string() }, .capture = &output }), 0);
+
+	// When
+	const auto plain = Run({ .buildDirectory = mine, .toolOutput = anpcx::OutputRouting::Stderr });
+	const auto isKept = IsConfiguredAs(mine, "debug");
+	const anpcx::BuildOptions release{ .configuration = { .buildType = anpcx::BuildType::Release },
+		                               .buildDirectory = mine,
+		                               .toolOutput = anpcx::OutputRouting::Stderr };
+	const auto changed = Run(release);
+	const auto again = Run(release);
+
+	// Then
+	ASSERT_TRUE(plain.has_value() && changed.has_value() && again.has_value());
+	EXPECT_EQ(plain->configure, anpcx::ConfigureStatus::Skipped);
+	EXPECT_TRUE(isKept);
+	EXPECT_EQ(changed->configure, anpcx::ConfigureStatus::Performed);
+	EXPECT_TRUE(IsConfiguredAs(mine, "release"));
+	EXPECT_EQ(again->configure, anpcx::ConfigureStatus::Skipped);
+}

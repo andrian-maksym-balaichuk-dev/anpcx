@@ -1,5 +1,6 @@
 #include <build/systems/cmake/Build.h>
 
+#include <build/Definition.h>
 #include <build/systems/cmake/Preset.h>
 #include <build/systems/cmake/Project.h>
 #include <core/Hash.h>
@@ -90,21 +91,14 @@ namespace anpcx
 
 		bool IsToolchainDefinition(const std::string_view definition)
 		{
-			return definition.starts_with(ToolchainDefinition) && (definition.size() > ToolchainDefinition.size()) &&
-			    ((definition[ToolchainDefinition.size()] == '=') || (definition[ToolchainDefinition.size()] == ':'));
+			return definition.substr(0, definition.find_first_of(":=")) == ToolchainDefinition;
 		}
 
 		// The toolchain the user chose with -D or the environment, as CMake would pick it.
 		fs::path UserToolchain(const Project& project, const BuildOptions& options)
 		{
-			auto chosen = GetEnvironment(std::string{ ToolchainDefinition });
-			for (const auto& definition : options.definitions)
-			{
-				if (IsToolchainDefinition(definition))
-				{
-					chosen = definition.substr(definition.find('=') + 1);
-				}
-			}
+			const auto chosen =
+			    DefinedValue(options, ToolchainDefinition).value_or(GetEnvironment(std::string{ ToolchainDefinition }));
 			return chosen.empty() ? fs::path{} : project.root / chosen;
 		}
 
@@ -150,6 +144,50 @@ namespace anpcx
 			return nullptr;
 		}
 
+		bool IsMultiConfiguration(const Session& session)
+		{
+			// A single-configuration project may cache the variable for its own use.
+			const auto generator = CacheValue(session.cache, "CMAKE_GENERATOR");
+			const auto* const known = FindGenerator(session, generator);
+			const auto isSingle = (known != nullptr) && !known->descriptor.traits.Has(GeneratorTrait::MultiConfiguration);
+			return !isSingle && !generator.ends_with("Makefiles") &&
+			    !CacheValue(session.cache, "CMAKE_CONFIGURATION_TYPES").empty();
+		}
+
+		// Whether the user asked for another build type than their own directory has. A type anpcx inferred is no
+		// reason to change it, and a multi-configuration directory takes the type when it builds.
+		bool IsOtherTypeAsked(const Session& session)
+		{
+			const auto& [type, isInferred, jobs] = session.options.configuration;
+			return (type != BuildType::Default) && !isInferred && !IsMultiConfiguration(session) &&
+			    (ParseBuildType(CacheValue(session.cache, "CMAKE_BUILD_TYPE")) != type);
+		}
+
+		// What the chosen generator's build tool reads first.
+		bool HasBuildFile(const Session& session)
+		{
+			const auto generator = CacheValue(session.cache, "CMAKE_GENERATOR");
+			const auto project = CacheValue(session.cache, "CMAKE_PROJECT_NAME");
+			const auto has = [&](const std::string& name) { return fs::exists(session.directory / name); };
+			if (generator.starts_with("Ninja"))
+			{
+				return has("build.ninja");
+			}
+			if (generator.ends_with("Makefiles"))
+			{
+				return has("Makefile");
+			}
+			if (generator == "Xcode")
+			{
+				return has(project + ".xcodeproj");
+			}
+			if (generator.starts_with("Visual Studio"))
+			{
+				return has(project + ".sln") || has(project + ".slnx");
+			}
+			return true; // an unknown file; the stamp still says that configure finished
+		}
+
 		std::vector<std::string> ConfigureArguments(const Session& session, const fs::path& source, const PackageEnvironment& dependencies)
 		{
 			const auto* const integration = std::get_if<ToolchainFile>(&dependencies.integration);
@@ -178,6 +216,10 @@ namespace anpcx
 				{
 					arguments.push_back("-DCMAKE_BUILD_TYPE=" + std::string{ ToString(options.configuration.buildType) });
 				}
+			}
+			else if (IsOtherTypeAsked(session))
+			{
+				arguments.push_back("-DCMAKE_BUILD_TYPE=" + std::string{ ToString(options.configuration.buildType) });
 			}
 			if (!options.components.generator.empty())
 			{
@@ -251,9 +293,10 @@ namespace anpcx
 				inputs += name;
 				inputs += value;
 			}
-			for (const auto* const name : { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_GENERATOR",
-			                                "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER",
-			                                "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
+			for (const auto* const name :
+			     { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_GENERATOR", "CMAKE_BUILD_TYPE",
+			       "CMAKE_CONFIGURATION_TYPES", "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER",
+			       "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
 			{
 				inputs += '\0' + GetEnvironment(name);
 			}
@@ -287,15 +330,14 @@ namespace anpcx
 		{
 			if (session.isUserConfigured)
 			{
-				return !session.options.definitions.empty() || !session.options.preset.empty();
+				return !session.options.definitions.empty() || !session.options.preset.empty() || IsOtherTypeAsked(session);
 			}
 			// A preset in a directory the user owns is always applied.
 			if (!session.isOwned && !session.options.preset.empty())
 			{
 				return true;
 			}
-			const auto isGenerated = fs::exists(session.directory / "build.ninja") || fs::exists(session.directory / "Makefile");
-			return session.cache.empty() || !isGenerated ||
+			return session.cache.empty() || !HasBuildFile(session) ||
 			    (ReadFile(session.directory / "anpcx-configure.stamp") != Stamp(inputs, session.cache));
 		}
 
@@ -413,15 +455,11 @@ namespace anpcx
 		// Empty for single-configuration generators, which took CMAKE_BUILD_TYPE when configured.
 		std::string Configuration(const Session& session, const BuildType prepared)
 		{
-			const auto types = CacheValue(session.cache, "CMAKE_CONFIGURATION_TYPES");
-			// A single-configuration project may cache the variable for its own use.
-			const auto generator = CacheValue(session.cache, "CMAKE_GENERATOR");
-			const auto* const known = FindGenerator(session, generator);
-			const auto isSingle = (known != nullptr) && !known->descriptor.traits.Has(GeneratorTrait::MultiConfiguration);
-			if (types.empty() || isSingle || generator.ends_with("Makefiles"))
+			if (!IsMultiConfiguration(session))
 			{
 				return {};
 			}
+			const auto types = CacheValue(session.cache, "CMAKE_CONFIGURATION_TYPES");
 			// Dependencies were installed for one type; building another would not find them.
 			auto chosen = session.options.configuration.buildType;
 			chosen = (chosen == BuildType::Default) ? prepared : chosen;
@@ -487,7 +525,7 @@ namespace anpcx
 			                .integration = ToolchainRequest{ .user = UserToolchain(project, options),
 			                                                 .preset = options.preset,
 			                                                 .presets = PresetToolchains(project, options, preset) },
-			                .presetBuildType = preset ? preset->buildType : BuildType::Default };
+			                .declaredBuildType = preset ? preset->buildType : BuildType::Default };
 		if (!options.preset.empty() && !preset)
 		{
 			needs.buildTypeProblem = "preset " + options.preset + " cannot be read";
@@ -495,6 +533,10 @@ namespace anpcx
 		else if (preset && !preset->customBuildType.empty())
 		{
 			needs.buildTypeProblem = "preset " + options.preset + " sets CMAKE_BUILD_TYPE=" + preset->customBuildType;
+		}
+		if (const auto defined = DefinedValue(options, "CMAKE_BUILD_TYPE"))
+		{
+			DeclareBuildType(needs, options, "CMAKE_BUILD_TYPE=" + *defined, ParseBuildType(*defined));
 		}
 		if (project.IsGenerated() && project.manifest)
 		{
