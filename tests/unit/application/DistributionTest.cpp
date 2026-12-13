@@ -6,7 +6,9 @@
 #include <config/Manifest.h>
 #include <core/Hash.h>
 
+#include <chrono>
 #include <sstream>
+#include <thread>
 
 namespace
 {
@@ -316,4 +318,27 @@ TEST_F(Releases, GivenAnArchiveThatWritesThroughALinkWhenUnpackedThenNothingOuts
 	EXPECT_FALSE(unpacked.has_value());
 	EXPECT_EQ(anpcx::ReadFile(victim), "safe");
 	EXPECT_FALSE(fs::exists(Root() / "out"));
+}
+
+TEST_F(Releases, GivenAToolInUseWhenRemovedThenItWaitsForTheUserToFinish)
+{
+	// Given
+	const auto directory = anpcx::DataDirectory() / "toolchains/ninja-1.0";
+	fs::create_directories(directory);
+	std::thread removal;
+
+	// When
+	auto isThereWhileUsed = false;
+	{
+		const auto held = anpcx::HoldTools();
+		ASSERT_TRUE(held.has_value() && held->has_value());
+		removal = std::thread{ [] { EXPECT_TRUE(anpcx::RemoveTool("ninja@1.0").has_value()); } };
+		std::this_thread::sleep_for(std::chrono::milliseconds{ 200 });
+		isThereWhileUsed = fs::exists(directory);
+	}
+	removal.join();
+
+	// Then
+	EXPECT_TRUE(isThereWhileUsed);
+	EXPECT_FALSE(fs::exists(directory));
 }

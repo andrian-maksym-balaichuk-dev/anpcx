@@ -1,9 +1,11 @@
 #pragma once
 
 #include <core/Result.h>
+#include <platform/FileLock.h>
 #include <platform/Host.h>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,7 +84,14 @@ namespace anpcx
 	[[nodiscard]] Result<ManagedTool> InstallTool(std::string_view spec);
 
 	/**
-	 * @brief Deletes an installation anpcx made. Never anything else.
+	 * @brief Keeps the installed tools from being removed while this process may run them.
+	 *
+	 * @return The lock to hold meanwhile; empty when nothing is installed.
+	 */
+	[[nodiscard]] Result<std::optional<FileLock>> HoldTools();
+
+	/**
+	 * @brief Deletes an installation anpcx made, once no command holds the tools. Never anything else.
 	 *
 	 * @param spec "<tool>@<version>".
 	 * @return An error when anpcx installed no such thing.

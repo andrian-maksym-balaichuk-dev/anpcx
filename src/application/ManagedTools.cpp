@@ -288,6 +288,16 @@ namespace anpcx
 		return installed;
 	}
 
+	Result<std::optional<FileLock>> HoldTools()
+	{
+		if (ManagedInstallations().empty())
+		{
+			return std::optional<FileLock>{};
+		}
+		ANPCX_TRY(lease, FileLock::Acquire(ToolsDirectory() / ".lease", FileLock::Mode::Shared));
+		return std::optional{ std::move(lease) };
+	}
+
 	Result<fs::path> RemoveTool(const std::string_view spec)
 	{
 		const auto [tool, version] = Split(spec);
@@ -299,8 +309,11 @@ namespace anpcx
 		{
 			return Fail("anpcx installed no " + std::string{ spec } + "; name one as <tool>@<version> from `anpcx toolchain list`", ErrorKind::Usage);
 		}
+		// Not `.lock`: an install holds that for the length of a download.
+		ANPCX_TRY(unused, FileLock::Acquire(found->directory.parent_path() / ".lease"));
 		ANPCX_TRY(lock, FileLock::Acquire(found->directory.parent_path() / ".lock"));
-		static_cast<void>(lock); // held to the end of the scope
+		static_cast<void>(unused); // held to the end of the scope
+		static_cast<void>(lock);   // held to the end of the scope
 		std::error_code error;
 		fs::remove_all(found->directory, error);
 		if (error)

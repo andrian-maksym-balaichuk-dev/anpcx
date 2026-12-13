@@ -726,8 +726,15 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		}
 		// These start no tool.
 		constexpr std::array Toolless{ "clean", "init", "support" };
+		std::optional<FileLock> tools;
 		if (!std::ranges::contains(Toolless, name))
 		{
+			// Not for `toolchain`: `toolchain remove` would wait for itself.
+			if (name != "toolchain")
+			{
+				ANPCX_TRY(held, HoldTools());
+				tools = std::move(held);
+			}
 			// After the system's own, so that those win.
 			auto path = GetEnvironment("PATH");
 			const auto length = path.size();
