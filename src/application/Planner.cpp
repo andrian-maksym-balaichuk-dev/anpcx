@@ -4,6 +4,7 @@
 #include <core/Hash.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
+#include <platform/Host.h>
 #include <platform/Process.h>
 #include <registry/Registry.h>
 
@@ -96,13 +97,13 @@ namespace anpcx
 					return known;
 				}
 			}
-			ANPCX_TRY(macros, CompilerMacros(program, language));
+			ANPCX_TRY(answer, CompilerMacros(program, language));
 			const auto found = std::ranges::find_if(components.compilers, [&](const CompilerEntry& entry) {
-				return entry.identifies(macros);
+				return (entry.driver == answer.driver) && entry.identifies(answer.macros);
 			});
 			if (found == components.compilers.end())
 			{
-				return Fail(program.string() + " is not GCC, Clang or Apple Clang; set CC or CXX to one of them", ErrorKind::NotImplemented);
+				return Fail(program.string() + " is not GCC, Clang, Apple Clang or MSVC; set CC or CXX to one of them", ErrorKind::NotImplemented);
 			}
 			// A record that cannot be written only costs the question again.
 			std::error_code error;
@@ -120,6 +121,11 @@ namespace anpcx
 				name = (language == Language::C) ? "cc" : "c++";
 			}
 			auto program = Which(name);
+			// A Visual Studio prompt has `cl` and no `c++`.
+			if (!program && (CurrentHost() == HostOS::Windows) && ((name == "cc") || (name == "c++")))
+			{
+				program = Which("cl");
+			}
 			if (!program)
 			{
 				return Fail("compiler not found: " + name);

@@ -94,7 +94,7 @@ namespace anpcx
 					continue;
 				}
 				const auto macros = CompilerMacros(*program, Language::Cxx);
-				if (macros && entry.identifies(*macros))
+				if (macros && (macros->driver == entry.driver) && entry.identifies(macros->macros))
 				{
 					support.availability = Availability::Available;
 					break;

@@ -8,8 +8,9 @@ namespace anpcx
 	CacheStatistics Ccache::Read(const std::string_view log)
 	{
 		CacheStatistics statistics;
-		for (const auto line : SplitLines(log))
+		for (const auto raw : SplitLines(log))
 		{
+			const auto line = Trim(raw); // CRLF on Windows
 			statistics.hits += ((line == "direct_cache_hit") || (line == "preprocessed_cache_hit")) ? 1 : 0;
 			statistics.misses += (line == "cache_miss") ? 1 : 0;
 		}

@@ -95,6 +95,23 @@ namespace anpcx
 			return flags;
 		}
 
+		// The files `-l name` may stand for in the given directories.
+		void AppendLibraries(std::vector<fs::path>& files, const std::vector<fs::path>& directories, const std::string& name)
+		{
+			std::error_code error;
+			for (const auto& directory : directories)
+			{
+				for (const auto& file : { "lib" + name + ".dylib", "lib" + name + ".tbd", "lib" + name + ".so",
+				                          "lib" + name + ".a", name + ".lib" })
+				{
+					if (fs::exists(directory / file, error))
+					{
+						files.push_back(fs::absolute(directory / file, error));
+					}
+				}
+			}
+		}
+
 		// The libraries and objects the link arguments name, so that replacing one relinks the script.
 		// shortcut: libraries found only on the linker's default path (or LIBRARY_PATH) are not tracked;
 		// ask the linker for a dependency file if that matters.
@@ -128,20 +145,7 @@ namespace anpcx
 					files.emplace_back(fs::absolute(argument, error));
 				}
 			}
-			for (const auto& name : names)
-			{
-				for (const auto& directory : directories)
-				{
-					for (const auto* const extension : { ".dylib", ".tbd", ".so", ".a" })
-					{
-						const auto library = directory / ("lib" + name + extension);
-						if (fs::exists(library, error))
-						{
-							files.push_back(fs::absolute(library, error));
-						}
-					}
-				}
-			}
+			for (const auto& name : names) { AppendLibraries(files, directories, name); }
 			return files;
 		}
 
@@ -169,6 +173,11 @@ namespace anpcx
 				fs::remove_all(binary.parent_path() / symbols, error);
 				fs::rename(staging / symbols, binary.parent_path() / symbols, error);
 			}
+			const auto database = fs::path{ binary }.replace_extension(".pdb");
+			if (fs::exists(staging / database.filename()))
+			{
+				fs::rename(staging / database.filename(), database, error);
+			}
 			fs::rename(staging / binary.filename(), binary, error);
 			if (error)
 			{
@@ -195,7 +204,7 @@ namespace anpcx
 				return Fail("cannot create " + staging.string() + ": " + error.message());
 			}
 			auto object = binary;
-			object += ".o";
+			object += ObjectSuffix;
 			request.output = object;
 			request.dependencyFile = staging / "headers.d";
 			auto command = compiler.compile(request);
@@ -219,10 +228,8 @@ namespace anpcx
 				}
 			}
 			Json headers = Json::object();
-			for (const auto& header : ParseDependencyFile(ReadFile(request.dependencyFile).value_or("")))
-			{
-				headers[header] = FileStamp(header);
-			}
+			const auto read = compiler.headers(ReadFile(request.dependencyFile).value_or(""));
+			for (const auto& header : read) { headers[header] = FileStamp(header); }
 			for (const auto& library : LinkedFiles(request.linkFlags))
 			{
 				headers[library.string()] = FileStamp(library);
@@ -237,6 +244,12 @@ namespace anpcx
 			const auto published = (code == 0) ? Publish(staging, binary) : Fail("compilation failed", ErrorKind::Failed);
 			fs::remove_all(staging, error);
 			ANPCX_CHECK(published);
+			// With the headers unknown, nothing says when to rebuild: leave no stamp, so it is never reused.
+			if (read.empty())
+			{
+				fs::remove(stampFile, error);
+				return {};
+			}
 			return WriteFile(stampFile, headers.dump());
 		}
 	}
@@ -289,7 +302,9 @@ namespace anpcx
 			identity += argument;
 		}
 		const auto key = Sha256(identity).substr(0, IdentityLength);
-		BuildResult report{ .buildDirectory = directory, .executable = directory / ("app-" + key), .lease = std::move(inUse) };
+		BuildResult report{ .buildDirectory = directory,
+			                .executable = directory / ("app-" + key + std::string{ ExecutableSuffix }),
+			                .lease = std::move(inUse) };
 		const auto stampFile = directory / ("app-" + key + ".json");
 		if (IsUpToDate(report.executable, stampFile))
 		{

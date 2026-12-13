@@ -5,6 +5,7 @@
 #include <core/Hash.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
+#include <platform/Host.h>
 #include <platform/Process.h>
 #include <registry/Registry.h>
 #include <toolchain/Compiler.h>
@@ -39,7 +40,7 @@ namespace anpcx
 					continue;
 				}
 				const auto equals = cache.find('=', colon);
-				return cache.substr(equals + 1, cache.find('\n', equals) - equals - 1);
+				return cache.substr(equals + 1, cache.find_first_of("\r\n", equals) - equals - 1); // CRLF on Windows
 			}
 			return {};
 		}
@@ -425,7 +426,9 @@ namespace anpcx
 			{
 				launcher = CacheValue(session.cache, "CMAKE_C_COMPILER_LAUNCHER");
 			}
-			report.compilerCache = fs::path{ launcher }.filename().string();
+			// Windows finds it as "ccache.EXE"; the components are named without the suffix.
+			const fs::path program{ launcher };
+			report.compilerCache = ((CurrentHost() == HostOS::Windows) ? program.stem() : program.filename()).string();
 			const auto* const generator = FindGenerator(session, CacheValue(session.cache, "CMAKE_GENERATOR"));
 			const auto* const cache = FindById(session.request.caches, report.compilerCache);
 			const auto isMeasured = (cache != nullptr) && (cache->read != nullptr);

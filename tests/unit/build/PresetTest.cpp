@@ -106,7 +106,7 @@ TEST_F(Preset, GivenMacrosWhenResolvedThenTheyAreExpandedAndUnknownOnesKept)
 
 	// Then
 	EXPECT_EQ(named.buildType, anpcx::BuildType::Release);
-	EXPECT_EQ(named.toolchain, Root().string() + "/Rel.cmake$");
+	EXPECT_EQ(std::filesystem::path{ named.toolchain.value_or("") }.generic_string(), Root().generic_string() + "/Rel.cmake$");
 	EXPECT_EQ(own.buildType, anpcx::BuildType::Release);
 	EXPECT_EQ(odd.customBuildType, "${vendor}$x");
 }

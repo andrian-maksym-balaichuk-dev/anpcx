@@ -4,10 +4,18 @@
 #include <application/SupportService.h>
 #include <composition/Registry.h>
 #include <toolchain/drivers/gnu/GnuDriver.h>
+#include <toolchain/drivers/msvc/MsvcDriver.h>
 
 namespace
 {
-	class Identification : public ::testing::TestWithParam<std::pair<const char*, const char*>>
+	struct Identity
+	{
+		anpcx::CompilerDriver driver;
+		const char* macros;
+		const char* expected;
+	};
+
+	class Identification : public ::testing::TestWithParam<Identity>
 	{};
 
 	class BuildTypeFlags : public ::testing::TestWithParam<std::pair<anpcx::BuildType, const char*>>
@@ -37,13 +45,13 @@ namespace
 TEST_P(Identification, GivenItsMacrosWhenIdentifiedThenOnlyOneCompilerClaimsThem)
 {
 	// Given
-	const auto [macros, expected] = GetParam();
+	const auto [driver, macros, expected] = GetParam();
 
 	// When
 	std::string claimed;
 	for (const auto& compiler : anpcx::DefaultComponents().compilers)
 	{
-		if (compiler.identifies(macros))
+		if ((compiler.driver == driver) && compiler.identifies(macros))
 		{
 			claimed += compiler.descriptor.id.value;
 		}
@@ -57,10 +65,12 @@ INSTANTIATE_TEST_SUITE_P(
     Compilers,
     Identification,
     ::testing::Values(
-        std::pair{ "#define __GNUC__ 4\n#define __clang__ 1\n#define __apple_build_version__ 1700\n", "appleclang" },
-        std::pair{ "#define __GNUC__ 4\n#define __clang__ 1\n", "clang" },
-        std::pair{ "#define __GNUC__ 14\n", "gcc" },
-        std::pair{ "#define _MSC_VER 1940\n", "" }));
+        Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 4\n#define __clang__ 1\n#define __apple_build_version__ 1700\n", "appleclang" },
+        Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 4\n#define __clang__ 1\n", "clang" },
+        Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 14\n", "gcc" },
+        Identity{ anpcx::CompilerDriver::Gnu, "#define _MSC_VER 1940\n", "" },
+        Identity{ anpcx::CompilerDriver::Cl, "#define _MSC_VER 1940\n", "msvc" },
+        Identity{ anpcx::CompilerDriver::Cl, "#define _MSC_VER 1940\n#define __clang__ 1\n", "clang-cl" }));
 
 TEST_P(BuildTypeFlags, GivenABuildTypeWhenTheCommandIsMadeThenItHasCMakesFlags)
 {
@@ -123,9 +133,12 @@ TEST_F(Compilers, GivenWhatTheCompilerNamesAreWhenDescribedThenSupportSaysSo)
 {
 	// Given
 	const auto& all = anpcx::DefaultComponents();
-	Hide({ "g++", "c++", "clang++" });
+	Hide({ "g++", "c++", "clang++", "cl", "clang-cl" });
 	const auto absent = anpcx::DescribeSupport(all);
-	for (const auto* const name : { "g++", "c++", "clang++" }) { Tool(name, "echo '#define __GNUC__ 14'\n"); }
+	for (const auto* const name : { "g++", "c++", "clang++", "cl", "clang-cl" })
+	{
+		Tool(name, "echo '#define __GNUC__ 14'\n");
+	}
 
 	// When
 	const auto present = anpcx::DescribeSupport(all);
@@ -137,4 +150,52 @@ TEST_F(Compilers, GivenWhatTheCompilerNamesAreWhenDescribedThenSupportSaysSo)
 		EXPECT_EQ(absent.compilers[i].availability, anpcx::Availability::Missing);
 		EXPECT_EQ(present.compilers[i].availability, isGcc ? anpcx::Availability::Available : anpcx::Availability::Incompatible);
 	}
+}
+
+TEST_F(Compilers, GivenACompilerThatOnlyPreprocessesWhenPlannedThenItIsMsvc)
+{
+	// Given
+	SetEnvironment("CXX", Tool("fake-cl", "[ \"$1\" = -dM ] && exit 2\necho 'anpcx_msvc 1940'\n").string());
+
+	// When
+	const auto plan = Plan();
+
+	// Then
+	ASSERT_TRUE(plan.has_value()) << plan.error().message;
+	EXPECT_EQ(plan->compiler.entry->descriptor.id.value, "msvc");
+}
+
+TEST(ClDriver, GivenGnuSpelledFlagsWhenTheCommandsAreMadeThenTheyAreTranslated)
+{
+	// Given
+	const anpcx::CompileRequest request{ .compiler = "cl",
+		                                 .source = "a.cpp",
+		                                 .output = "a.exe",
+		                                 .buildType = anpcx::BuildType::Debug,
+		                                 .compileFlags = { "-isystem", "inc", "-DX=1" },
+		                                 .linkFlags = { "-Llib", "-l", "fmt", "-Wl,-rpath,lib" } };
+
+	// When
+	std::string compile;
+	for (const auto& argument : anpcx::ClCommand(request)) { compile += argument + " "; }
+	std::string link;
+	for (const auto& argument : anpcx::ClLink(request)) { link += argument + " "; }
+
+	// Then
+	EXPECT_EQ(compile, "cl -nologo -std:c++latest -EHsc -MDd -Od -Z7 -I inc -DX=1 -c a.cpp -Fo: a.exe ");
+	EXPECT_TRUE(link.ends_with("-link -INCREMENTAL:NO -PDBALTPATH:%_PDB% -LIBPATH:lib fmt.lib ")) << link;
+}
+
+TEST(ClDriver, GivenADependencyReportWhenReadThenListsTheSourceAndItsHeaders)
+{
+	// Given
+	const auto* const report = R"({"Version":"1.2","Data":{"Source":"a.cpp","Includes":["a.h","b.h"]}})";
+
+	// When
+	const auto files = anpcx::ParseSourceDependencies(report);
+
+	// Then
+	EXPECT_EQ(files, (std::vector<std::string>{ "a.cpp", "a.h", "b.h" }));
+	EXPECT_TRUE(anpcx::ParseSourceDependencies("not json").empty());
+	EXPECT_TRUE(anpcx::ParseSourceDependencies(R"({"Data":1})").empty());
 }

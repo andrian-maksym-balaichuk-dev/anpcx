@@ -85,6 +85,9 @@ namespace anpcx::test
 #endif
 	}
 
+	// Short enough that a build tree below it stays within the 260 characters Windows tools accept.
+	constexpr std::size_t TestNameLength{ 40 };
+
 	// Every test gets its own directory, cache, working directory and environment.
 	class SandboxTest : public ::testing::Test
 	{
@@ -94,7 +97,7 @@ namespace anpcx::test
 			const auto* const info = ::testing::UnitTest::GetInstance()->current_test_info();
 			std::string testName{ info->name() };
 			std::ranges::replace(testName, '/', '-');
-			m_root = fs::temp_directory_path() / ("anpcx test " + std::to_string(ProcessId()) + testName);
+			m_root = fs::temp_directory_path() / ("anpcx test " + std::to_string(ProcessId()) + testName.substr(0, TestNameLength));
 			Remove();
 			fs::create_directories(m_root);
 			m_root = fs::canonical(m_root);
@@ -102,6 +105,9 @@ namespace anpcx::test
 			fs::current_path(m_root);
 			SetEnvironment("ANPCX_CACHE_DIR", (m_root / "cache").string());
 			SetEnvironment("CCACHE_DIR", (m_root / "ccache").string());
+			// Git's sh, which runs the fake tools and Make recipes, would rewrite "/nologo" into a path.
+			SetEnvironment("MSYS_NO_PATHCONV", "1");
+			SetEnvironment("MSYS2_ARG_CONV_EXCL", "*");
 			for (const auto* const name : { "CMAKE_GENERATOR", "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER",
 			                                "CMAKE_BUILD_PARALLEL_LEVEL", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS" })
 			{

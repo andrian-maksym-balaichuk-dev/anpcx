@@ -18,8 +18,15 @@ namespace
 		void Library(const std::string& value)
 		{
 			File("value.c", "int value(void) { return " + value + "; }\n");
+#ifdef _WIN32
+			ASSERT_EQ(anpcx::Run({ .arguments = { "cl", "-nologo", "-MD", "-c", "value.c", "-Fo:", "value.obj" } }), 0);
+			ASSERT_EQ(anpcx::Run({ .arguments = { "lib", "-nologo", "-OUT:value.lib", "value.obj" } }), 0);
+			// Also under the name a path on the link line uses.
+			fs::copy_file("value.lib", "libvalue.a", fs::copy_options::overwrite_existing);
+#else
 			ASSERT_EQ(anpcx::Run({ .arguments = { "cc", "-c", "value.c", "-o", "value.o" } }), 0);
 			ASSERT_EQ(anpcx::Run({ .arguments = { "ar", "rcs", "libvalue.a", "value.o" } }), 0);
+#endif
 		}
 
 		fs::path ProgramUsingLibrary()
@@ -336,4 +343,16 @@ TEST_F(Script, GivenAScriptThatTurnsTheCacheOffWhenPlannedThenNoneIsSelected)
 	// Then
 	ASSERT_TRUE(plan.has_value()) << plan.error().message;
 	EXPECT_EQ(plan->cache.entry, nullptr);
+}
+
+TEST_F(Script, GivenCodeOnlyCpp23AcceptsWhenBuiltThenItCompiles)
+{
+	// Given
+	const auto source = File("main.cpp", "int main() { if consteval { return 1; } return 0; }\n");
+
+	// When
+	const auto script = anpcx::BuildFile(anpcx::DefaultComponents(), source, {}, {});
+
+	// Then
+	EXPECT_TRUE(script.has_value()) << script.error().message;
 }

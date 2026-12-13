@@ -38,7 +38,11 @@ TEST_F(Build, GivenABuiltProjectWhenBuiltAgainThenConfigureIsSkipped)
 	ASSERT_TRUE(second.has_value()) << second.error().message;
 	EXPECT_EQ(first->configure, anpcx::ConfigureStatus::Performed);
 	EXPECT_EQ(second->configure, anpcx::ConfigureStatus::Skipped);
-	EXPECT_EQ(second->steps.value_or(std::vector<anpcx::Step>{ {} }).size(), 0U);
+	for (const auto& step : second->steps.value_or(std::vector<anpcx::Step>{}))
+	{
+		ADD_FAILURE() << "built again: " << step.output;
+	}
+	EXPECT_TRUE(second->steps.has_value());
 }
 
 TEST_F(Build, GivenChangedCompilerFlagsWhenBuiltThenReconfigures)

@@ -224,7 +224,7 @@ TEST_F(Commands, GivenASingleFileWhenRunThenPassesArgumentsAndExitCode)
 	const auto outcome = Execute({ "run", "one.cpp", "--", "argument" });
 
 	// Then
-	EXPECT_EQ(outcome.result, 5);
+	EXPECT_EQ(outcome.result, 5) << (outcome.result ? outcome.output : outcome.result.error().message);
 	EXPECT_TRUE(outcome.output.contains("argument"));
 	Fails({ "run", "one.cpp", "--target", "x" }, anpcx::ErrorKind::Usage);
 	Fails({ "run", "one.cpp", "--preset", "x" }, anpcx::ErrorKind::Usage);

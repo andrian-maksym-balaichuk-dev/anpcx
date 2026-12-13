@@ -40,7 +40,8 @@ TEST_F(Planner, GivenAPlanWhenBuiltThenCMakeUsesThePlannedGenerator)
 	ASSERT_TRUE(built.has_value()) << built.error().message;
 	const auto* const planned = std::get_if<anpcx::RegisteredGenerator>(&plan->generator);
 	ASSERT_NE(planned, nullptr);
-	const auto cache = anpcx::ReadFile(built->buildDirectory / "CMakeCache.txt").value_or("");
+	auto cache = anpcx::ReadFile(built->buildDirectory / "CMakeCache.txt").value_or("");
+	std::erase(cache, '\r'); // CMake writes CRLF on Windows
 	EXPECT_TRUE(cache.contains("CMAKE_GENERATOR:INTERNAL=" + std::string{ planned->name } + "\n"));
 }
 

@@ -83,7 +83,7 @@ TEST_F(Meson, GivenAMesonProjectWhenRunAndTestedThenUsesItsTargetsAndTests)
 
 	// Then
 	EXPECT_EQ(run.value_or(-1), 7);
-	EXPECT_EQ(tested.value_or(-1), 1);
+	EXPECT_EQ(tested.value_or(-1), 1) << (tested ? "" : tested.error().message);
 }
 
 TEST_F(Meson, GivenAConanfileWhenBuiltThenSetupUsesConansMachineFile)

@@ -3,6 +3,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import tempfile
 
 import pytest
 
@@ -31,8 +32,14 @@ def environment(tmp_path):
 @pytest.fixture
 def anpcx(executable, environment, tmp_path):
     def run(*arguments, cwd=tmp_path, **extra):
-        return subprocess.run([executable, *arguments], cwd=cwd, env=environment | extra, capture_output=True,
-                              text=True, timeout=600)
+        # Files, not pipes: a helper a build leaves running would hold a pipe open and hang the test.
+        # The limit is below CTest's, so that pytest names the test that hung.
+        with tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
+            result = subprocess.run([executable, *arguments], cwd=cwd, env=environment | extra, stdout=out,
+                                    stderr=err, timeout=300)
+            out.seek(0)
+            err.seek(0)
+            return subprocess.CompletedProcess(result.args, result.returncode, out.read(), err.read())
     return run
 
 

@@ -5,6 +5,7 @@
 #include <registry/Descriptor.h>
 
 #include <concepts>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -29,11 +30,30 @@ namespace anpcx
 	};
 
 	/**
+	 * @brief Whose command line a compiler reads.
+	 */
+	enum class CompilerDriver : std::uint8_t
+	{
+		Gnu,
+		Cl /**< `cl` and `clang-cl` */
+	};
+
+	/**
+	 * @brief What a compiler said it is.
+	 */
+	struct CompilerAnswer
+	{
+		CompilerDriver driver{ CompilerDriver::Gnu };
+		std::string macros; /**< `#define` lines */
+	};
+
+	/**
 	 * @brief One registered compiler: constant data and plain functions.
 	 */
 	struct CompilerEntry
 	{
 		Descriptor<CompilerId> descriptor; /**< `executables` are the names it is looked for under */
+		CompilerDriver driver{ CompilerDriver::Gnu };
 		/**
 		 * @brief Whether a compiler is this one.
 		 *
@@ -55,6 +75,13 @@ namespace anpcx
 		 * @return The argument vector, the compiler first.
 		 */
 		std::vector<std::string> (*link)(const CompileRequest& request){ nullptr };
+		/**
+		 * @brief Reads the header list the compile command asked for.
+		 *
+		 * @param dependencyFile Contents of CompileRequest::dependencyFile.
+		 * @return The files read; empty when unknown.
+		 */
+		std::vector<std::string> (*headers)(std::string_view dependencyFile){ nullptr };
 	};
 
 	/**
@@ -80,9 +107,9 @@ namespace anpcx
 	 *
 	 * @param compiler The compiler.
 	 * @param language What it is used for.
-	 * @return The macros, or why it gave none.
+	 * @return The macros and the command line it reads, or why it gave none.
 	 */
-	[[nodiscard]] Result<std::string> CompilerMacros(const std::filesystem::path& compiler, Language language);
+	[[nodiscard]] Result<CompilerAnswer> CompilerMacros(const std::filesystem::path& compiler, Language language);
 
 	/**
 	 * @brief Identifies the toolchain behind a compiler: the file, what it forwards to, and the SDK.

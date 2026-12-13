@@ -30,11 +30,15 @@ namespace anpcx
 		RiscV64
 	};
 
-	// The file that is always empty.
+	// The file that is always empty, and what names of programs and objects end with.
 #ifdef _WIN32
 	inline constexpr std::string_view NullDevice{ "NUL" };
+	inline constexpr std::string_view ExecutableSuffix{ ".exe" };
+	inline constexpr std::string_view ObjectSuffix{ ".obj" };
 #else
 	inline constexpr std::string_view NullDevice{ "/dev/null" };
+	inline constexpr std::string_view ExecutableSuffix{};
+	inline constexpr std::string_view ObjectSuffix{ ".o" };
 #endif
 
 	/**

@@ -32,7 +32,7 @@ namespace anpcx
 			std::string text{ "file(GLOB_RECURSE sources CONFIGURE_DEPENDS" };
 			for (const auto* const extension : { "c", "cc", "cpp", "cxx" })
 			{
-				text += " " + Quote((project.root / "src/*.").string() + extension);
+				text += " " + Quote((project.root / "src/*.").generic_string() + extension);
 			}
 			return text + ")\n";
 		}
@@ -54,7 +54,7 @@ namespace anpcx
 		text += "add_executable(" + name + " ${sources})\n";
 		if (fs::is_directory(project.root / "include"))
 		{
-			text += "target_include_directories(" + name + " PRIVATE " + Quote((project.root / "include").string()) + ")\n";
+			text += "target_include_directories(" + name + " PRIVATE " + Quote((project.root / "include").generic_string()) + ")\n";
 		}
 		for (const auto& dependency : dependencies)
 		{

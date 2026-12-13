@@ -4,6 +4,7 @@
 #include <core/Hash.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
+#include <platform/Host.h>
 #include <platform/Process.h>
 #include <registry/Registry.h>
 
@@ -146,6 +147,12 @@ namespace anpcx
 			}
 		}
 		const auto& ninja = *planned->entry;
+		// Ninja knows a program by its file name, which on Windows has a suffix.
+		auto target = options.target;
+		if (!target.empty() && FindExecutable(report, target))
+		{
+			target += ExecutableSuffix;
+		}
 		const auto stepLog = report.buildDirectory / ninja.log;
 		const auto before = ReadFile(stepLog).value_or("");
 		const auto start = Clock::now();
@@ -155,7 +162,7 @@ namespace anpcx
 		              { .program = planned->program.string(),
 		                .directory = report.buildDirectory,
 		                .jobs = options.configuration.jobs,
-		                .target = options.target }),
+		                .target = target }),
 		          .environment = environment,
 		          .output = options.toolOutput }));
 		report.buildTime = SecondsSince(start);

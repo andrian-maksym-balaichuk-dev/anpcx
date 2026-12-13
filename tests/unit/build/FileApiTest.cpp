@@ -34,7 +34,7 @@ TEST_F(FileApi, GivenOneExecutableWhenFoundThenNeedsNoName)
 
 	// Then
 	ASSERT_TRUE(program.has_value());
-	EXPECT_EQ(program->filename(), "app");
+	EXPECT_EQ(program->stem(), "app");
 	EXPECT_FALSE(anpcx::FindExecutable(build, "other").has_value());
 }
 
