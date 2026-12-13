@@ -12,6 +12,7 @@
 #include <cctype>
 #include <set>
 #include <span>
+#include <sstream>
 
 namespace anpcx
 {
@@ -66,8 +67,22 @@ namespace anpcx
 		// shortcut: of the compiler's own directories only /usr/local/include is known; ask the compiler if others matter.
 		Words IncludeDirectories(const BinaryInputs& inputs)
 		{
-			constexpr std::array<std::string_view, 4> Options{ "-isystem", "-iquote", "-idirafter", "-I" };
-			auto directories = ValuesOf(inputs.compileFlags, Options);
+			// The last three are cl's and clang-cl's spellings.
+			constexpr std::array<std::string_view, 7> Options{ "-isystem",    "-iquote",     "-idirafter", "-I",
+				                                               "-external:I", "/external:I", "/I" };
+			auto flags = inputs.compileFlags;
+			const auto isWindows = CurrentHost() == HostOS::Windows;
+			// shortcut: cl reads options from these too; a quoted path with spaces in them is not understood.
+			for (const auto* const variable : { "CL", "_CL_" })
+			{
+				std::istringstream words{ isWindows ? GetEnvironment(variable) : std::string{} };
+				for (std::string word; words >> word;) { flags.push_back(word); }
+			}
+			auto directories = ValuesOf(flags, Options);
+			if (isWindows)
+			{
+				AppendPathList(directories, "INCLUDE");
+			}
 			directories.push_back(inputs.source.parent_path().string());
 			for (const auto* const variable : { "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH" })
 			{
@@ -136,21 +151,33 @@ namespace anpcx
 		// Every file `-l` may stand for, there or not: one that appears earlier on the path wins.
 		void RecordLibraries(Json& files, const Words& linkFlags)
 		{
-			constexpr std::array<std::string_view, 1> DirectoryOption{ "-L" };
+			// The longer spellings first: they begin like the short one.
+			constexpr std::array<std::string_view, 3> DirectoryOptions{ "-LIBPATH:", "/LIBPATH:", "-L" };
 			constexpr std::array<std::string_view, 1> NameOption{ "-l" };
-			auto directories = ValuesOf(linkFlags, DirectoryOption);
+			auto directories = ValuesOf(linkFlags, DirectoryOptions);
 			AppendPathList(directories, "LIBRARY_PATH");
 			AppendPathList(directories, "LIB");
+			Words wanted;
 			for (const auto& name : ValuesOf(linkFlags, NameOption))
 			{
-				for (const auto& directory : directories)
+				wanted.insert(
+				    wanted.end(),
+				    { "lib" + name + ".dylib", "lib" + name + ".tbd", "lib" + name + ".so", "lib" + name + ".a", name + ".lib" });
+			}
+			// cl names a library by its file, and finds it on the same path.
+			for (const auto& argument : linkFlags)
+			{
+				if (argument.ends_with(".lib") && !argument.starts_with('-') && !fs::path{ argument }.has_parent_path())
 				{
-					for (const auto& file : { "lib" + name + ".dylib", "lib" + name + ".tbd", "lib" + name + ".so",
-					                          "lib" + name + ".a", name + ".lib" })
-					{
-						const auto path = fs::absolute(fs::path{ directory } / file).string();
-						files[path] = ChangeStamp(path);
-					}
+					wanted.push_back(argument);
+				}
+			}
+			for (const auto& directory : directories)
+			{
+				for (const auto& file : wanted)
+				{
+					const auto path = fs::absolute(fs::path{ directory } / file).string();
+					files[path] = ChangeStamp(path);
 				}
 			}
 			std::error_code error;

@@ -5,6 +5,7 @@
 
 #include <application/BuildService.h>
 
+#include <build/systems/direct/Inputs.h>
 #include <build/systems/direct/Script.h>
 
 namespace
@@ -544,3 +545,33 @@ TEST_F(ScriptReuse, GivenALibraryOnlyTheLinkerFindsWhenItChangesThenTheScriptIsR
 }
 
 #endif
+
+TEST_F(ScriptReuse, GivenClSpellingsWhenAHeaderOrLibraryAppearsEarlierThenTheInputsAreChanged)
+{
+	// Given
+	const auto header = File("second/value.h", "");
+	const auto source = File("main.cpp", "");
+	fs::create_directories(Root() / "first");
+	fs::create_directories(Root() / "libs");
+	const auto record = anpcx::RecordInputs(
+	    { .source = source,
+	      .headers = { header.string() },
+	      .compileFlags = { "/I", (Root() / "first").string(), "/I" + (Root() / "second").string() },
+	      .linkFlags = { "/LIBPATH:" + (Root() / "libs").string(), "value.lib" },
+	      .linkTrace = {},
+	      .startedAt = fs::file_time_type::clock::now() + std::chrono::hours{ 1 } });
+	ASSERT_TRUE(record.has_value());
+
+	// When
+	const auto before = anpcx::AreInputsUnchanged(*record);
+	const auto library = File("libs/value.lib", "");
+	const auto withLibrary = anpcx::AreInputsUnchanged(*record);
+	fs::remove(library);
+	File("first/value.h", "");
+	const auto withHeader = anpcx::AreInputsUnchanged(*record);
+
+	// Then
+	EXPECT_TRUE(before);
+	EXPECT_FALSE(withLibrary);
+	EXPECT_FALSE(withHeader);
+}
