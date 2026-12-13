@@ -379,6 +379,7 @@ TEST_F(Commands, GivenAProjectWhenAskingForSupportOrAPlanThenNothingIsBuilt)
 	// Then
 	EXPECT_TRUE(support.contains("conan"));
 	EXPECT_TRUE(supportJson.contains("\"compilerCaches\""));
+	EXPECT_TRUE(supportJson.contains("\"host\""));
 	EXPECT_TRUE(plan.contains("left to the build"));
 	EXPECT_TRUE(planJson.contains("Xcode"));
 	EXPECT_TRUE(delegated.contains("delegated"));

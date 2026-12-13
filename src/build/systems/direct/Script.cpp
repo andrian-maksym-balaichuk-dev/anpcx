@@ -5,6 +5,7 @@
 #include <core/Hash.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
+#include <platform/Host.h>
 #include <platform/Process.h>
 #include <toolchain/Compiler.h>
 #include <toolchain/Makefile.h>
@@ -242,7 +243,7 @@ namespace anpcx
 			                          .compileFlags = flags.compile,
 			                          .linkFlags = flags.link };
 
-		auto identity = CompilerStamp(compile.compiler) + '\0' + source.content;
+		auto identity = std::string{ HostName() } + '\0' + CompilerStamp(compile.compiler) + '\0' + source.content;
 		for (const auto& argument : compiler.command(compile))
 		{
 			identity += '\0';

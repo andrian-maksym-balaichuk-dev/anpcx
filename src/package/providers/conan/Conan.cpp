@@ -3,6 +3,7 @@
 #include <artifact/Cache.h>
 #include <core/Hash.h>
 #include <platform/FileSystem.h>
+#include <platform/Host.h>
 #include <platform/Process.h>
 #include <toolchain/Compiler.h>
 #include <toolchain/Makefile.h>
@@ -122,6 +123,7 @@ namespace anpcx
 				key += '\0';
 			};
 			add("anpcx env 4"); // bump when what an environment holds changes
+			add(HostName());    // a cache directory can be shared between machines
 			add(recipe);
 			add(ReadFile(request.lockfile).value_or(""));
 			add(ToString(request.buildType));
