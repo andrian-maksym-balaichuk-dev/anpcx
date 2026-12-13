@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <print>
 
 namespace anpcx
@@ -88,6 +89,17 @@ namespace anpcx
 			return "unsupported";
 		}
 
+		std::string_view ToString(const Availability availability)
+		{
+			switch (availability)
+			{
+			case Availability::Available: return "available";
+			case Availability::Missing: return "not installed";
+			case Availability::Incompatible: return "other tool";
+			default: assert(false); return "";
+			}
+		}
+
 		Json ToJson(const std::vector<ComponentSupport>& components)
 		{
 			Json list = Json::array();
@@ -96,7 +108,7 @@ namespace anpcx
 				list.push_back(
 				    { { "id", component.id },
 				      { "name", component.name },
-				      { "available", component.isAvailable },
+				      { "availability", ToString(component.availability) },
 				      { "support",
 				        { { "linux", ToString(component.support.linuxHost) },
 				          { "macos", ToString(component.support.macOS) },
@@ -121,8 +133,8 @@ namespace anpcx
 			{
 				const auto host = (CurrentHost() == HostOS::MacOS) ? component.support.macOS : component.support.linuxHost;
 				std::println(
-				    "  {:12} {:13} {:10} {}{}", component.id, component.isAvailable ? "available" : "not installed",
-				    ToString(host), Joined(component.features),
+				    "  {:12} {:13} {:10} {}{}", component.id, ToString(component.availability), ToString(host),
+				    Joined(component.features),
 				    component.worksWith.empty() ? std::string{} : "; with " + Joined(component.worksWith));
 			}
 		}

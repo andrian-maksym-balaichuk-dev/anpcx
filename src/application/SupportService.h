@@ -10,13 +10,23 @@
 namespace anpcx
 {
 	/**
+	 * @brief Whether a component's tool can be used on this machine.
+	 */
+	enum class Availability : std::uint8_t
+	{
+		Available,
+		Missing,
+		Incompatible /**< a program of that name exists and is something else */
+	};
+
+	/**
 	 * @brief One registered component and what it supports.
 	 */
 	struct ComponentSupport
 	{
 		std::string_view id;
 		std::string_view name;
-		bool isAvailable{ false }; /**< its tool was found on this machine */
+		Availability availability{ Availability::Missing };
 		HostSupport support;
 		std::vector<std::string_view> features;  /**< implemented operations and declared traits */
 		std::vector<std::string_view> worksWith; /**< systems of a provider, generators of a system */

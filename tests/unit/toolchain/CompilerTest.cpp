@@ -1,6 +1,7 @@
 #include <TestSupport.h>
 
 #include <application/Planner.h>
+#include <application/SupportService.h>
 #include <composition/Registry.h>
 #include <toolchain/drivers/gnu/GnuDriver.h>
 
@@ -116,4 +117,24 @@ TEST_F(Compilers, GivenAnUnknownOrBrokenCompilerWhenPlannedThenSaysSo)
 	ASSERT_FALSE(unknown.has_value());
 	EXPECT_TRUE(unknown.error().message.contains("set CC or CXX"));
 	EXPECT_FALSE(broken.has_value());
+}
+
+TEST_F(Compilers, GivenWhatTheCompilerNamesAreWhenDescribedThenSupportSaysSo)
+{
+	// Given
+	const auto& all = anpcx::DefaultComponents();
+	Hide({ "g++", "c++", "clang++" });
+	const auto absent = anpcx::DescribeSupport(all);
+	for (const auto* const name : { "g++", "c++", "clang++" }) { Tool(name, "echo '#define __GNUC__ 14'\n"); }
+
+	// When
+	const auto present = anpcx::DescribeSupport(all);
+
+	// Then
+	for (std::size_t i{ 0 }; i < all.compilers.size(); ++i)
+	{
+		const auto isGcc = all.compilers[i].descriptor.id.value == "gcc";
+		EXPECT_EQ(absent.compilers[i].availability, anpcx::Availability::Missing);
+		EXPECT_EQ(present.compilers[i].availability, isGcc ? anpcx::Availability::Available : anpcx::Availability::Incompatible);
+	}
 }

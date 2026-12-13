@@ -8,14 +8,20 @@ namespace anpcx
 {
 	namespace
 	{
+		Availability ToAvailability(const bool isFound)
+		{
+			return isFound ? Availability::Available : Availability::Missing;
+		}
+
 		template <class Descriptor> ComponentSupport Component(const Descriptor& descriptor)
 		{
 			const auto isInstalled = std::ranges::all_of(descriptor.executables, [](const std::string_view program) {
 				return Which(program).has_value();
 			});
-			return {
-				.id = descriptor.id.value, .name = descriptor.name, .isAvailable = isInstalled, .support = descriptor.support
-			};
+			return { .id = descriptor.id.value,
+				     .name = descriptor.name,
+				     .availability = ToAvailability(isInstalled),
+				     .support = descriptor.support };
 		}
 
 		void AddIf(std::vector<std::string_view>& features, const bool isSupported, const std::string_view name)
@@ -29,7 +35,7 @@ namespace anpcx
 		ComponentSupport DescribeProvider(const Components& components, const ProviderEntry& entry)
 		{
 			auto support = Component(entry.descriptor);
-			support.isAvailable = entry.isAvailable();
+			support.availability = ToAvailability(entry.isAvailable());
 			const auto& traits = entry.descriptor.traits;
 			AddIf(support.features, entry.sync != nullptr, "sync");
 			AddIf(support.features, entry.lock != nullptr, "lock");
@@ -79,11 +85,22 @@ namespace anpcx
 		ComponentSupport DescribeCompiler(const CompilerEntry& entry)
 		{
 			auto support = Component(entry.descriptor);
-			support.isAvailable = std::ranges::any_of(entry.descriptor.executables, [&](const std::string_view name) {
+			support.availability = Availability::Missing;
+			for (const auto name : entry.descriptor.executables)
+			{
 				const auto program = Which(name);
-				const auto macros = program ? CompilerMacros(*program, Language::Cxx) : Fail("not found");
-				return macros && entry.identifies(*macros);
-			});
+				if (!program)
+				{
+					continue;
+				}
+				const auto macros = CompilerMacros(*program, Language::Cxx);
+				if (macros && entry.identifies(*macros))
+				{
+					support.availability = Availability::Available;
+					break;
+				}
+				support.availability = Availability::Incompatible;
+			}
 			support.features = { "single-file" };
 			return support;
 		}
