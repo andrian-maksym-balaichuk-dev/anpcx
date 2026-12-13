@@ -28,7 +28,7 @@ namespace
 
 		[[nodiscard]] std::string In(const std::string& relative) const
 		{
-			return (Root() / relative).string();
+			return (Root() / relative).make_preferred().string();
 		}
 	};
 }

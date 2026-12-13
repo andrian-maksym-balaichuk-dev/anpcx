@@ -20,7 +20,7 @@ namespace anpcx
 				std::error_code error;
 				if (fs::is_directory(directory, error))
 				{
-					text += (text.empty() ? "" : ";") + directory.string();
+					text += (text.empty() ? "" : ";") + fs::path{ directory }.make_preferred().string();
 				}
 			}
 			return text;

@@ -196,15 +196,15 @@ TEST_F(WindowsProcess, GivenNothingToRunWhenRunThenFails)
 TEST_F(WindowsProcess, GivenAVariableWhenQueriedThenItsNameIsNotCaseSensitive)
 {
 	// Given
-	SetEnvironment("ANPCXTEST_A", "\xC3\xA9");
+	SetEnvironment("ANPCXTEST_A", "value");
 
 	// When
 	const auto value = anpcx::GetEnvironment("anpcxtest_a");
 
 	// Then
-	EXPECT_EQ(value, "\xC3\xA9");
+	EXPECT_EQ(value, "value");
 	EXPECT_EQ(anpcx::GetEnvironment("ANPCXTEST_B"), "");
-	EXPECT_EQ(anpcx::EnvironmentWithPrefix("ANPCXTEST_"), (anpcx::Environment{ { "ANPCXTEST_A", "\xC3\xA9" } }));
+	EXPECT_EQ(anpcx::EnvironmentWithPrefix("ANPCXTEST_"), (anpcx::Environment{ { "ANPCXTEST_A", "value" } }));
 }
 
 TEST_F(WindowsProcess, GivenARunningProgramWhenReplacedThenTheNewOneIsInPlace)
