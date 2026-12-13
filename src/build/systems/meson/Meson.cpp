@@ -165,6 +165,10 @@ namespace anpcx
 
 	Result<BuildResult> MesonSystem::Build(const BuildRequest& request)
 	{
+		if (request.options.isExplainOnly)
+		{
+			return Fail("`why --rebuild` is implemented for CMake only", ErrorKind::NotImplemented);
+		}
 		const auto* const source = ProjectOf(request.source);
 		if (source == nullptr)
 		{

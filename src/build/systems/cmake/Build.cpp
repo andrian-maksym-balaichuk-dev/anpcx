@@ -4,6 +4,7 @@
 #include <build/systems/cmake/Preset.h>
 #include <build/systems/cmake/Project.h>
 #include <core/Hash.h>
+#include <core/Text.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Host.h>
@@ -280,54 +281,69 @@ namespace anpcx
 			return inputs;
 		}
 
+		// What configuring depends on, each part under the name `why --rebuild` says.
+		using Inputs = std::vector<std::pair<std::string, std::string>>;
+
 		// Everything Anpcx controls. The build system CMake generated re-runs configure by itself
 		// when CMakeLists.txt or an included file changes.
-		std::string
-		ConfigureInputs(const Session& session, const std::vector<std::string>& arguments, const Environment& launcher, const PackageEnvironment& dependencies)
+		Inputs ConfigureInputs(const Session& session, const std::vector<std::string>& arguments, const Environment& launcher, const PackageEnvironment& dependencies)
 		{
-			auto inputs = FileStamp(session.cmake);
-			inputs += (session.request.cache.policy == CachePolicy::Use) ? "cache" : "nocache";
-			for (const auto& argument : arguments) { inputs += '\0' + argument; }
-			for (const auto& [name, value] : launcher)
-			{
-				inputs += '\0';
-				inputs += name;
-				inputs += value;
-			}
+			std::string command;
+			for (const auto& argument : arguments) { command += argument + '\0'; }
+			std::string launchers;
+			for (const auto& [name, value] : launcher) { launchers += name + value + '\0'; }
+			Inputs inputs{ { "the cmake program", FileStamp(session.cmake) },
+				           { "whether a compiler cache is used", (session.request.cache.policy == CachePolicy::Use) ? "yes" : "no" },
+				           { "the configure arguments", std::move(command) },
+				           { "the compiler launcher", std::move(launchers) } };
 			for (const auto* const name :
 			     { "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_GENERATOR", "CMAKE_BUILD_TYPE",
 			       "CMAKE_CONFIGURATION_TYPES", "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "CMAKE_C_COMPILER_LAUNCHER",
 			       "CMAKE_CXX_COMPILER_LAUNCHER", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET" })
 			{
-				inputs += '\0' + GetEnvironment(name);
+				inputs.emplace_back(name, GetEnvironment(name));
 			}
 			for (const auto name : session.request.providerVariables)
 			{
-				inputs += '\0' + GetEnvironment(std::string{ name });
+				inputs.emplace_back(name, GetEnvironment(std::string{ name }));
 			}
-			inputs += SelectedToolchain();
-			inputs += PresetInputs(session);
-			if (const auto* const toolchain = std::get_if<ToolchainFile>(&dependencies.integration))
-			{
-				inputs += ReadFile(toolchain->path).value_or("");
-			}
+			inputs.emplace_back("the selected system toolchain", SelectedToolchain());
+			inputs.emplace_back("the preset files", PresetInputs(session));
+			const auto* const toolchain = std::get_if<ToolchainFile>(&dependencies.integration);
+			inputs.emplace_back("the dependencies", (toolchain != nullptr) ? ReadFile(toolchain->path).value_or("") : "");
 			return inputs;
 		}
 
-		std::string Stamp(const std::string& inputs, const std::string& cache)
+		// One "hash name" line for each input and compiler.
+		std::string Stamp(const Inputs& inputs, const std::string& cache)
 		{
-			auto stamp = Sha256(inputs);
+			std::string stamp;
+			for (const auto& [name, value] : inputs) { stamp += Sha256(value) + " " + name + "\n"; }
 			for (const auto* const name : { "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER" })
 			{
 				if (const auto compiler = CacheValue(cache, name); !compiler.empty())
 				{
-					stamp += "\n" + FileStamp(compiler);
+					stamp += Sha256(FileStamp(compiler)) + " " + name + "\n";
 				}
 			}
 			return stamp;
 		}
 
-		bool IsConfigureNeeded(const Session& session, const std::string& inputs)
+		// The names whose line is not in the other stamp.
+		std::vector<std::string> ChangedInputs(const std::string& before, const std::string& after)
+		{
+			std::vector<std::string> changed;
+			for (const auto line : SplitLines(after))
+			{
+				if (!line.empty() && !before.contains(line))
+				{
+					changed.emplace_back(line.substr(line.find(' ') + 1));
+				}
+			}
+			return changed;
+		}
+
+		bool IsConfigureNeeded(const Session& session, const Inputs& inputs)
 		{
 			if (session.isUserConfigured)
 			{
@@ -340,6 +356,52 @@ namespace anpcx
 			}
 			return session.cache.empty() || !HasBuildFile(session) ||
 			    (ReadFile(session.directory / "anpcx-configure.stamp") != Stamp(inputs, session.cache));
+		}
+
+		// What configuring and compiling would redo. Writes nothing into the build directory.
+		Result<> Explain(Session& session, const PackageEnvironment& dependencies, BuildResult& report)
+		{
+			auto source = session.project.root;
+			if (session.project.IsGenerated())
+			{
+				ANPCX_TRY(generated, GenerateCMakeLists(session.project, dependencies.targets));
+				source = generated;
+			}
+			const auto arguments = ConfigureArguments(session, source, dependencies);
+			const auto inputs = ConfigureInputs(session, arguments, LauncherEnvironment(session), dependencies);
+			report.compiler = CacheValue(session.cache, "CMAKE_CXX_COMPILER");
+			if (IsConfigureNeeded(session, inputs))
+			{
+				const auto before = ReadFile(session.directory / "anpcx-configure.stamp");
+				if (session.cache.empty() || !HasBuildFile(session))
+				{
+					report.reasons.emplace_back("configure: the build directory has not been configured");
+				}
+				else if (before)
+				{
+					for (const auto& name : ChangedInputs(*before, Stamp(inputs, session.cache)))
+					{
+						report.reasons.push_back("configure: " + name + " changed");
+					}
+				}
+				else
+				{
+					report.reasons.emplace_back("configure: you asked for it in a directory anpcx did not configure");
+				}
+				return {};
+			}
+			const auto* const generator = FindGenerator(session, CacheValue(session.cache, "CMAKE_GENERATOR"));
+			const auto program = CacheValue(session.cache, "CMAKE_MAKE_PROGRAM");
+			if ((generator == nullptr) || (generator->descriptor.id.value != "ninja") || program.empty())
+			{
+				report.reasons.emplace_back("configure: nothing anpcx controls changed (only Ninja says why a file is rebuilt)");
+				return {};
+			}
+			report.reasons.emplace_back("configure: nothing anpcx controls changed; Ninja's own reasons follow");
+			// Ninja prints them on stderr.
+			ANPCX_TRY(code, Run({ .arguments = { program, "-C", session.directory.string(), "-n", "-d", "explain" }, .output = OutputRouting::Stderr }));
+			static_cast<void>(code);
+			return {};
 		}
 
 		Result<> Configure(Session& session, const PackageEnvironment& dependencies, BuildResult& report)
@@ -585,6 +647,11 @@ namespace anpcx
 		auto needs = DescribePackages(project, options);
 		needs.isUserConfigured = session.isUserConfigured;
 		ANPCX_TRY(dependencies, request.packages(needs));
+		if (options.isExplainOnly)
+		{
+			ANPCX_CHECK(Explain(session, dependencies, report));
+			return report;
+		}
 		ANPCX_CHECK(Configure(session, dependencies, report));
 		session.configuration = Configuration(session, dependencies.buildType);
 		ANPCX_CHECK(Compile(session, report));

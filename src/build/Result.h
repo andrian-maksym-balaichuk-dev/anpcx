@@ -51,9 +51,11 @@ namespace anpcx
 		std::optional<CacheStatistics> statistics; /**< only when measured */
 		std::optional<std::vector<Step>> steps;    /**< only when the build tool records them */
 		long peakChildKib{ 0 };
-		bool isUserConfigured{ false }; /**< a build directory anpcx did not configure */
-		std::string configuration;      /**< only for multi-configuration generators */
-		std::vector<std::string> notes; /**< what was decided that the user should know */
-		std::optional<FileLock> lease;  /**< holds `cache clean` off while the build is used */
+		bool isUserConfigured{ false };   /**< a build directory anpcx did not configure */
+		std::string configuration;        /**< only for multi-configuration generators */
+		std::vector<std::string> notes;   /**< what was decided that the user should know */
+		std::vector<std::string> reasons; /**< why a build would do work; only when explaining */
+		std::string compiler;             /**< what the build directory records; only when explaining */
+		std::optional<FileLock> lease;    /**< holds `cache clean` off while the build is used */
 	};
 }

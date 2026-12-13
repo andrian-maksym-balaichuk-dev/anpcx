@@ -54,6 +54,7 @@ namespace anpcx
 		std::filesystem::path buildDirectory; /**< a directory the user owns; anpcx never wipes it */
 		std::vector<std::string> definitions;
 		OutputRouting toolOutput{ OutputRouting::Inherit }; /**< `Stderr` keeps stdout for JSON or the program run */
+		bool isExplainOnly{ false }; /**< say what a build would redo; configure and compile nothing */
 	};
 
 	/**

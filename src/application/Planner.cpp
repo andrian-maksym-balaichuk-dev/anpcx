@@ -143,12 +143,14 @@ namespace anpcx
 			return RegisteredGenerator{ .entry = entry, .name = binding.name, .program = std::move(*program) };
 		}
 
-		GeneratorSelection SelectGenerator(const Components& components, const SystemEntry& system, const BuildOptions& options)
+		GeneratorSelection
+		SelectGenerator(const Components& components, const SystemEntry& system, const BuildOptions& options, std::string& reason)
 		{
 			const auto& chosen = options.components.generator;
 			const auto& descriptor = system.descriptor;
 			if (!chosen.empty())
 			{
+				reason = "named on the command line or in anpcx.toml";
 				for (const auto& binding : descriptor.generators)
 				{
 					if (binding.name == chosen)
@@ -165,6 +167,7 @@ namespace anpcx
 			    !GetEnvironment(std::string{ descriptor.generatorVariable }).empty();
 			if (!options.preset.empty() || isFromEnvironment)
 			{
+				reason = isFromEnvironment ? std::string{ descriptor.generatorVariable } + " is set" : "the preset decides";
 				return DelegatedGenerator{};
 			}
 			for (const auto& binding : descriptor.generators)
@@ -173,10 +176,12 @@ namespace anpcx
 				{
 					if (auto found = Installed(components, binding))
 					{
+						reason = "installed, and the first one " + std::string{ descriptor.name } + " prefers";
 						return std::move(*found);
 					}
 				}
 			}
+			reason = "no preferred generator is installed; " + std::string{ descriptor.name } + " chooses";
 			return DelegatedGenerator{};
 		}
 
@@ -518,6 +523,48 @@ namespace anpcx
 		return request;
 	}
 
+	namespace
+	{
+		// Where a value came from, before anpcx.toml was merged into the options.
+		std::string Origin(const bool isAsked, const bool isInManifest, const std::string_view otherwise)
+		{
+			if (isAsked)
+			{
+				return "named on the command line";
+			}
+			return isInManifest ? std::string{ "set in anpcx.toml" } : std::string{ otherwise };
+		}
+
+		void RecordComponents(const Project& project, const BuildOptions& asked, BuildPlan& plan)
+		{
+			const auto& manifest = project.manifest;
+			plan.decisions.push_back(
+			    { .subject = "build system",
+			      .value = std::string{ plan.system->descriptor.name },
+			      .reason = Origin(
+			          !asked.components.system.empty(), manifest && !manifest->system.empty(),
+			          "its build file is in " + project.root.string()) });
+			plan.decisions.push_back(
+			    { .subject = "provider",
+			      .value = (plan.provider == nullptr) ? "none" : std::string{ plan.provider->descriptor.name },
+			      .reason = Origin(
+			          !asked.components.provider.empty(), manifest && !manifest->provider.empty(),
+			          (plan.provider == nullptr) ? "no dependency manifest was found" : "detected from the project's files") });
+		}
+
+		void RecordBuildType(const Project& project, const BuildOptions& asked, BuildPlan& plan)
+		{
+			const auto type = plan.options.configuration.buildType;
+			plan.decisions.push_back(
+			    { .subject = "build type",
+			      .value = (type == BuildType::Default) ? "the build system's default" : std::string{ ToString(type) },
+			      .reason = Origin(
+			          asked.configuration.buildType != BuildType::Default,
+			          project.manifest && (project.manifest->buildType != BuildType::Default),
+			          asked.preset.empty() ? "the default for this kind of project" : "the preset decides") });
+		}
+	}
+
 	Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& asked)
 	{
 		if (project.manifest)
@@ -543,6 +590,7 @@ namespace anpcx
 			ANPCX_CHECK(CheckBuildType(*plan.provider, options, needs));
 		}
 		NoteOthers(components, project, options, plan);
+		RecordComponents(project, asked, plan);
 		// A preset says its own build type, unless the user says otherwise.
 		if (options.preset.empty() || project.IsGenerated())
 		{
@@ -553,6 +601,7 @@ namespace anpcx
 			plan.options.configuration.buildType = ResolveBuildType(project, plan.provider, type);
 		}
 		plan.options.configuration.isTypeInferred = options.configuration.buildType == BuildType::Default;
+		RecordBuildType(project, asked, plan);
 		return plan;
 	}
 
@@ -595,8 +644,33 @@ namespace anpcx
 		{
 			plan.notes.push_back(std::string{ plan.provider->descriptor.name } + " was not found on this machine");
 		}
-		plan.generator = SelectGenerator(components, *plan.system, plan.options);
-		plan.cache = SelectCache(components, project.manifest ? project.manifest->cache : CachePolicy::Use, options);
+		std::string reason;
+		plan.generator = SelectGenerator(components, *plan.system, plan.options, reason);
+		std::string generator{ "chosen by the build system" };
+		if (const auto* const registered = std::get_if<RegisteredGenerator>(&plan.generator))
+		{
+			generator = registered->name;
+		}
+		else if (const auto* const native = std::get_if<NativeGenerator>(&plan.generator))
+		{
+			generator = native->name;
+		}
+		plan.decisions.push_back({ .subject = "generator", .value = std::move(generator), .reason = std::move(reason) });
+		const auto manifestCache = project.manifest ? project.manifest->cache : CachePolicy::Use;
+		plan.cache = SelectCache(components, manifestCache, options);
+		std::string why{ "the first compiler cache found on PATH" };
+		if (plan.cache.policy == CachePolicy::Disabled)
+		{
+			why = (manifestCache == CachePolicy::Disabled) ? "cache = false in anpcx.toml" : "--no-cache";
+		}
+		else if (plan.cache.entry == nullptr)
+		{
+			why = "none is installed";
+		}
+		plan.decisions.push_back(
+		    { .subject = "compiler cache",
+		      .value = (plan.cache.entry == nullptr) ? "none" : std::string{ plan.cache.entry->descriptor.id.value },
+		      .reason = std::move(why) });
 		return std::move(plan);
 	}
 
