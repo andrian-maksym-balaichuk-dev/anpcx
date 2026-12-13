@@ -25,7 +25,7 @@ namespace anpcx
 		[[nodiscard]] static consteval CompilerEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 2> Executables{ "clang++", "c++" };
-			CompilerEntry entry{ .identifies = &Identifies, .command = &GnuCommand };
+			CompilerEntry entry{ .identifies = &Identifies, .compile = &GnuCompile, .link = &GnuLink };
 			entry.descriptor.id = { "clang" };
 			entry.descriptor.name = "Clang";
 			entry.descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Partial };

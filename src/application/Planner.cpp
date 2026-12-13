@@ -180,10 +180,9 @@ namespace anpcx
 			return DelegatedGenerator{};
 		}
 
-		CacheSelection SelectCache(const Components& components, const Project& project, const BuildOptions& options)
+		CacheSelection SelectCache(const Components& components, const CachePolicy manifest, const BuildOptions& options)
 		{
-			const auto isAllowed = (options.policies.compilerCache == CachePolicy::Use) &&
-			    (!project.manifest || (project.manifest->cache == CachePolicy::Use));
+			const auto isAllowed = (options.policies.compilerCache == CachePolicy::Use) && (manifest == CachePolicy::Use);
 			CacheSelection selection{ .policy = isAllowed ? CachePolicy::Use : CachePolicy::Disabled };
 			for (auto i = std::size_t{ 0 }; isAllowed && (selection.entry == nullptr) && (i < components.caches.size()); ++i)
 			{
@@ -488,7 +487,7 @@ namespace anpcx
 			plan.notes.push_back(std::string{ plan.provider->descriptor.name } + " was not found on this machine");
 		}
 		plan.generator = SelectGenerator(components, *plan.system, options);
-		plan.cache = SelectCache(components, project, options);
+		plan.cache = SelectCache(components, project.manifest ? project.manifest->cache : CachePolicy::Use, options);
 		return std::move(plan);
 	}
 
@@ -523,17 +522,22 @@ namespace anpcx
 		{
 			provider = &*first;
 		}
+		// A missing file is reported by the build; here it declares nothing.
+		ANPCX_TRY(metadata, ParseScriptMetadata(ReadFile(source.file).value_or("")));
 		if (provider != nullptr)
 		{
 			// Without packages the provider is not asked, so only a named one is held to the policies.
-			if (!source.packages.empty() || !options.components.provider.empty())
+			if (!source.packages.empty() || !metadata.dependencies.empty() || !options.components.provider.empty())
 			{
 				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
 			}
 		}
 		ANPCX_TRY(compiler, FindCompiler(components, source.file));
-		return BuildPlan{
-			.source = std::move(source), .system = &*found, .provider = provider, .compiler = std::move(compiler), .options = options
-		};
+		return BuildPlan{ .source = std::move(source),
+			              .system = &*found,
+			              .provider = provider,
+			              .compiler = std::move(compiler),
+			              .cache = SelectCache(components, metadata.cache, options),
+			              .options = options };
 	}
 }

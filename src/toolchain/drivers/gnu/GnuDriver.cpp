@@ -22,24 +22,48 @@ namespace anpcx
 		}
 	}
 
-	std::vector<std::string> GnuCommand(const CompileRequest& request)
+	namespace
 	{
-		const auto standard = (request.language == Language::C) ? std::string{ "c17" } :
-		                                                          "c++" + std::to_string(std::to_underlying(request.standard));
-		std::vector<std::string> command{ request.compiler.string(), "-std=" + standard };
-		const auto optimization = OptimizationFlags(request.buildType);
-		command.insert(command.end(), optimization.begin(), optimization.end());
-		command.insert(command.end(), request.compileFlags.begin(), request.compileFlags.end());
-		command.push_back(request.source.string());
-		command.insert(command.end(), request.linkFlags.begin(), request.linkFlags.end());
-		if (!request.output.empty())
+		// The compiler, the standard and what both steps must agree on.
+		std::vector<std::string> Common(const CompileRequest& request)
 		{
-			command.insert(command.end(), { "-o", request.output.string() });
+			const auto standard = (request.language == Language::C) ?
+			    std::string{ "c17" } :
+			    "c++" + std::to_string(std::to_underlying(request.standard));
+			std::vector<std::string> command{ request.compiler.string(), "-std=" + standard };
+			const auto optimization = OptimizationFlags(request.buildType);
+			command.insert(command.end(), optimization.begin(), optimization.end());
+			command.insert(command.end(), request.compileFlags.begin(), request.compileFlags.end());
+			return command;
 		}
+
+		void AppendOutput(std::vector<std::string>& command, const std::filesystem::path& output)
+		{
+			if (!output.empty())
+			{
+				command.insert(command.end(), { "-o", output.string() });
+			}
+		}
+	}
+
+	std::vector<std::string> GnuCompile(const CompileRequest& request)
+	{
+		auto command = Common(request);
+		command.insert(command.end(), { "-c", request.source.string() });
+		AppendOutput(command, request.output);
 		if (!request.dependencyFile.empty())
 		{
 			command.insert(command.end(), { "-MD", "-MF", request.dependencyFile.string() });
 		}
+		return command;
+	}
+
+	std::vector<std::string> GnuLink(const CompileRequest& request)
+	{
+		auto command = Common(request);
+		command.push_back(request.source.string());
+		command.insert(command.end(), request.linkFlags.begin(), request.linkFlags.end());
+		AppendOutput(command, request.output);
 		return command;
 	}
 }

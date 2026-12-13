@@ -1,5 +1,6 @@
 #include <build/systems/direct/Script.h>
 
+#include <acceleration/CompilerCache.h>
 #include <artifact/Cache.h>
 #include <config/Manifest.h>
 #include <core/Hash.h>
@@ -176,9 +177,16 @@ namespace anpcx
 			return {};
 		}
 
-		Result<> Compile(const CompilerEntry& compiler, CompileRequest request, const fs::path& binary, const fs::path& stampFile)
+		// The object stays beside the binary: on macOS the binary's debug information points at it.
+		Result<> Compile(
+		    const CompilerEntry& compiler,
+		    CompileRequest request,
+		    const CacheSelection& cache,
+		    const fs::path& binary,
+		    const fs::path& stampFile,
+		    BuildResult& report)
 		{
-			// Compile in a private directory, then publish: a concurrent run never sees a partial binary.
+			// Link in a private directory, then publish: a concurrent run never sees a partial binary.
 			const auto staging = TemporarySibling(binary);
 			std::error_code error;
 			fs::create_directories(staging, error);
@@ -186,18 +194,45 @@ namespace anpcx
 			{
 				return Fail("cannot create " + staging.string() + ": " + error.message());
 			}
-			const auto dependencyFile = staging / "headers.d";
-			request.output = staging / binary.filename();
-			request.dependencyFile = dependencyFile;
-			ANPCX_TRY(code, Run({ .arguments = compiler.command(request), .output = OutputRouting::Stderr }));
+			auto object = binary;
+			object += ".o";
+			request.output = object;
+			request.dependencyFile = staging / "headers.d";
+			auto command = compiler.compile(request);
+			Environment environment;
+			const auto statisticsLog = staging / "cache.log";
+			if (cache.entry != nullptr)
+			{
+				command.insert(command.begin(), cache.program.string());
+				report.compilerCache = std::string{ cache.entry->descriptor.id.value };
+				if (!cache.entry->statisticsVariable.empty())
+				{
+					environment[std::string{ cache.entry->statisticsVariable }] = statisticsLog.string();
+				}
+			}
+			ANPCX_TRY(code, Run({ .arguments = command, .environment = environment, .output = OutputRouting::Stderr }));
+			if ((cache.entry != nullptr) && (cache.entry->read != nullptr))
+			{
+				if (const auto log = ReadFile(statisticsLog))
+				{
+					report.statistics = cache.entry->read(*log);
+				}
+			}
 			Json headers = Json::object();
-			for (const auto& header : ParseDependencyFile(ReadFile(dependencyFile).value_or("")))
+			for (const auto& header : ParseDependencyFile(ReadFile(request.dependencyFile).value_or("")))
 			{
 				headers[header] = FileStamp(header);
 			}
 			for (const auto& library : LinkedFiles(request.linkFlags))
 			{
 				headers[library.string()] = FileStamp(library);
+			}
+			if (code == 0)
+			{
+				request.source = object;
+				request.output = staging / binary.filename();
+				ANPCX_TRY(linked, Run({ .arguments = compiler.link(request), .output = OutputRouting::Stderr }));
+				code = linked;
 			}
 			const auto published = (code == 0) ? Publish(staging, binary) : Fail("compilation failed", ErrorKind::Failed);
 			fs::remove_all(staging, error);
@@ -244,7 +279,11 @@ namespace anpcx
 			                          .linkFlags = flags.link };
 
 		auto identity = std::string{ HostName() } + '\0' + CompilerStamp(compile.compiler) + '\0' + source.content;
-		for (const auto& argument : compiler.command(compile))
+		// The cache is not part of it: turning it off builds the same binary.
+		auto arguments = compiler.compile(compile);
+		const auto link = compiler.link(compile);
+		arguments.insert(arguments.end(), link.begin(), link.end());
+		for (const auto& argument : arguments)
 		{
 			identity += '\0';
 			identity += argument;
@@ -256,7 +295,7 @@ namespace anpcx
 		{
 			return report;
 		}
-		ANPCX_CHECK(Compile(compiler, compile, report.executable, stampFile));
+		ANPCX_CHECK(Compile(compiler, compile, request.cache, report.executable, stampFile, report));
 		report.compile = CompileStatus::Compiled;
 		return report;
 	}

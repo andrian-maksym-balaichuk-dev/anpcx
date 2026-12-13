@@ -25,7 +25,7 @@ ALLOWED = {
     "generator": {"model", "registry", "generator"},
     "generator/generators": {"core", "model", "generator"},
     "build": {"core", "platform", "model", "toolchain"} | CONTRACTS,
-    "build/systems": BASE | {"workspace", "build", "registry"},
+    "build/systems": BASE | {"workspace", "build", "registry", "acceleration"},
     "application": BASE | CONTRACTS | {"application"},
     "composition": {"application", "composition"},
     "cli": BASE | {"workspace", "package", "build", "registry", "application", "composition", "cli"},

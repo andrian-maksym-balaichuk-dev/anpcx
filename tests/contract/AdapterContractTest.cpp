@@ -311,11 +311,13 @@ TEST_F(Contract, GivenEveryCompilerWhenAskedForACommandThenItNamesTheFiles)
 		const anpcx::CompileRequest request{ .compiler = "cxx", .source = "main.cpp", .output = "app" };
 
 		// When
-		const auto command = compiler.command(request);
+		const auto command = compiler.compile(request);
+		const auto linked = compiler.link(request);
 
 		// Then
 		EXPECT_FALSE(compiler.descriptor.executables.empty()) << compiler.descriptor.name;
 		EXPECT_EQ(command.front(), "cxx");
-		EXPECT_TRUE(std::ranges::contains(command, "main.cpp") && std::ranges::contains(command, "app"));
+		EXPECT_TRUE(std::ranges::contains(command, "main.cpp") && std::ranges::contains(command, "-c"));
+		EXPECT_TRUE(std::ranges::contains(linked, "main.cpp") && std::ranges::contains(linked, "app"));
 	}
 }

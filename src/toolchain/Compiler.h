@@ -13,12 +13,12 @@
 namespace anpcx
 {
 	/**
-	 * @brief One file to compile and link, independent of any compiler's spelling.
+	 * @brief One compilation or link, independent of any compiler's spelling.
 	 */
 	struct CompileRequest
 	{
 		std::filesystem::path compiler;
-		std::filesystem::path source;
+		std::filesystem::path source;         /**< the source file, or for a link the object */
 		std::filesystem::path output;         /**< empty when only the arguments are wanted */
 		std::filesystem::path dependencyFile; /**< receives the headers read; empty to skip */
 		Language language{ Language::Cxx };
@@ -42,12 +42,19 @@ namespace anpcx
 		 */
 		bool (*identifies)(std::string_view macros){ nullptr };
 		/**
-		 * @brief The command that builds one file.
+		 * @brief The command that makes an object file.
 		 *
-		 * @param request What to build.
+		 * @param request What to compile.
 		 * @return The argument vector, the compiler first.
 		 */
-		std::vector<std::string> (*command)(const CompileRequest& request){ nullptr };
+		std::vector<std::string> (*compile)(const CompileRequest& request){ nullptr };
+		/**
+		 * @brief The command that links that object.
+		 *
+		 * @param request What to link.
+		 * @return The argument vector, the compiler first.
+		 */
+		std::vector<std::string> (*link)(const CompileRequest& request){ nullptr };
 	};
 
 	/**

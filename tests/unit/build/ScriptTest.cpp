@@ -294,3 +294,43 @@ TEST_F(Script, GivenALibraryNamedByPathOrSeparateWordsWhenItChangesThenTheScript
 		EXPECT_EQ(OutputOf(changed), "333") << flags;
 	}
 }
+
+TEST_F(Script, GivenACompilerCacheWhenTheBinaryIsBuiltAgainThenTheObjectComesFromIt)
+{
+	// Given
+	if (!anpcx::Which("ccache"))
+	{
+		GTEST_SKIP() << "ccache is not installed";
+	}
+	File("value.h", "");
+	const auto source = Program("return 0;");
+	const auto first = anpcx::BuildFile(anpcx::DefaultComponents(), source, {}, {});
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+	fs::remove(first->executable);
+
+	// When
+	const auto second = anpcx::BuildFile(anpcx::DefaultComponents(), source, {}, {});
+	fs::remove(first->executable);
+	const auto without =
+	    anpcx::BuildFile(anpcx::DefaultComponents(), source, {}, { .policies = { .compilerCache = anpcx::CachePolicy::Disabled } });
+
+	// Then
+	ASSERT_TRUE(second.has_value() && without.has_value());
+	const auto statistics = second->statistics.value_or(anpcx::CacheStatistics{});
+	EXPECT_EQ(statistics.hits, 1U);
+	EXPECT_EQ(without->executable, first->executable);
+	EXPECT_TRUE(without->compilerCache.empty());
+}
+
+TEST_F(Script, GivenAScriptThatTurnsTheCacheOffWhenPlannedThenNoneIsSelected)
+{
+	// Given
+	const auto source = File("main.cpp", "// /// script\n// [build]\n// cache = false\n// ///\nint main() {}\n");
+
+	// When
+	const auto plan = anpcx::MakeFilePlan(anpcx::DefaultComponents(), { .file = source }, {});
+
+	// Then
+	ASSERT_TRUE(plan.has_value()) << plan.error().message;
+	EXPECT_EQ(plan->cache.entry, nullptr);
+}

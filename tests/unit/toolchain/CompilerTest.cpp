@@ -68,12 +68,12 @@ TEST_P(BuildTypeFlags, GivenABuildTypeWhenTheCommandIsMadeThenItHasCMakesFlags)
 
 	// When
 	const auto command =
-	    anpcx::GnuCommand({ .compiler = "cc", .source = "a.c", .language = anpcx::Language::C, .buildType = type });
+	    anpcx::GnuCompile({ .compiler = "cc", .source = "a.c", .language = anpcx::Language::C, .buildType = type });
 
 	// Then
 	std::string text;
 	for (const auto& argument : command) { text += argument + " "; }
-	EXPECT_EQ(text, std::string{ "cc -std=c17 " } + expected + " a.c ");
+	EXPECT_EQ(text, std::string{ "cc -std=c17 " } + expected + " -c a.c ");
 }
 
 INSTANTIATE_TEST_SUITE_P(
