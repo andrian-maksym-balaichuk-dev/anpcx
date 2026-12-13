@@ -255,3 +255,36 @@ TEST_F(Project, GivenAMalformedPresetEntryWhenInspectedThenItIsSkipped)
 	// Then
 	EXPECT_EQ(report["presets"], nlohmann::json::array({ "a" }));
 }
+
+TEST_F(Project, GivenListedSourcesWhenGeneratingThenUsesThemInPlace)
+{
+	// Given
+	File("anpcx.toml", "[project]\nname = \"demo\"\nsources = [\"main.cpp\", \"lib\"]\ninclude = [\".\", \"lib\"]\n");
+	File("main.cpp", "");
+	File("lib/a.cpp", "");
+	const auto project = anpcx::FindProject(anpcx::DefaultComponents(), Root());
+
+	// When
+	const auto source = anpcx::GenerateCMakeLists(*project, {});
+	const auto text = anpcx::ReadFile(*source / "CMakeLists.txt").value_or("");
+
+	// Then
+	EXPECT_TRUE(text.contains("list(APPEND sources \""));
+	EXPECT_TRUE(text.contains("/main.cpp\")"));
+	EXPECT_TRUE(text.contains("/lib/*.cpp\""));
+	EXPECT_TRUE(text.contains("list(FILTER sources EXCLUDE"));
+	EXPECT_TRUE(text.contains("target_include_directories"));
+}
+
+TEST_F(Project, GivenAMissingSourceWhenGeneratingThenFails)
+{
+	// Given
+	File("anpcx.toml", "[project]\nname = \"demo\"\nsources = [\"gone.cpp\"]\n");
+	const auto project = anpcx::FindProject(anpcx::DefaultComponents(), Root());
+
+	// When
+	const auto source = anpcx::GenerateCMakeLists(*project, {});
+
+	// Then
+	EXPECT_FALSE(source.has_value());
+}

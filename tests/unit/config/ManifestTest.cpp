@@ -268,3 +268,32 @@ TEST(Manifest, GivenAResolutionModeWhenParsedThenOnlyTheKnownWordsAreTaken)
 	EXPECT_FALSE(unknown.has_value());
 }
 // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
+
+TEST(Manifest, GivenSourceAndIncludePathsWhenParsingThenTheyAreKept)
+{
+	// Given
+	const auto* const text = "[project]\nname = \"x\"\nsources = [\"main.cpp\", \"lib\"]\ninclude = [\".\"]\n";
+
+	// When
+	const auto manifest = anpcx::ParseManifest(text);
+
+	// Then
+	ASSERT_TRUE(manifest.has_value()) << manifest.error().message;
+	EXPECT_EQ(manifest->sources, (std::vector<std::string>{ "main.cpp", "lib" }));
+	EXPECT_EQ(manifest->include, std::vector<std::string>{ "." });
+}
+
+TEST(Manifest, GivenAPathThatLeavesTheProjectOrGlobsWhenParsingThenItIsRejected)
+{
+	for (const auto* const value : { "1", "[1]", "[\"\"]", "[\"/usr\"]", "[\"a/../..\"]", "[\"*.cpp\"]" })
+	{
+		// Given
+		const auto text = std::string{ "[project]\nname = \"x\"\nsources = " } + value + "\n";
+
+		// When
+		const auto manifest = anpcx::ParseManifest(text);
+
+		// Then
+		EXPECT_FALSE(manifest.has_value()) << value;
+	}
+}

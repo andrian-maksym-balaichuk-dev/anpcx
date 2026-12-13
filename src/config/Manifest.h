@@ -27,6 +27,8 @@ namespace anpcx
 		std::string version{ "0.1.0" };
 		CppStandard standard{ CppStandard::Cpp23 };
 		std::map<std::string, std::string> dependencies;
+		std::vector<std::string> sources; /**< files and directories of the project; empty means src/ */
+		std::vector<std::string> include; /**< include directories; empty means include/, if there is one */
 		CachePolicy cache{ CachePolicy::Use };
 		Jobs jobs{ Jobs::Automatic };
 		std::string provider; /**< identifiers as `--provider`, `--system` and `--generator` take them; may be empty */

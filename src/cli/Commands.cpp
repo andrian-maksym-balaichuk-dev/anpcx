@@ -15,6 +15,7 @@
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
 #include <registry/Registry.h>
+#include <workspace/Import.h>
 
 #include <nlohmann/json.hpp>
 
@@ -70,7 +71,8 @@ namespace anpcx
 
 usage: anpcx <command> [options]
 
-  init [name]            create a new project (anpcx.toml, src/main.cpp); --provider is kept in it
+  init [name]            create anpcx.toml: for the sources that are there, or a new src/main.cpp;
+                         --provider is kept in it
   inspect                describe the project without running anything
   plan                   show what `build` would use, without running it
   support                list providers, build systems, generators, caches and compilers
@@ -134,6 +136,26 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return Run({ .arguments = command });
 		}
 
+		// "[a, b]" lines for the keys the default layout does not cover.
+		std::string LayoutSettings(const SourceLayout& layout)
+		{
+			const auto line = [](const std::string_view key, const std::vector<std::string>& paths, const std::string_view usual) {
+				const auto isUsual = std::ranges::all_of(paths, [&](const std::string& path) {
+					return (path == usual) || ((key == "sources") && path.starts_with("src/"));
+				});
+				if (isUsual)
+				{
+					return std::string{};
+				}
+				auto text = std::string{ key } + " = [";
+				// A JSON string is also a TOML string.
+				for (const auto& path : paths) { text += "\n\t" + Json(path).dump() + ","; }
+				return text + "\n]\n";
+			};
+			// With another directory listed, include/ has to be listed too.
+			return line("sources", layout.sources, "src") + line("include", layout.include, "include");
+		}
+
 		Result<int> Init(const Options& options, CliCommand /*command*/)
 		{
 			const auto operands = Operands(options);
@@ -167,10 +189,23 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 					return Fail(std::string{ file } + " already exists; `anpcx build` works as it is");
 				}
 			}
+			SourceLayout layout;
+			if (fs::is_directory(directory))
+			{
+				ANPCX_TRY(found, ScanSources(directory));
+				layout = std::move(found);
+			}
+			if (layout.mains.size() > 1)
+			{
+				std::string files;
+				for (const auto& file : layout.mains) { files += "\n  " + file; }
+				return Fail("anpcx.toml builds one program, but these files each define main():" + files);
+			}
 			ANPCX_CHECK(WriteFile(
 			    directory / "anpcx.toml",
-			    "[project]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nstandard = 23\n\n" + package + "[dependencies]\n"));
-			if (!fs::exists(directory / "src/main.cpp"))
+			    "[project]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nstandard = 23\n" + LayoutSettings(layout) +
+			        "\n" + package + "[dependencies]\n"));
+			if (layout.sources.empty())
 			{
 				ANPCX_CHECK(WriteFile(directory / "src/main.cpp", "#include <cstdio>\n\nint main()\n{\n\tstd::puts(\"Hello from " + name + "\");\n}\n"));
 			}

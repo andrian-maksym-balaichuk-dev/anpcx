@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.1.0 (unreleased)
+- `anpcx init` takes over sources that have no build files, where they are; `[project]` has `sources` and `include`.
 - Added `anpcx tree` and `anpcx why <package>` for Conan and vcpkg dependencies.
 - Added `anpcx bench`, `anpcx optimize`, `anpcx toolchain` and `anpcx self`.
 - Changed: the configure record keeps one hash per input, so `why --rebuild` can name what changed. Each build

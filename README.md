@@ -58,7 +58,7 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 
 | Command | What it does |
 |---|---|
-| `init [name] [--provider id]` | new project: `anpcx.toml` and `src/main.cpp` |
+| `init [name] [--provider id]` | `anpcx.toml` for the sources already there, or a new project with `src/main.cpp` |
 | `inspect` | describe the project without running any of its code |
 | `plan` | show what `build` would use, without building |
 | `support` | list providers, build systems, generators, caches and compilers |
@@ -88,6 +88,8 @@ Managed tools live in `~/.local/share/anpcx` (`ANPCX_DATA_DIR` overrides it).
 [project]
 name = "app"
 standard = 23
+sources = ["src"]           # optional: files and directories (searched with their subdirectories)
+include = ["include"]       # optional: include directories
 
 [package]
 provider = "vcpkg"          # or "conan", the default
@@ -121,6 +123,11 @@ conf."tools.build:jobs" = 4
 The command line and `CMAKE_GENERATOR` win over `[build]` and `[package]`. The file may also stand beside a
 `CMakeLists.txt` or `meson.build`; that project's own manifest then still lists the dependencies. Unknown settings are
 errors. Do not write passwords in it: log in with `conan remote login`.
+
+`anpcx init` in a directory of sources without build files moves nothing: it lists them in `sources` and the
+directories their `#include` lines need in `include`. It leaves out hidden, build, test, example and third-party
+directories, and stops when two files define `main()`. Dependencies are not detected. Files added later outside
+a listed directory need to be added to `sources`.
 
 ## Support
 

@@ -61,6 +61,34 @@ namespace anpcx
 			return node.value_exact<std::string>();
 		}
 
+		// Relative and inside the project; no glob characters, because directories are searched with a glob.
+		bool IsProjectPath(const std::string_view text)
+		{
+			const std::filesystem::path path{ text };
+			return !text.empty() && !path.has_root_path() && !std::ranges::contains(path, "..") &&
+			    (text.find_first_of(std::string_view{ "*?[\n\0", 5 }) == std::string_view::npos);
+		}
+
+		std::optional<std::vector<std::string>> ProjectPaths(const toml::node& node)
+		{
+			const auto* const list = node.as_array();
+			if (list == nullptr)
+			{
+				return std::nullopt;
+			}
+			std::vector<std::string> paths;
+			for (const auto& entry : *list)
+			{
+				const auto path = Text(entry);
+				if (!path || !IsProjectPath(*path))
+				{
+					return std::nullopt;
+				}
+				paths.push_back(*path);
+			}
+			return paths;
+		}
+
 		Result<> ApplyProject(Manifest& manifest, const std::string_view key, const toml::node& node)
 		{
 			const auto text = Text(node);
@@ -78,6 +106,10 @@ namespace anpcx
 			         }))
 			{
 				manifest.standard = static_cast<CppStandard>(*standard);
+			}
+			else if (const auto paths = ProjectPaths(node); ((key == "sources") || (key == "include")) && paths)
+			{
+				((key == "sources") ? manifest.sources : manifest.include) = *paths;
 			}
 			else
 			{

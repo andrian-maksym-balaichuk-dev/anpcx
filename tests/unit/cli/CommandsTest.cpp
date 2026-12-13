@@ -568,3 +568,37 @@ TEST_F(Commands, GivenAGeneratedProjectWhenBenchedAndOptimizedThenScenariosAndSe
 	EXPECT_TRUE(anpcx::ReadFile("anpcx.toml").value_or("").contains("cache = true")) << applied;
 	Fails({ "optimize", "--apply", "nothing" }, anpcx::ErrorKind::Usage);
 }
+
+TEST_F(Commands, GivenLooseSourcesWhenInitializedThenTheyAreUsedWhereTheyAre)
+{
+	// Given
+	File("old/main.cpp", "#include \"util.h\"\n#include <cstdio>\n\nint main()\n{\n\tstd::puts(Name());\n}\n");
+	File("old/lib/util.cpp", "#include \"util.h\"\nconst char* Name() { return \"old\"; }\n");
+	File("old/headers/util.h", "const char* Name();\n");
+	File("old/tests/test.cpp", "int main() {}\n");
+
+	// When
+	Succeeds({ "init", "old" });
+	const auto text = anpcx::ReadFile("old/anpcx.toml").value_or("");
+	fs::current_path(Root() / "old");
+
+	// Then
+	EXPECT_TRUE(text.contains("sources = [\n\t\"lib/util.cpp\",\n\t\"main.cpp\",\n]")) << text;
+	EXPECT_TRUE(text.contains("include = [\n\t\"headers\",\n]")) << text;
+	EXPECT_FALSE(fs::exists("src"));
+	Succeeds({ "build" });
+	Succeeds({ "build" });
+}
+
+TEST_F(Commands, GivenTwoProgramsWhenInitializedThenNothingIsWritten)
+{
+	// Given
+	File("old/a.cpp", "int main() {}\n");
+	File("old/b.cpp", "int main() {}\n");
+
+	// When
+	Fails({ "init", "old" }, anpcx::ErrorKind::Environment);
+
+	// Then
+	EXPECT_FALSE(fs::exists("old/anpcx.toml"));
+}
