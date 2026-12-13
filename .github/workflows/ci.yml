@@ -1,22 +1,23 @@
 # One job per concern; the shared steps are in .github/actions.
 name: CI
 
-# Runs only when started by hand, to save paid minutes: the Actions tab, or `gh workflow run CI`.
-on: workflow_dispatch
+# A pull request runs only the essential job. The others take many runner minutes, so they run when started by hand:
+# the Actions tab, or `gh workflow run CI`.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  linux:
-    name: Linux ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, arch: x64 }
-          - { os: ubuntu-24.04-arm, arch: arm64 }
-    runs-on: ${{ matrix.os }}
+  essential:
+    name: Essential
+    runs-on: ubuntu-24.04
     env:
       CXX: g++-14
     steps:
@@ -24,8 +25,30 @@ jobs:
       - uses: ./.github/actions/setup
       - run: cmake --workflow --preset debug
 
+  linux:
+    name: Linux ${{ matrix.arch }} ${{ matrix.preset }}
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x64, preset: release }
+          - { os: ubuntu-24.04-arm, arch: arm64, preset: debug }
+    runs-on: ${{ matrix.os }}
+    env:
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      # The release preset leaves the tests out, for those who only want the program.
+      - run: |
+          cmake --preset ${{ matrix.preset }} -DANPCX_BUILD_TESTS=ON
+          cmake --build --preset ${{ matrix.preset }}
+          ctest --test-dir out/${{ matrix.preset }} --output-on-failure
+
   macos:
     name: macOS ${{ matrix.arch }}
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +65,7 @@ jobs:
 
   windows:
     name: Windows ${{ matrix.arch }} ${{ matrix.compiler }}
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +84,7 @@ jobs:
 
   analysis:
     name: Analysis ${{ matrix.preset }}
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -74,6 +99,7 @@ jobs:
 
   distributions:
     name: Linux distributions
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5

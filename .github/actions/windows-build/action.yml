@@ -1,5 +1,5 @@
-name: Build and test on Windows
-description: Runs the debug preset inside a developer environment, building past the first error.
+name: Build on Windows
+description: Builds a preset inside a developer environment, past the first error, and tests the debug one.
 inputs:
   compiler:
     description: cl or clang-cl
@@ -7,6 +7,9 @@ inputs:
   arch:
     description: Target for vcvarsall, x64 or arm64
     required: true
+  preset:
+    description: The CMake preset
+    default: debug
 runs:
   using: composite
   steps:
@@ -22,6 +25,6 @@ runs:
         rem What it can cache depends on the version, and the runner image chooses that.
         where ccache
         ccache --version
-        cmake --preset debug || exit /b 1
-        cmake --build --preset debug -- -k 0 || exit /b 1
-        ctest --preset debug
+        cmake --preset ${{ inputs.preset }} || exit /b 1
+        cmake --build --preset ${{ inputs.preset }} -- -k 0 || exit /b 1
+        if "${{ inputs.preset }}"=="debug" ctest --preset debug

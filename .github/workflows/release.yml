@@ -1,0 +1,53 @@
+# Builds the archives of a release with their checksums, and tries each program.
+# Publishes nothing: download the artifacts and attach them to a release by hand.
+name: Release
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, preset: dist-linux }
+          - { os: ubuntu-24.04-arm, preset: dist-linux }
+          - { os: macos-15, preset: dist-macos }
+          - { os: macos-15-intel, preset: dist-macos }
+          - { os: windows-2025, preset: dist-windows, arch: x64 }
+          - { os: windows-11-arm, preset: dist-windows, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - if: runner.os != 'Windows'
+        run: cmake --workflow --preset ${{ matrix.preset }}
+        env:
+          CXX: ${{ runner.os == 'Linux' && 'g++-14' || 'clang++' }}
+      - if: runner.os == 'Windows'
+        uses: ./.github/actions/windows-build
+        with:
+          compiler: cl
+          arch: ${{ matrix.arch }}
+          preset: ${{ matrix.preset }}
+      - shell: bash
+        run: cd out/dist && cpack -B ../package
+      - if: runner.os == 'Linux'
+        name: Try it where nothing is installed
+        run: docker run --rm -v "$PWD/out/dist/bin:/app:ro" busybox /app/anpcx --version
+      - if: runner.os != 'Linux'
+        name: Compile a file, on Windows outside a developer prompt
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try"
+          printf '#include <cstdio>\nint main() { std::puts("works"); }\n' > try.cpp
+          "$GITHUB_WORKSPACE/out/dist/bin/anpcx" run try.cpp | grep works
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.preset }}-${{ runner.arch }}
+          path: out/package/anpcx-*
+          if-no-files-found: error
