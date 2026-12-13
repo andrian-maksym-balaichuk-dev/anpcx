@@ -200,7 +200,7 @@ TEST_F(Commands, GivenFailingTestsOrNoCTestWhenTestingThenFails)
 {
 #ifdef _WIN32
 	GTEST_SKIP() << "CTest shares a directory with CMake, so it cannot be hidden on its own";
-#endif
+#else
 	// Given
 	CMakeApp("x", "enable_testing()\nadd_test(NAME t COMMAND false)\n");
 
@@ -213,6 +213,7 @@ TEST_F(Commands, GivenFailingTestsOrNoCTestWhenTestingThenFails)
 	// Then
 	EXPECT_EQ(failing.result, 1);
 	EXPECT_TRUE(reason.contains("ctest")) << reason;
+#endif
 }
 
 TEST_F(Commands, GivenASingleFileWhenRunThenPassesArgumentsAndExitCode)

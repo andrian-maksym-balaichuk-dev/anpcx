@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
@@ -268,7 +269,7 @@ JSON
 		}
 
 		// How many times the fake Conan ran.
-		[[nodiscard]] long CallCount() const
+		[[nodiscard]] std::ptrdiff_t CallCount() const
 		{
 			const auto calls = ReadFile(Calls()).value_or("");
 			return std::ranges::count(calls, '\n');

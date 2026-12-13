@@ -186,7 +186,7 @@ TEST_F(Script, GivenAChosenToolchainWhenItsCompilerChangesThenTheScriptIsRebuilt
 {
 #ifndef __APPLE__
 	GTEST_SKIP() << "only Apple has a toolchain to switch";
-#endif
+#else
 	// Given
 	File("value.h", "");
 	const auto source = Program("");
@@ -205,6 +205,7 @@ TEST_F(Script, GivenAChosenToolchainWhenItsCompilerChangesThenTheScriptIsRebuilt
 	// Then
 	ASSERT_TRUE(rebuilt.has_value()) << rebuilt.error().message;
 	EXPECT_EQ(rebuilt->compile, anpcx::CompileStatus::Compiled);
+#endif
 }
 
 TEST_F(Script, GivenADeletedBinaryWhenBuiltAgainThenItIsRebuilt)
