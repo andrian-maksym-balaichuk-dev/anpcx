@@ -1,5 +1,19 @@
 # Benchmarks
 
+## Targets and environments, against `4dac2cd`
+
+2026-12-13, Apple M4, macOS 27, `dist-macos` binaries, the new one at `15b62b6`, 30 runs per scenario
+([new](../../benchmarks/results/macos/2026-12-13T223529+0000.json),
+[baseline](../../benchmarks/results/macos/2026-12-13T223553+0000.json), cold and warm:
+[new](../../benchmarks/results/macos/cold-warm-head.txt),
+[baseline](../../benchmarks/results/macos/cold-warm-4dac2cd.txt)).
+
+- **One regression:** a build with nothing to do takes about 0.1 ms longer (3.91 to 4.01 ms, 300 interleaved runs of
+  each, p < 0.001). Every command now resolves which compiler environment it is in.
+- Unchanged `sync` was 0.1 ms slower in the 30-run comparison (p = 0.01); not measured interleaved.
+- No other `run.py` scenario differed at p < 0.05. The two binaries ran one after the other there.
+- The cold and warm runs were hours apart, so their lower figures for both sides say nothing about anpcx.
+
 ## Orchestration and dependency overhead
 
 fmt 12.1.0 from Conan, warm caches, Apple M4, macOS 27, `dist-macos` binary, Conan 2.26.2,
