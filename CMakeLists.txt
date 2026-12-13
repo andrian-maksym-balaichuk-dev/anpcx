@@ -7,7 +7,7 @@ project(
     LANGUAGES CXX
 )
 
-if(WIN32)
+if(WIN32 AND NOT ANPCX_ALLOW_UNSUPPORTED_PLATFORM)
     message(FATAL_ERROR "Anpcx does not support Windows yet: src/platform has POSIX sources only.")
 endif()
 
