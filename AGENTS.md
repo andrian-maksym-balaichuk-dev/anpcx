@@ -19,10 +19,12 @@ Style: [.clang-format](.clang-format), [.clang-tidy](.clang-tidy), [.editorconfi
 
 ```bash
 cmake --workflow --preset debug   # configure, build, test; also asan, tidy, coverage
+ctest --preset debug -L unit       # one kind: unit, contract, end_to_end or integration
 python3 -m pytest tests/integration
 tools/validation/test_matrix.py                    # Linux, in Docker
 ANPCX_BIN=out/release/bin/anpcx python3 -m pytest -m network   # real Conan
-cmake --workflow --preset dist-macos               # standalone macOS binary
+cmake --workflow --preset dist-macos               # standalone binary; also dist-linux, dist-windows
+tools/support_table.py out/debug/bin/anpcx         # after changing what a component supports
 benchmarks/run.py out/dist/bin/anpcx
 cmake --build --preset release --target anpcx_run_benchmarks   # set -DANPCX_BENCHMARK_PROJECT first
 ```

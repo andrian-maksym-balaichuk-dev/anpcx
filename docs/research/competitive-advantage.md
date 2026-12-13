@@ -1,14 +1,14 @@
 # Competitive advantage
 
 2026-12-12. Based on [competitive-analysis.md](competitive-analysis.md) (sources there),
-[BENCHMARKS.md](../../BENCHMARKS.md) and anpcx's own code. No competitor was run, so every
+[BENCHMARKS.md](../performance/BENCHMARKS.md) and anpcx's own code. No competitor was run, so every
 comparison is on documented features.
 
 ## Where anpcx has no advantage
 
 | Area | State | Who is ahead |
 |---|---|---|
-| Speed against tuned CMake + Ninja + ccache | none: warm 1661 vs 1642 ms; no-op 8.4 vs 4.9 ms for plain Ninja in the orchestration run, 10.5 vs 4.0 ms in the earlier cold/warm run ([BENCHMARKS.md](../../BENCHMARKS.md)) | hand setup |
+| Speed against tuned CMake + Ninja + ccache | none: warm 1661 vs 1642 ms; no-op 8.4 vs 4.9 ms for plain Ninja in the orchestration run, 10.5 vs 4.0 ms in the earlier cold/warm run ([BENCHMARKS.md](../performance/BENCHMARKS.md)) | hand setup |
 | Resolution, registry, binaries | delegated to Conan, including its greedy resolver | uv-style solvers (cortex: PubGrub), Conan itself, vcpkg |
 | Platforms | macOS arm64 and Linux arm64 (containers) tested; Linux x86-64 untested on hardware; no Windows | Xmake, CMake, vcpkg, BuildCache |
 | Build engine, remote cache, distribution | none | Xmake, Bazel, Buck2, sccache |

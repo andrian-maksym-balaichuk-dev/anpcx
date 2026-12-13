@@ -42,15 +42,23 @@ foreach(test_source IN LISTS test_sources)
         add_dependencies(${test_name} anpcx_fake_tool)
         target_compile_definitions(${test_name} PRIVATE "ANPCX_FAKE_TOOL=\"$<TARGET_FILE:anpcx_fake_tool>\"")
     endif()
-    gtest_discover_tests(${test_name} TEST_PREFIX "anpcx." DISCOVERY_TIMEOUT 60)
+    set(test_label unit)
+    if(test_source MATCHES "/tests/contract/")
+        set(test_label contract)
+    endif()
+    gtest_discover_tests(${test_name} TEST_PREFIX "anpcx." DISCOVERY_TIMEOUT 60 PROPERTIES LABELS ${test_label})
     list(APPEND test_targets ${test_name})
 endforeach()
 
 # Black-box tests in Python, the same on every system. They need `python3 -m pip install pytest`.
 find_program(ANPCX_PYTHON NAMES python3 python REQUIRED) # the one on PATH, where pytest was installed
 add_test(NAME anpcx.Architecture COMMAND ${ANPCX_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/architecture.py)
+add_test(NAME anpcx.SupportTable COMMAND ${ANPCX_PYTHON} ${PROJECT_SOURCE_DIR}/tools/support_table.py $<TARGET_FILE:anpcx_app> --check)
 add_test(NAME anpcx.EndToEnd COMMAND ${ANPCX_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/end_to_end)
 add_test(NAME anpcx.Integration COMMAND ${ANPCX_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/integration)
+set_tests_properties(anpcx.Architecture anpcx.SupportTable PROPERTIES LABELS contract)
+set_tests_properties(anpcx.EndToEnd PROPERTIES LABELS end_to_end)
+set_tests_properties(anpcx.Integration PROPERTIES LABELS integration)
 set_tests_properties(anpcx.EndToEnd anpcx.Integration PROPERTIES
     TIMEOUT 600 ENVIRONMENT "ANPCX_BIN=$<TARGET_FILE:anpcx_app>;PYTHONDONTWRITEBYTECODE=1")
 

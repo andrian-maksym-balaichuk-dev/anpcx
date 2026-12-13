@@ -1,6 +1,6 @@
 # Performance opportunities
 
-2026-12-12. "Measured" refers to [BENCHMARKS.md](../../BENCHMARKS.md) and earlier runs on one
+2026-12-12. "Measured" refers to [BENCHMARKS.md](../performance/BENCHMARKS.md) and earlier runs on one
 machine. Everything else is a hypothesis from reading code or documentation; nothing new was run.
 
 ## Done

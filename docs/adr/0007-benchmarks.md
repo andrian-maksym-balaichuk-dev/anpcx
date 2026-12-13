@@ -5,4 +5,4 @@
 **Alternatives.** Comparing with an unconfigured CMake (flattering and unfair).
 **Trade-offs.** Results show anpcx adds overhead rather than speed.
 **Consequences.** No "faster" claim.
-**Validation.** `benchmarks/AnpcxBenchmarks.cpp` reproduces [BENCHMARKS.md](../../BENCHMARKS.md).
+**Validation.** `benchmarks/AnpcxBenchmarks.cpp` reproduces [BENCHMARKS.md](../performance/BENCHMARKS.md).

@@ -81,7 +81,13 @@ A published environment is never rewritten: a forced or repaired install goes in
 anpcx starts no threads; Ninja and Conan own the parallel work
 ([analysis](research/concurrency-analysis.md)).
 
+A tool that anpcx started must not go on writing once the locks are free. On Linux and macOS tools inherit the
+lock's descriptor, so a lock lasts until the last of them ends, even when anpcx is killed. On Windows tools run in a
+job that the system ends together with anpcx. An install that was interrupted leaves a marker and starts over.
+
 ## Hosts
 
-Linux and macOS. `platform/` keeps POSIX code apart from per-system code, which is where another host
-would be added.
+Linux, macOS and Windows. `platform/` keeps POSIX and Windows code apart, and the rest of the code calls only
+its interface. Strings are UTF-8 everywhere; `platform/windows/` converts them for the wide Win32 functions, and a
+manifest makes UTF-8 the code page of the C++ library. `toolchain/` has one directory per host for what the system's
+own compiler needs: the selected Xcode on macOS, and Visual Studio and the SDK on Windows.

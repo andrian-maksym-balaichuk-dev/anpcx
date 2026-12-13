@@ -37,7 +37,7 @@ a time (`Run` waits). The safety section reflects the fixes made after the first
 The first reading found four gaps, since fixed: no lock around Conan's
 [non-concurrent cache](https://docs.conan.io/2/knowledge/guidelines.html), no project lock in `sync`, `lock`
 and `update`, two `run file.cpp --with` calls sharing one conanfile, and no format version in the
-environment key. The locks are listed in [ARCHITECTURE.md](../../ARCHITECTURE.md);
+environment key. The locks are listed in [ARCHITECTURE.md](../ARCHITECTURE.md);
 `tests/integration/` checks concurrent builds, single-file runs, cleaning and Conan runs.
 
 | Remaining risk | Where |

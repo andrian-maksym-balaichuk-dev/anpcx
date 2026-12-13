@@ -9,4 +9,5 @@ files, and writes its own files atomically. Archive download and extraction are 
 CMake, not by anpcx. Tools are found through `PATH`.
 
 ## Reporting
-There is no public repository yet, so no private reporting channel. Add one before publishing.
+Report a vulnerability privately: on the repository's GitHub page, open **Security**, then **Report a vulnerability**.
+Do not open a public issue for it.

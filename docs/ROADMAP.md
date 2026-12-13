@@ -1,15 +1,13 @@
 # Roadmap
 
-Done: existing CMake projects, ccache/sccache, profiling, Conan, `anpcx.toml`, single files.
+Done: existing CMake and Meson projects, ccache/sccache, profiling, Conan, vcpkg with CMake, `anpcx.toml`, single files,
+macOS, Linux and Windows.
 
 Next, in order:
-1. Publish a repository and run CI; test Linux x86-64.
-2. Trademark search for the name; license notices in packages.
-3. vcpkg provider (and the provider interface with it).
-4. Tests and library targets for `anpcx.toml` projects; `tree` and `why`.
-5. Trim the no-op overhead over plain Ninja (3.5 ms in the latest run, 6 ms in the earlier one).
-6. Shared ccache hits across checkouts (`base_dir`), measured first.
-7. Windows.
+1. Run the whole CI matrix on the release commit; trademark search for the name; publish 0.1.0.
+2. Tests and library targets for `anpcx.toml` projects; `tree` and `why`.
+3. Trim the no-op overhead over plain Ninja.
+4. Shared ccache hits across checkouts (`base_dir`), measured first.
 
 Not planned until measurements justify them: own resolver, own artifact store, registry,
 distributed builds.

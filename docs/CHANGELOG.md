@@ -1,12 +1,24 @@
 # Changelog
 
 ## 0.1.0 (unreleased)
+- Windows: builds with cl and clang-cl, finds Visual Studio outside its prompt, and ends its tools when killed.
+- Packages include the license, third-party notices and an SBOM; `dist-linux` and `dist-windows` build standalone
+  binaries, and `cpack` an archive with its checksum.
+- Changed: `sync` in a vcpkg project fails and says why, instead of succeeding without doing anything.
+- Fixed: dependencies could be installed for another build type than the one compiled, and a conflicting
+  `CMAKE_BUILD_TYPE` or Meson `buildtype` was ignored.
+- Fixed: a single file was not rebuilt after a library on a default path or a header earlier on the include path
+  changed, and an unreadable dependency list was taken for an empty one.
+- Fixed: `cache clean` reported success when files could not be deleted, and left the compiler records.
+- Fixed: after anpcx was killed its tools could write into a cache that was being cleaned, and a half-finished
+  Conan install could be used.
+- Fixed: a directory or a file without execute permission could be taken for a tool.
 - Added `anpcx plan` and `anpcx support`.
 - Changed: providers, build systems, generators and compiler caches are registered components; the
   planner selects them once and the build follows that plan.
 - Fixed: a vcpkg manifest beside a Meson project is reported as ignored instead of dropped silently.
 - Fixed: `sync`, `lock` and `update` reject an impossible request before writing anything.
-- First working version: see the support matrix in the README.
+- First working version: see the [support matrix](support-matrix.md).
 - Linux: builds and passes the tests with GCC and Clang on Ubuntu, Debian, Fedora and Alpine (arm64).
 - macOS: the `dist-macos` preset builds a binary that needs no Homebrew libraries.
 - Fixed: `--refresh` rewrote an environment another project's build could be reading.

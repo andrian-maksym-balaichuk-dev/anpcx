@@ -5,7 +5,8 @@ Less configuring. Less compiling. More C++.
 anpcx is a small driver on top of the tools you already use: CMake, Meson, Ninja, ccache, Conan and vcpkg.
 It does not replace your build system and needs no changes to an existing repository.
 
-> Status: early, unreleased. Tested on macOS arm64 and in Linux arm64 containers; no Windows support.
+> Status: early, unreleased. Developed on macOS arm64 and tested in Linux containers; Windows support is new.
+> [STATUS.md](docs/STATUS.md) lists what was tested where.
 > The name `anpcx` has had no trademark search yet.
 
 ## What it does for you
@@ -30,7 +31,7 @@ anpcx init hello && cd hello && anpcx add fmt && anpcx run # a new project
 
 anpcx does not compile faster than a well configured CMake + Ninja + ccache setup. What you get is
 that setup without doing it by hand, and no Conan run when dependencies are unchanged: about 4 ms
-against 260 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](BENCHMARKS.md).
+against 260 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs/performance/BENCHMARKS.md).
 
 ## Requirements
 
@@ -46,8 +47,9 @@ cmake --workflow --preset release          # needs a C++23 compiler (tests also 
 cmake --install out/release --prefix ~/.local
 ```
 
-On macOS, `cmake --workflow --preset dist-macos` builds with Apple Clang a binary that runs on
-macOS 13.3 or later without Homebrew libraries (in `out/dist/`).
+The presets `dist-macos`, `dist-linux` and `dist-windows` build into `out/dist/` a binary that needs nothing installed:
+on macOS 13.3 or later, on any Linux distribution, and without the Visual C++ runtime. `cpack` in that directory
+makes an archive with its SHA-256.
 
 The first configure downloads nlohmann/json (and GoogleTest for test presets) if not installed.
 
@@ -69,21 +71,19 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
 `tree`, `why`, `bench`, `optimize`, `toolchain` and `self update` are not implemented and say so.
 `anpcx --help` lists the options.
 
-## Support matrix
+## Support
 
 | Area | State |
 |---|---|
 | CMake projects (incl. nested, presets, own build directory) | yes |
 | `anpcx.toml` projects, single C and C++ files | yes (executables only, no tests yet) |
-| Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; `conanfile.py` not covered by tests |
+| Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; `conanfile.py` is not covered by tests |
 | vcpkg (`vcpkg.json`) | with CMake only; installs while configuring, so no `sync`, `lock` or `update` |
 | Meson (`meson.build`) | with Conan or no dependencies; build, run, test |
-| Make, MSBuild, Bazel, Xmake, Autotools | detected only |
-| Cross-compilation | only through your own toolchain file or preset; untested |
-| macOS arm64 | tested |
-| Linux arm64 (Ubuntu 24.04, Debian 13, Fedora 42, Alpine 3.22) | tested in containers; needs GCC 14+ or Clang 19+ to build |
-| Linux x86-64 | not tested |
-| Windows | not supported |
+| Make, Bazel, Xmake, Autotools, GN | detected only |
+| macOS, Linux, Windows | yes, on arm64 and x86-64; Windows with fewer guarantees |
+
+[The support matrix](docs/support-matrix.md) has every component and its limits.
 
 ## How it behaves
 
@@ -95,6 +95,8 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
   `CMakeLists.txt` are picked up by the generated build itself. Because CMake ignores a new
   compiler or flags in an old cache, anpcx reconfigures its own directory with `--fresh`.
 - **`--build-dir`:** your directory is built as it is and never wiped.
+- **Windows:** when no compiler is on `PATH`, anpcx finds Visual Studio and the Windows SDK itself, so it works
+  outside a developer prompt. Batch files are never run as tools.
 - **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build` and a conanfile over
   `vcpkg.json`. A vcpkg toolchain you pass yourself, by `-D`, environment or preset, is left as it is.
   A manifest that cannot be used (vcpkg missing, or vcpkg with Meson) is an error; `--provider none`
@@ -109,5 +111,5 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
 
 ## Development
 
-[AGENTS.md](AGENTS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [ROADMAP.md](ROADMAP.md) ·
-[STATUS.md](STATUS.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · MIT
+[AGENTS.md](AGENTS.md) · [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [ROADMAP.md](docs/ROADMAP.md) ·
+[STATUS.md](docs/STATUS.md) · [CONTRIBUTING.md](docs/CONTRIBUTING.md) · [SECURITY.md](docs/SECURITY.md) · MIT

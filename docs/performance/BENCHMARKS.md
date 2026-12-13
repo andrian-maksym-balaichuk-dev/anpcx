@@ -6,7 +6,7 @@ fmt 12.1.0 from Conan, warm caches, Apple M4, macOS 27, `dist-macos` binary, Con
 Source commit and samples are in the raw file.
 30 runs per scenario in one random order. 2026-12-12, one desktop machine **with other applications
 running** (load average 3 to 4), so treat small differences as noise.
-[Raw samples](benchmarks/results/macos/2026-12-12T164349+0000.json).
+[Raw samples](../../benchmarks/results/macos/2026-12-12T164349+0000.json).
 
 | Scenario | median ms | p90 ms | p95 ms | peak RSS MiB |
 |---|---|---|---|---|
@@ -24,7 +24,7 @@ running** (load average 3 to 4), so treat small differences as noise.
 - `conan install` runs with the arguments anpcx itself passes for the same project.
 - The `sync` gain is anpcx's own: when its recorded inputs are unchanged it does not start Conan.
   It is not a faster Conan, and Conan re-checks things on each run that anpcx takes from its record
-  ([known limits](STATUS.md)).
+  ([known limits](../STATUS.md)).
 - vcpkg, Xmake, sccache and uv-style tools were not measured. No claim is made against them.
 
 Reproduce (downloads fmt into a throwaway Conan home):
