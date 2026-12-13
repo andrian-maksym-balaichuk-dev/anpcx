@@ -115,6 +115,11 @@ def main():
         setup([anpcx, "sync"], other)
         setup([anpcx, "run", "with_fmt.cpp", "--with", "fmt@12.1.0"])
         setup([anpcx, "run", "plain.cpp"])
+        native = work / "native"
+        (native / "src").mkdir(parents=True)
+        (native / "anpcx.toml").write_text('[project]\nname = "native"\n')
+        (native / "src/main.cpp").write_text(PLAIN)
+        setup([anpcx, "build"], native)
         build = app / ".anpcx/build/default"
         if not build.is_dir():
             build = next((app / ".anpcx/build").iterdir())
@@ -130,6 +135,7 @@ def main():
             ("no-op build: ninja", ["ninja", "-C", str(build)], app, None),
             ("no-op build: cmake --build", ["cmake", "--build", str(build)], app, None),
             ("no-op build: anpcx build", [anpcx, "build"], app, None),
+            ("no-op build: anpcx.toml project", [anpcx, "build"], native, None),
             ("unchanged deps: conan install", conan + ["--output-folder=" + str(work / "direct")], app, None),
             ("unchanged deps: anpcx sync", [anpcx, "sync"], app, None),
             ("new project, cached deps: conan install", conan + ["--output-folder=" + str(work / "direct-other")],
