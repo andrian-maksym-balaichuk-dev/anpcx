@@ -7,10 +7,6 @@ project(
     LANGUAGES CXX
 )
 
-if(WIN32 AND NOT ANPCX_ALLOW_UNSUPPORTED_PLATFORM)
-    message(FATAL_ERROR "Anpcx does not support Windows yet: src/platform has POSIX sources only.")
-endif()
-
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 set(CMAKE_CXX_STANDARD 23)

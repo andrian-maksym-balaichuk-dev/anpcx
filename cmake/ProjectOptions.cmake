@@ -22,7 +22,13 @@ endif()
 function(anpcx_configure_target target_name)
     # MSVC takes none of the flags below. Not warnings-as-errors until the Windows port builds.
     if(MSVC)
-        target_compile_options(${target_name} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
+        target_compile_options(${target_name} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor)
+        target_compile_definitions(${target_name} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        get_target_property(type ${target_name} TYPE)
+        if(type STREQUAL "EXECUTABLE")
+            # Paths and arguments are UTF-8 throughout, also through the narrow Win32 functions.
+            target_sources(${target_name} PRIVATE ${PROJECT_SOURCE_DIR}/cmake/utf8.manifest)
+        endif()
         return()
     endif()
     target_compile_options(${target_name} PRIVATE

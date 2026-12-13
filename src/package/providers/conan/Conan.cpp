@@ -31,7 +31,12 @@ namespace anpcx
 		fs::path ConanHome()
 		{
 			const auto home = GetEnvironment("CONAN_HOME");
-			return home.empty() ? fs::path{ GetEnvironment("HOME") } / ".conan2" : fs::path{ home };
+			if (!home.empty())
+			{
+				return home;
+			}
+			const auto user = GetEnvironment("HOME");
+			return fs::path{ user.empty() ? GetEnvironment("USERPROFILE") : user } / ".conan2";
 		}
 
 		// Conan's cache is not safe for concurrent use, so anpcx processes take turns.

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'refactor/**']
+    branches: [main]
   pull_request:
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
       - if: failure()
         run: tail -n 60 out/test-results/*.log
 
-  # Windows is not supported yet: these jobs list what is left to port.
+  # The platform layer is POSIX only so far: these jobs list what is left to port.
   windows:
     strategy:
       fail-fast: false
@@ -59,6 +59,6 @@ jobs:
       - shell: cmd
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }}
-          cmake -S . -B out/ci -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DANPCX_BUILD_TESTS=ON -DANPCX_ALLOW_UNSUPPORTED_PLATFORM=ON || exit /b 1
+          cmake -S . -B out/ci -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DANPCX_BUILD_TESTS=ON || exit /b 1
           cmake --build out/ci -- -k 0 || exit /b 1
           ctest --test-dir out/ci --output-on-failure
