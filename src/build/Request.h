@@ -56,6 +56,7 @@ namespace anpcx
 		std::vector<std::string> definitions;
 		OutputRouting toolOutput{ OutputRouting::Inherit }; /**< `Stderr` keeps stdout for JSON or the program run */
 		bool isExplainOnly{ false }; /**< say what a build would redo; configure and compile nothing */
+		bool isExplaining{ false };  /**< record why each thing was chosen, for `why` */
 	};
 
 	/**

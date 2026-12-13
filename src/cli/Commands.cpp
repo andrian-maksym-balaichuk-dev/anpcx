@@ -395,6 +395,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			// The compiler too is only known from the build directory.
 			build.isExplainOnly = (options.topic == "rebuild") || (options.topic == "compiler");
 			build.toolOutput = OutputRouting::Stderr;
+			build.isExplaining = true;
 			ANPCX_TRY(plan, MakePlan(components, project, build));
 			auto compiler = GetEnvironment("CXX");
 			std::string reason{ "the build system's default" };
