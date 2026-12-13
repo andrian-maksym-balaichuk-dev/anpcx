@@ -189,7 +189,8 @@ namespace anpcx
 
 		Result<int> ShowCurrent(const Components& components)
 		{
-			ANPCX_TRY(selected, ApplySelectedToolchain(components, fs::current_path()));
+			const auto project = FindProject(components, fs::current_path());
+			ANPCX_TRY(selected, ApplySelectedToolchain(components, project ? project->root : fs::current_path()));
 			const auto cxx = GetEnvironment("CXX");
 			if (!selected.empty())
 			{

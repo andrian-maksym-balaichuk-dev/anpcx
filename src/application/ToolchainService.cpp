@@ -250,10 +250,9 @@ namespace anpcx
 		return {};
 	}
 
-	Result<std::string> ApplySelectedToolchain(const Components& components, const fs::path& from)
+	Result<std::string> ApplySelectedToolchain(const Components& components, const fs::path& root)
 	{
-		const auto project = FindProject(components, from);
-		auto file = ProjectToolchainFile(project ? project->root : from);
+		auto file = ProjectToolchainFile(root);
 		auto spec = ReadSelection(file);
 		if (spec.empty())
 		{

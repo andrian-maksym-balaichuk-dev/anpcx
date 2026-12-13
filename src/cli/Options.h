@@ -39,6 +39,7 @@ namespace anpcx
 		bool isGlobal{ false };            /**< toolchain --global */
 		std::string program;               /**< how anpcx itself was started */
 		std::string toolchainNote;         /**< what the toolchain selection did, for `why` */
+		std::optional<Result<Project>> project; /**< the one around the working directory, once looked for */
 		std::string topic;                 /**< why --provider, --rebuild, ... without the dashes */
 		std::string compare;               /**< bench --compare */
 		std::string touch;                 /**< bench --touch */

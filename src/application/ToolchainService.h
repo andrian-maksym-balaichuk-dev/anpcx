@@ -64,8 +64,8 @@ namespace anpcx
 	 *        is set already, and says so.
 	 *
 	 * @param components The registry.
-	 * @param from Directory whose project's selection applies.
+	 * @param root The project's directory, or the working directory outside one.
 	 * @return What was selected and where, for the user; empty when nothing was.
 	 */
-	[[nodiscard]] Result<std::string> ApplySelectedToolchain(const Components& components, const std::filesystem::path& from);
+	[[nodiscard]] Result<std::string> ApplySelectedToolchain(const Components& components, const std::filesystem::path& root);
 }

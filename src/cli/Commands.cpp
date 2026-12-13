@@ -305,6 +305,12 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		// Found once: the toolchain selection has often asked already.
+		Result<Project> InvocationProject(const Options& options)
+		{
+			return options.project ? *options.project : FindProject(DefaultComponents(), fs::current_path());
+		}
+
 		Result<int> EditDependencies(const Options& options, const CliCommand command)
 		{
 			const auto isAdding = command == CliCommand::Add;
@@ -313,7 +319,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("usage: anpcx " + options.words.front() + " <package>...", ErrorKind::Usage);
 			}
-			ANPCX_TRY(project, FindProject(DefaultComponents(), fs::current_path()));
+			ANPCX_TRY(project, InvocationProject(options));
 			if (!project.IsGenerated())
 			{
 				return Fail("this project declares dependencies itself; edit its conanfile or vcpkg.json instead");
@@ -343,11 +349,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			for (const auto& note : notes) { std::println(stderr, "anpcx: {}", note); }
 		}
 
-		Result<Project> CurrentProject()
+		Result<Project> CurrentProject(const Options& options)
 		{
-			const auto current = fs::current_path();
-			ANPCX_TRY(project, FindProject(DefaultComponents(), current));
-			if (project.root != current)
+			ANPCX_TRY(project, InvocationProject(options));
+			if (project.root != fs::current_path())
 			{
 				std::println(stderr, "anpcx: project {}", project.root.string());
 			}
@@ -357,7 +362,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		// `sync`, `lock` and `update`.
 		Result<int> Dependency(const Options& options, const CliCommand command)
 		{
-			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(project, CurrentProject(options));
 			// What was decided on the way, e.g. a manifest that is left out.
 			if (const auto plan = Resolve(DefaultComponents(), project, options.build))
 			{
@@ -389,7 +394,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		// `why --provider`, `--rebuild`, ...: the planner's records, and for a rebuild what the build system says.
 		Result<int> ExplainDecisions(const Options& options)
 		{
-			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(project, CurrentProject(options));
 			const auto& components = DefaultComponents();
 			auto build = options.build;
 			// The compiler too is only known from the build directory.
@@ -476,7 +481,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("--json prints the whole graph; leave out --depth, --invert and --package", ErrorKind::Usage);
 			}
-			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(project, CurrentProject(options));
 			ANPCX_TRY(found, GraphDependencies(DefaultComponents(), project, options.build));
 			if (!found)
 			{
@@ -507,7 +512,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("anpcx never deletes a --build-dir; remove it yourself", ErrorKind::Usage);
 			}
-			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(project, CurrentProject(options));
 			ANPCX_CHECK(PrepareState(project));
 			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock")); // waits for a running build
 			static_cast<void>(lock);                                    // held to the end of the scope
@@ -539,7 +544,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		// What a build would do. Reads only.
 		Result<int> ShowPlan(const Options& options, CliCommand /*command*/)
 		{
-			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(project, CurrentProject(options));
 			ANPCX_TRY(plan, MakePlan(DefaultComponents(), project, options.build));
 			const auto provider = (plan.provider == nullptr) ? std::string_view{} : plan.provider->descriptor.id.value;
 			const auto cache = (plan.cache.entry == nullptr) ? std::string_view{} : plan.cache.entry->descriptor.id.value;
@@ -595,7 +600,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("usage: anpcx profile build", ErrorKind::Usage);
 			}
-			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(project, CurrentProject(options));
 			if ((command == CliCommand::Test) && project.IsGenerated())
 			{
 				return Fail("tests are not supported for anpcx.toml projects yet", ErrorKind::NotImplemented);
@@ -735,7 +740,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			                            "remove", "run",   "sync",  "test", "tree",     "update", "why" };
 		if (std::ranges::contains(Compiling, name))
 		{
-			ANPCX_TRY(selected, ApplySelectedToolchain(DefaultComponents(), fs::current_path()));
+			options.project = FindProject(DefaultComponents(), fs::current_path());
+			const auto& found = *options.project;
+			ANPCX_TRY(selected, ApplySelectedToolchain(DefaultComponents(), found ? found->root : fs::current_path()));
 			if (!selected.empty())
 			{
 				std::println(stderr, "anpcx: {}", selected);
