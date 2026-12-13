@@ -1,4 +1,4 @@
-if(WIN32)
+if(WIN32 AND NOT ANPCX_ALLOW_UNSUPPORTED_PLATFORM)
     message(FATAL_ERROR "Windows is not supported yet")
 endif()
 if(APPLE)

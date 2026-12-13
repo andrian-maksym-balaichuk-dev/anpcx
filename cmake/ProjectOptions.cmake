@@ -20,6 +20,11 @@ endif()
 
 # Call on every target this project owns. The flags never reach consumers.
 function(anpcx_configure_target target_name)
+    # MSVC takes none of the flags below. Not warnings-as-errors until the Windows port builds.
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
+        return()
+    endif()
     target_compile_options(${target_name} PRIVATE
         -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
         -Wswitch-enum -Wnon-virtual-dtor -Wold-style-cast -Wimplicit-fallthrough
