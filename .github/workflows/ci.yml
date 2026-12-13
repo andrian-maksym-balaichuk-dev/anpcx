@@ -1,14 +1,14 @@
 # One job per concern; the shared steps are in .github/actions.
 name: CI
 
-# A pull request runs only the essential job. The others take many runner minutes, so they run when started by hand:
+# A pull request runs only the essential jobs, a debug and a release build. The others take many runner minutes, so they run when started by hand:
 # the Actions tab, or `gh workflow run CI`.
 on:
   pull_request:
   workflow_dispatch:
     inputs:
       linux:
-        description: Linux arm64, and a release build on x64
+        description: Linux arm64
         type: boolean
         default: true
       macos:
@@ -46,28 +46,12 @@ env:
 
 jobs:
   essential:
-    name: Essential
-    runs-on: ubuntu-24.04
-    env:
-      CXX: g++-14
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/setup
-      - run: |
-          cmake --preset debug
-          cmake --build --preset debug
-          ctest --preset debug -L "$TEST_LABEL"
-
-  linux:
-    name: Linux ${{ matrix.arch }} ${{ matrix.preset }}
-    if: inputs.linux
+    name: Essential ${{ matrix.preset }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, arch: x64, preset: release }
-          - { os: ubuntu-24.04-arm, arch: arm64, preset: debug }
-    runs-on: ${{ matrix.os }}
+        preset: [debug, release]
+    runs-on: ubuntu-24.04
     env:
       CXX: g++-14
     steps:
@@ -78,6 +62,20 @@ jobs:
           cmake --preset ${{ matrix.preset }} -DANPCX_BUILD_TESTS=ON
           cmake --build --preset ${{ matrix.preset }}
           ctest --test-dir out/${{ matrix.preset }} --output-on-failure -L "$TEST_LABEL"
+
+  linux:
+    name: Linux arm64
+    if: inputs.linux
+    runs-on: ubuntu-24.04-arm
+    env:
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - run: |
+          cmake --preset debug
+          cmake --build --preset debug
+          ctest --preset debug -L "$TEST_LABEL"
 
   macos:
     name: macOS ${{ matrix.arch }}

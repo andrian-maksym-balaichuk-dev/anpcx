@@ -1,25 +1,97 @@
-# Builds the archives of a release with their checksums, and tries each program.
-# Publishes nothing: download the artifacts and attach them to a release by hand.
+# Releases a tag of main: builds and tries the chosen platforms, then creates the branch release/<version> and a GitHub
+# release with the archives, their checksums and the changelog.
+#
+#   git tag v0.1.0 && git push origin main v0.1.0
+#   gh workflow run Release --ref v0.1.0 -f windows_arm64=false
+#
+# In the Actions tab, choose the tag under "Use workflow from". Run it again to add a platform to the same release.
 name: Release
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      linux_x64:
+        description: Linux x64
+        type: boolean
+        default: true
+      linux_arm64:
+        description: Linux arm64
+        type: boolean
+        default: true
+      macos_arm64:
+        description: macOS arm64
+        type: boolean
+        default: true
+      macos_x64:
+        description: macOS x64
+        type: boolean
+        default: true
+      windows_x64:
+        description: Windows x64
+        type: boolean
+        default: true
+      windows_arm64:
+        description: Windows arm64
+        type: boolean
+        default: true
+      draft:
+        description: Keep it a draft, to read it before others see it
+        type: boolean
+        default: true
+
+concurrency: release-${{ github.ref }}
 
 permissions:
   contents: read
 
 jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      platforms: ${{ steps.platforms.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: tag
+        run: |
+          version=$(sed -n 's/^    VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt)
+          if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "::error::Run this from the tag v$version, the version in CMakeLists.txt, not from $GITHUB_REF_NAME"; exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not a commit of main"; exit 1
+          fi
+          if ! grep -q "^## $version\b" docs/CHANGELOG.md; then
+            echo "::error::docs/CHANGELOG.md says nothing about $version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: platforms
+        env:
+          CHOSEN: ${{ toJSON(inputs) }}
+          ALL: |
+            [
+              { "input": "linux_x64", "name": "Linux x64", "os": "ubuntu-24.04", "preset": "dist-linux", "arch": "x64" },
+              { "input": "linux_arm64", "name": "Linux arm64", "os": "ubuntu-24.04-arm", "preset": "dist-linux", "arch": "arm64" },
+              { "input": "macos_arm64", "name": "macOS arm64", "os": "macos-15", "preset": "dist-macos", "arch": "arm64" },
+              { "input": "macos_x64", "name": "macOS x64", "os": "macos-15-intel", "preset": "dist-macos", "arch": "x64" },
+              { "input": "windows_x64", "name": "Windows x64", "os": "windows-2025", "preset": "dist-windows", "arch": "x64" },
+              { "input": "windows_arm64", "name": "Windows arm64", "os": "windows-11-arm", "preset": "dist-windows", "arch": "arm64" }
+            ]
+        run: |
+          platforms=$(jq -cn 'env.CHOSEN as $c | [env.ALL | fromjson[] | select(($c | fromjson)[.input] | tostring == "true")]')
+          if [ "$platforms" = "[]" ]; then echo "::error::No platform was chosen"; exit 1; fi
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
   package:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.name }}
+    needs: check
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, preset: dist-linux }
-          - { os: ubuntu-24.04-arm, preset: dist-linux }
-          - { os: macos-15, preset: dist-macos }
-          - { os: macos-15-intel, preset: dist-macos }
-          - { os: windows-2025, preset: dist-windows, arch: x64 }
-          - { os: windows-11-arm, preset: dist-windows, arch: arm64 }
+        include: ${{ fromJSON(needs.check.outputs.platforms) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -48,6 +120,38 @@ jobs:
           "$GITHUB_WORKSPACE/out/dist/bin/anpcx" run try.cpp | grep works
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.preset }}-${{ runner.arch }}
+          name: ${{ matrix.preset }}-${{ matrix.arch }}
           path: out/package/anpcx-*
           if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [check, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the branch and the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Create the release branch
+        run: |
+          # An existing one may have fixes by now, so it stays as it is.
+          if ! git ls-remote --exit-code origin "refs/heads/release/$VERSION"; then
+            git push origin "HEAD:refs/heads/release/$VERSION"
+          fi
+      - name: Create the release, or add to it
+        run: |
+          tools/release_notes.py "$VERSION" > notes.md
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" packages/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" packages/* --verify-tag --title "anpcx $VERSION" --notes-file notes.md \
+              --draft=${{ inputs.draft }}
+          fi
+          gh release view "$GITHUB_REF_NAME" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
