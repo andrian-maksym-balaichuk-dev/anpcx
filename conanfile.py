@@ -23,6 +23,7 @@ class AnpcxConan(ConanFile):
 
     def requirements(self):
         self.requires("nlohmann_json/3.12.0")
+        self.requires("tomlplusplus/3.4.0")
 
     def generate(self):
         toolchain = CMakeToolchain(self)

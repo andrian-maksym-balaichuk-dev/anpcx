@@ -2,27 +2,23 @@
 
 #include <core/Text.h>
 
+#include <toml++/toml.hpp>
+
 #include <algorithm>
 #include <array>
-#include <charconv>
+#include <cctype>
+#include <cstdint>
 #include <format>
+#include <limits>
 #include <vector>
 
 namespace anpcx
 {
 	namespace
 	{
-		constexpr std::array Sections{ std::string_view{ "project" }, std::string_view{ "dependencies" },
-			                           std::string_view{ "build" }, std::string_view{ "toolchain" } };
 		constexpr std::array Standards{ CppStandard::Cpp11, CppStandard::Cpp14, CppStandard::Cpp17,
 			                            CppStandard::Cpp20, CppStandard::Cpp23, CppStandard::Cpp26 };
-
-		struct Value
-		{
-			std::string_view text;
-			bool isString{ false };
-			std::optional<int> integer;
-		};
+		constexpr std::array BuildTypes{ BuildType::Debug, BuildType::Release, BuildType::RelWithDebInfo, BuildType::MinSizeRel };
 
 		bool IsAllOf(const std::string_view text, const std::string_view extra)
 		{
@@ -50,114 +46,214 @@ namespace anpcx
 			return Trim(line);
 		}
 
-		Result<Value> ParseValue(std::string_view text)
+		std::unexpected<Error> FailAt(const toml::node& node, const std::string_view message)
 		{
-			Value value;
-			value.isString = (text.size() >= 2) && text.starts_with('"') && text.ends_with('"');
-			if (value.isString)
-			{
-				text = text.substr(1, text.size() - 2);
-			}
-			if (text.contains('"') || text.contains('\\'))
-			{
-				return Fail("escapes are not supported");
-			}
-			value.text = text;
-			auto integer = 0;
-			// from_chars takes a pointer range.
-			// NOLINTBEGIN(bugprone-suspicious-stringview-data-usage,cppcoreguidelines-pro-bounds-pointer-arithmetic)
-			const auto* const end = text.data() + text.size();
-			const auto [parsed, status] = std::from_chars(text.data(), end, integer);
-			// NOLINTEND(bugprone-suspicious-stringview-data-usage,cppcoreguidelines-pro-bounds-pointer-arithmetic)
-			if (!value.isString && !text.empty() && (status == std::errc{}) && (parsed == end))
-			{
-				value.integer = integer;
-			}
-			return value;
+			return Fail(std::format("anpcx.toml:{}: {}", node.source().begin.line, message));
 		}
 
-		Result<> ApplyProject(Manifest& manifest, const std::string_view key, const Value& value)
+		std::unexpected<Error> Unsupported(const std::string_view key, const toml::node& node)
 		{
-			if ((key == "name") && value.isString && IsValidName(value.text))
+			return FailAt(node, std::format("unsupported setting '{}' (or unsupported value)", key));
+		}
+
+		std::optional<std::string> Text(const toml::node& node)
+		{
+			return node.value_exact<std::string>();
+		}
+
+		Result<> ApplyProject(Manifest& manifest, const std::string_view key, const toml::node& node)
+		{
+			const auto text = Text(node);
+			const auto standard = node.value_exact<std::int64_t>();
+			if ((key == "name") && text && IsValidName(*text))
 			{
-				manifest.name = value.text;
+				manifest.name = *text;
 			}
-			else if ((key == "version") && value.isString)
+			else if ((key == "version") && text)
 			{
-				manifest.version = value.text;
+				manifest.version = *text;
 			}
-			else if ((key == "standard") && value.integer && std::ranges::contains(Standards, *value.integer, [](const CppStandard s) {
-				         return static_cast<int>(s);
+			else if ((key == "standard") && standard && std::ranges::contains(Standards, *standard, [](const CppStandard s) {
+				         return static_cast<std::int64_t>(s);
 			         }))
 			{
-				manifest.standard = static_cast<CppStandard>(*value.integer);
+				manifest.standard = static_cast<CppStandard>(*standard);
 			}
 			else
 			{
-				return Fail(std::format("unsupported setting '{}' (or unsupported value)", key));
+				return Unsupported(key, node);
 			}
 			return {};
 		}
 
-		// Settings from the specification that only accept their default for now.
-		bool IsDefaultOnly(const std::string_view section, const std::string_view key, const std::string_view value)
+		// "release" for BuildType::Release.
+		BuildType ParseConfiguration(const std::string_view text)
 		{
-			if (section == "toolchain")
-			{
-				return (key == "profile") && (value == "native");
-			}
-			return ((key == "jobs") || (key == "backend") || (key == "compiler")) && (value == "auto");
+			const auto isSame = [&](const BuildType type) {
+				return std::ranges::equal(ToString(type), text, [](const char name, const char given) {
+					return static_cast<char>(std::tolower(static_cast<unsigned char>(name))) == given;
+				});
+			};
+			const auto* const found = std::ranges::find_if(BuildTypes, isSame);
+			return (found == BuildTypes.end()) ? BuildType::Default : *found;
 		}
 
-		Result<> ApplyBuild(Manifest& manifest, const std::string_view key, const Value& value)
+		Result<> ApplyBuild(Manifest& manifest, const std::string_view key, const toml::node& node)
 		{
-			const auto isBoolean = !value.isString && ((value.text == "true") || (value.text == "false"));
-			if ((key == "cache") && isBoolean)
+			const auto text = Text(node);
+			const auto isAutomatic = text == "auto";
+			if (const auto isCached = node.value_exact<bool>(); (key == "cache") && isCached)
 			{
-				manifest.cache = (value.text == "true") ? CachePolicy::Use : CachePolicy::Disabled;
+				manifest.cache = *isCached ? CachePolicy::Use : CachePolicy::Disabled;
 			}
-			else if ((key == "jobs") && value.integer && (*value.integer > 0))
+			else if (const auto jobs = node.value_exact<std::int64_t>();
+			         (key == "jobs") && jobs && (*jobs > 0) && (*jobs <= std::numeric_limits<int>::max()))
 			{
-				manifest.jobs = static_cast<Jobs>(*value.integer);
+				manifest.jobs = static_cast<Jobs>(*jobs);
 			}
-			else if (!IsDefaultOnly("build", key, value.text))
+			else if ((key == "configuration") && text && (ParseConfiguration(*text) != BuildType::Default))
 			{
-				return Fail(std::format("unsupported setting '{}' (or unsupported value)", key));
+				manifest.buildType = ParseConfiguration(*text);
+			}
+			else if ((key == "system") && text && IsValidName(*text))
+			{
+				manifest.system = *text;
+			}
+			// A name with spaces, such as "Unix Makefiles"; it is one argument, so it needs no other check.
+			else if ((key == "generator") && text && !text->empty())
+			{
+				manifest.generator = *text;
+			}
+			else if (!isAutomatic || !std::ranges::contains(std::array{ "jobs", "cache", "backend", "compiler" }, key))
+			{
+				return Unsupported(key, node);
 			}
 			return {};
 		}
 
-		Result<> Apply(Manifest& manifest, const std::string_view section, const std::string_view line)
+		Result<> ApplyToolchain(Manifest& /*manifest*/, const std::string_view key, const toml::node& node)
 		{
-			const auto equals = line.find('=');
-			if (equals == std::string_view::npos)
+			const auto text = Text(node);
+			const auto isDefault = ((key == "profile") && (text == "native")) || ((key == "compiler") && (text == "auto"));
+			return isDefault ? Result<>{} : Unsupported(key, node);
+		}
+
+		Result<> ApplyPackage(Manifest& manifest, const std::string_view key, const toml::node& node)
+		{
+			const auto text = Text(node);
+			if ((key != "provider") || !text || !IsValidName(*text))
 			{
-				return Fail("expected key = value");
+				return Unsupported(key, node);
 			}
-			const auto key = Trim(line.substr(0, equals));
-			ANPCX_TRY(value, ParseValue(Trim(line.substr(equals + 1))));
-			if (section == "project")
+			manifest.provider = *text;
+			return {};
+		}
+
+		Result<> ApplyDependency(Manifest& manifest, const std::string_view key, const toml::node& node)
+		{
+			const auto version = Text(node);
+			if (!version || !IsValidName(key) || !IsValidVersion(*version))
 			{
-				return ApplyProject(manifest, key, value);
+				return FailAt(node, "expected name = \"version\"");
 			}
-			if (section == "build")
+			manifest.dependencies[std::string{ key }] = *version;
+			return {};
+		}
+
+		std::optional<std::string> Scalar(const toml::node& node)
+		{
+			if (const auto flag = node.value_exact<bool>())
 			{
-				return ApplyBuild(manifest, key, value);
+				return *flag ? "true" : "false";
 			}
-			if (section == "dependencies")
+			if (const auto number = node.value_exact<std::int64_t>())
 			{
-				if (!value.isString || !IsValidName(key) || !IsValidVersion(value.text))
+				return std::to_string(*number);
+			}
+			auto text = Text(node);
+			// These values become arguments and lines of generated files.
+			return (text && !text->contains('\n') && !text->contains('\0')) ? std::move(text) : std::nullopt;
+		}
+
+		Result<> Flatten(ProviderSettings& settings, const std::string& prefix, const toml::table& table)
+		{
+			for (const auto& [key, node] : table)
+			{
+				const auto name = prefix + std::string{ key.str() };
+				if (const auto* const nested = node.as_table())
 				{
-					return Fail("expected name = \"version\"");
+					ANPCX_CHECK(Flatten(settings, name + '.', *nested));
+					continue;
 				}
-				manifest.dependencies[std::string{ key }] = value.text;
-				return {};
-			}
-			if (!IsDefaultOnly(section, key, value.text))
-			{
-				return Fail(std::format("unsupported setting '{}' (or unsupported value)", key));
+				auto& values = settings[name];
+				const auto* const list = node.as_array();
+				if (list == nullptr)
+				{
+					const auto value = Scalar(node);
+					if (!value)
+					{
+						return Unsupported(name, node);
+					}
+					values.push_back(*value);
+					continue;
+				}
+				for (const auto& entry : *list)
+				{
+					const auto value = Scalar(entry);
+					if (!value)
+					{
+						return Unsupported(name, entry);
+					}
+					values.push_back(*value);
+				}
 			}
 			return {};
+		}
+
+		Result<> ApplyProvider(Manifest& manifest, const std::string_view key, const toml::node& node)
+		{
+			const auto* const table = node.as_table();
+			if (table == nullptr)
+			{
+				return FailAt(node, std::format("expected a section [providers.{}]", key));
+			}
+			return Flatten(manifest.providers[std::string{ key }], "", *table);
+		}
+
+		struct Section
+		{
+			std::string_view name;
+			Result<> (*apply)(Manifest&, std::string_view, const toml::node&);
+		};
+
+		constexpr std::array Sections{ Section{ .name = "project", .apply = ApplyProject },
+			                           Section{ .name = "dependencies", .apply = ApplyDependency },
+			                           Section{ .name = "package", .apply = ApplyPackage },
+			                           Section{ .name = "build", .apply = ApplyBuild },
+			                           Section{ .name = "toolchain", .apply = ApplyToolchain },
+			                           Section{ .name = "providers", .apply = ApplyProvider } };
+
+		// Without requiring a name, which a single file does not need.
+		Result<Manifest> ReadManifest(const std::string_view text)
+		{
+			const auto parsed = toml::parse(text);
+			if (!parsed)
+			{
+				const auto& error = parsed.error();
+				return Fail(std::format("anpcx.toml:{}: {}", error.source().begin.line, error.description()));
+			}
+			Manifest manifest;
+			for (const auto& [name, node] : parsed.table())
+			{
+				const auto* const section = std::ranges::find(Sections, name.str(), &Section::name);
+				const auto* const table = node.as_table();
+				if ((section == Sections.end()) || (table == nullptr))
+				{
+					return FailAt(node, std::format("unknown section [{}]", name.str()));
+				}
+				for (const auto& [key, value] : *table) { ANPCX_CHECK(section->apply(manifest, key.str(), value)); }
+			}
+			return manifest;
 		}
 
 		std::string JoinLines(const std::vector<std::string>& lines)
@@ -195,41 +291,17 @@ namespace anpcx
 
 	Result<Manifest> ParseManifest(const std::string_view text)
 	{
-		Manifest manifest;
-		std::string_view section;
-		auto number = 0;
-		for (const auto raw : SplitLines(text))
-		{
-			++number;
-			const auto line = StripComment(raw);
-			if (line.empty())
-			{
-				continue;
-			}
-			if (line.starts_with('['))
-			{
-				section = line.ends_with(']') ? line.substr(1, line.size() - 2) : std::string_view{};
-				if (!std::ranges::contains(Sections, section))
-				{
-					return Fail(std::format("anpcx.toml:{}: unknown section {}", number, line));
-				}
-				continue;
-			}
-			if (const auto applied = Apply(manifest, section, line); !applied)
-			{
-				return Fail(std::format("anpcx.toml:{}: {}", number, applied.error().message));
-			}
-		}
+		ANPCX_TRY(manifest, ReadManifest(text));
 		if (manifest.name.empty())
 		{
 			return Fail("anpcx.toml: [project] name is required");
 		}
-		return manifest;
+		return std::move(manifest);
 	}
 
 	Result<Manifest> ParseScriptMetadata(const std::string_view source)
 	{
-		std::string block{ "[project]\nname = \"script\"\n" };
+		std::string block;
 		auto isInside = false;
 		for (const auto line : SplitLines(source))
 		{
@@ -241,7 +313,7 @@ namespace anpcx
 			}
 			if (text == "// ///")
 			{
-				return ParseManifest(block);
+				return ReadManifest(block);
 			}
 			if (!text.starts_with("//"))
 			{
@@ -254,10 +326,10 @@ namespace anpcx
 		{
 			return Fail("script metadata: missing closing `// ///`");
 		}
-		return ParseManifest(block);
+		return ReadManifest(block);
 	}
 
-	std::string EditDependency(const std::string_view text, const std::string& name, const std::optional<std::string>& version)
+	Result<std::string> EditDependency(const std::string_view text, const std::string& name, const std::optional<std::string>& version)
 	{
 		std::vector<std::string> lines;
 		auto isInDependencies = false;
@@ -272,7 +344,8 @@ namespace anpcx
 			{
 				isInDependencies = line == "[dependencies]";
 			}
-			const auto isEntry = !isHeader && isInDependencies && (Trim(line.substr(0, line.find('='))) == name);
+			const auto key = Trim(line.substr(0, line.find('=')));
+			const auto isEntry = !isHeader && isInDependencies && ((key == name) || (key == '"' + name + '"'));
 			if (!isEntry)
 			{
 				lines.emplace_back(raw);
@@ -297,6 +370,19 @@ namespace anpcx
 			}
 			lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(*insertAt), entry());
 		}
-		return JoinLines(lines);
+		// TOML has other ways to write the same table, such as `dependencies = { fmt = "1" }`.
+		auto edited = JoinLines(lines);
+		ANPCX_TRY(manifest, ParseManifest(text));
+		auto wanted = manifest.dependencies;
+		wanted.erase(name);
+		if (version)
+		{
+			wanted[name] = *version;
+		}
+		if (const auto result = ParseManifest(edited); !result || (result->dependencies != wanted))
+		{
+			return Fail("cannot edit " + name + " in anpcx.toml; write it under [dependencies] by hand");
+		}
+		return edited;
 	}
 }

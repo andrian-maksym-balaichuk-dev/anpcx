@@ -14,3 +14,18 @@ if(NOT nlohmann_json_FOUND)
     FetchContent_MakeAvailable(nlohmann_json)
     set(nlohmann_json_VERSION 3.12.0)
 endif()
+
+find_package(tomlplusplus CONFIG QUIET)
+if(NOT tomlplusplus_FOUND)
+    include(FetchContent)
+    message(STATUS "tomlplusplus was not found. Fetching v3.5.1.")
+    FetchContent_Declare(
+        tomlplusplus
+        URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.5.1.tar.gz
+        URL_HASH SHA256=4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(tomlplusplus)
+    set(tomlplusplus_VERSION 3.5.1)
+endif()

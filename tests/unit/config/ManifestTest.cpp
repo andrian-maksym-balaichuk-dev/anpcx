@@ -77,7 +77,16 @@ INSTANTIATE_TEST_SUITE_P(
         "[toolchain]\nother = 1\n",
         "[dependencies]\na b = \"1\"\n",
         "[dependencies]\nfmt = \"[1]\"\n",
-        "[project]\nname = \"{x}\"\n"));
+        "[project]\nname = \"{x}\"\n",
+        "project = 1\n",
+        "[package]\nprovider = \"a b\"\n",
+        "[package]\nmanager = \"conan\"\n",
+        "[build]\nconfiguration = \"fast\"\n",
+        "[build]\ngenerator = \"\"\n",
+        "[project]\nname = \"x\"\n[providers]\nconan = 1\n",
+        "[project]\nname = \"x\"\n[providers.conan]\na = 1.5\n",
+        "[project]\nname = \"x\"\n[providers.conan]\na = [1979-05-27]\n",
+        "[project]\nname = \"x\"\n[providers.conan]\na = \"1\\n2\"\n"));
 
 TEST(Manifest, GivenInjectionAttemptsWhenValidatedThenRejects)
 {
@@ -117,8 +126,8 @@ TEST(Manifest, GivenAnExistingPackageWhenEditedThenReplacesOrRemovesIt)
 	const auto removed = anpcx::EditDependency(Base, name, std::nullopt);
 
 	// Then
-	EXPECT_TRUE(replaced.contains("fmt = \"12.0.0\"\n"));
-	EXPECT_FALSE(removed.contains("fmt"));
+	EXPECT_TRUE(replaced->contains("fmt = \"12.0.0\"\n"));
+	EXPECT_FALSE(removed->contains("fmt"));
 }
 
 TEST(Manifest, GivenNoDependencySectionWhenAddedThenCreatesIt)
@@ -188,5 +197,59 @@ TEST(Manifest, GivenARangeWhenWrittenAsARequirementThenIsBracketed)
 	// Then
 	EXPECT_EQ(line, "fmt/[>=10 <12]\n");
 	EXPECT_EQ(anpcx::RequirementLine({ .name = "fmt", .version = "12.0.0" }), "fmt/12.0.0\n");
+}
+
+TEST(Manifest, GivenSelectionsAndProviderTablesWhenParsedThenTheyAreKept)
+{
+	// Given
+	const auto* const text =
+	    "[project]\nname = \"x\"\n[package]\nprovider = \"vcpkg\"\n[build]\nsystem = \"cmake\"\n"
+	    "generator = \"Unix Makefiles\"\nconfiguration = \"relwithdebinfo\"\ncache = \"auto\"\n"
+	    "[providers.vcpkg]\noverlay-ports = ['C:\\ports', \"b\"]\n"
+	    "[providers.conan.options]\n\"boost/*:shared\" = false\n[providers.conan.conf]\n\"tools.build:jobs\" = 8\n";
+
+	// When
+	const auto manifest = anpcx::ParseManifest(text);
+
+	// Then
+	ASSERT_TRUE(manifest.has_value()) << manifest.error().message;
+	EXPECT_EQ(manifest->provider, "vcpkg");
+	EXPECT_EQ(manifest->system, "cmake");
+	EXPECT_EQ(manifest->generator, "Unix Makefiles");
+	EXPECT_EQ(manifest->buildType, anpcx::BuildType::RelWithDebInfo);
+	EXPECT_EQ(manifest->providers.at("vcpkg").at("overlay-ports"), (std::vector<std::string>{ "C:\\ports", "b" }));
+	EXPECT_EQ(manifest->providers.at("conan").at("options.boost/*:shared"), std::vector<std::string>{ "false" });
+	EXPECT_EQ(manifest->providers.at("conan").at("conf.tools.build:jobs"), std::vector<std::string>{ "8" });
+}
+
+TEST(Manifest, GivenAnErrorWhenParsedThenItsLineIsNamed)
+{
+	// Given
+	const auto* const syntax = "[project]\nname = \"x\"\nversion = \n";
+	const auto* const setting = "[project]\nname = \"x\"\n\nunknown = 1\n";
+
+	// When
+	const auto syntaxError = anpcx::ParseManifest(syntax);
+	const auto settingError = anpcx::ParseManifest(setting);
+
+	// Then
+	EXPECT_TRUE(syntaxError.error().message.starts_with("anpcx.toml:3:")) << syntaxError.error().message;
+	EXPECT_TRUE(settingError.error().message.starts_with("anpcx.toml:4:")) << settingError.error().message;
+}
+
+TEST(Manifest, GivenDependenciesWrittenAnotherWayWhenEditedThenOnlyASafeEditIsMade)
+{
+	// Given
+	const std::string inlined{ "dependencies = { fmt = \"1\" }\n[project]\nname = \"x\"\n" };
+	const std::string quoted{ "[project]\nname = \"x\"\n[dependencies]\n\"fmt\" = \"1\"\n" };
+
+	// When
+	const auto refused = anpcx::EditDependency(inlined, "zlib", "*");
+	const auto replaced = anpcx::EditDependency(quoted, "fmt", "2");
+
+	// Then
+	ASSERT_FALSE(refused.has_value());
+	EXPECT_TRUE(refused.error().message.contains("by hand"));
+	EXPECT_TRUE(replaced->ends_with("[dependencies]\nfmt = \"2\"\n"));
 }
 // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)

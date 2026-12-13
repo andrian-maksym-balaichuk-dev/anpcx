@@ -19,7 +19,15 @@
       "version": "@nlohmann_json_VERSION@",
       "purl": "@json_purl@",
       "licenses": [{ "license": { "id": "MIT" } }]
+    },
+    {
+      "type": "library",
+      "bom-ref": "tomlplusplus",
+      "name": "tomlplusplus",
+      "version": "@tomlplusplus_VERSION@",
+      "purl": "@toml_purl@",
+      "licenses": [{ "license": { "id": "MIT" } }]
     }
   ],
-  "dependencies": [{ "ref": "anpcx", "dependsOn": ["nlohmann_json"] }]
+  "dependencies": [{ "ref": "anpcx", "dependsOn": ["nlohmann_json", "tomlplusplus"] }]
 }

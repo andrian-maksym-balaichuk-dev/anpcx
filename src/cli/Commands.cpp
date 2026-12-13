@@ -283,7 +283,8 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				{
 					return Fail(package.name + " is not a dependency");
 				}
-				text = EditDependency(text, package.name, isAdding ? std::optional{ package.version } : std::nullopt);
+				ANPCX_TRY(edited, EditDependency(text, package.name, isAdding ? std::optional{ package.version } : std::nullopt));
+				text = std::move(edited);
 			}
 			ANPCX_CHECK(WriteFile(project.root / "anpcx.toml", text));
 			std::println("updated {}; run `anpcx sync` or `anpcx build`", (project.root / "anpcx.toml").string());

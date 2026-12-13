@@ -8,9 +8,16 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace anpcx
 {
+	/**
+	 * @brief One provider's table, which only that provider understands. Nested keys are joined with a dot, and a
+	 *        single value is a list of one: `settings.os = "Linux"` is { "settings.os", { "Linux" } }.
+	 */
+	using ProviderSettings = std::map<std::string, std::vector<std::string>>;
+
 	/**
 	 * @brief The contents of anpcx.toml, or of a single file's metadata block.
 	 */
@@ -22,6 +29,11 @@ namespace anpcx
 		std::map<std::string, std::string> dependencies;
 		CachePolicy cache{ CachePolicy::Use };
 		Jobs jobs{ Jobs::Automatic };
+		std::string provider; /**< identifiers as `--provider`, `--system` and `--generator` take them; may be empty */
+		std::string system;
+		std::string generator;
+		BuildType buildType{ BuildType::Default };
+		std::map<std::string, ProviderSettings> providers; /**< by provider identifier */
 	};
 
 	/**
@@ -57,10 +69,10 @@ namespace anpcx
 	[[nodiscard]] Result<PackageSpec> ParsePackageSpec(std::string_view spec);
 
 	/**
-	 * @brief Reads a strict TOML subset: [section] and key = "string" | integer | boolean.
+	 * @brief Reads anpcx.toml. Unknown sections and keys are errors.
 	 *
 	 * @param text The file contents.
-	 * @return The manifest, or the first unsupported line.
+	 * @return The manifest, or what is wrong and on which line.
 	 */
 	[[nodiscard]] Result<Manifest> ParseManifest(std::string_view text);
 
@@ -78,8 +90,8 @@ namespace anpcx
 	 * @param text The manifest text.
 	 * @param name Package name.
 	 * @param version New version, or empty to remove.
-	 * @return The new text.
+	 * @return The new text, or an error when the file writes its dependencies in a way that cannot be edited.
 	 */
-	[[nodiscard]] std::string
+	[[nodiscard]] Result<std::string>
 	EditDependency(std::string_view text, const std::string& name, const std::optional<std::string>& version);
 }
