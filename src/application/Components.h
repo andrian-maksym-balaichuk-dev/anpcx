@@ -4,6 +4,7 @@
 #include <build/System.h>
 #include <generator/Generator.h>
 #include <package/Provider.h>
+#include <toolchain/Compiler.h>
 
 #include <span>
 
@@ -18,5 +19,6 @@ namespace anpcx
 		std::span<const SystemEntry> systems;
 		std::span<const GeneratorEntry> generators;
 		std::span<const CacheEntry> caches;
+		std::span<const CompilerEntry> compilers;
 	};
 }

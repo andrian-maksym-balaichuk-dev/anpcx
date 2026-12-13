@@ -19,4 +19,5 @@ namespace anpcx
 	using SystemId = Id<struct SystemTag>;
 	using GeneratorId = Id<struct GeneratorTag>;
 	using CacheId = Id<struct CacheTag>;
+	using CompilerId = Id<struct CompilerTag>;
 }

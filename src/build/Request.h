@@ -5,6 +5,7 @@
 #include <model/Configuration.h>
 #include <package/Request.h>
 #include <platform/Process.h>
+#include <toolchain/Compiler.h>
 #include <workspace/Project.h>
 
 #include <filesystem>
@@ -175,6 +176,15 @@ namespace anpcx
 	};
 
 	/**
+	 * @brief The compiler of a build anpcx compiles itself.
+	 */
+	struct CompilerSelection
+	{
+		const CompilerEntry* entry{ nullptr }; /**< null when the build system chooses */
+		std::filesystem::path program;
+	};
+
+	/**
 	 * @brief Everything a build system is given. It borrows all of it for the length of one call.
 	 */
 	struct BuildRequest
@@ -184,7 +194,7 @@ namespace anpcx
 		PackageHook packages;
 		const GeneratorSelection& generator; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 		const CacheSelection& cache;         // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
-		std::filesystem::path compiler;      /**< resolved for single files; else the system's choice */
+		const CompilerSelection& compiler;   // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 		std::span<const GeneratorEntry> generators;
 		std::span<const CacheEntry> caches;
 		std::span<const std::string_view> providerVariables; /**< environment that belongs in a fingerprint */

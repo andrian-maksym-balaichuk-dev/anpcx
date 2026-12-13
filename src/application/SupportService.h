@@ -31,6 +31,7 @@ namespace anpcx
 		std::vector<ComponentSupport> systems;
 		std::vector<ComponentSupport> generators;
 		std::vector<ComponentSupport> caches;
+		std::vector<ComponentSupport> compilers;
 	};
 
 	/**

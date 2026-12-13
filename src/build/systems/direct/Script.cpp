@@ -66,17 +66,6 @@ namespace anpcx
 			const auto& options = request.options;
 			CompilerFlags flags;
 			const auto isC = source.language == Language::C;
-			const auto standard =
-			    isC ? std::string{ "c17" } : "c++" + std::to_string(std::to_underlying(source.manifest.standard));
-			flags.compile.push_back("-std=" + standard);
-			if (options.configuration.buildType == BuildType::Release)
-			{
-				flags.compile.insert(flags.compile.end(), { "-O3", "-DNDEBUG" });
-			}
-			else
-			{
-				flags.compile.emplace_back("-g");
-			}
 			if (!source.manifest.dependencies.empty())
 			{
 				PackageNeeds needs{ .directory = directory,
@@ -186,7 +175,7 @@ namespace anpcx
 			return {};
 		}
 
-		Result<> Compile(const Arguments& command, const Arguments& link, const fs::path& binary, const fs::path& stampFile)
+		Result<> Compile(const CompilerEntry& compiler, CompileRequest request, const fs::path& binary, const fs::path& stampFile)
 		{
 			// Compile in a private directory, then publish: a concurrent run never sees a partial binary.
 			const auto staging = TemporarySibling(binary);
@@ -197,15 +186,18 @@ namespace anpcx
 				return Fail("cannot create " + staging.string() + ": " + error.message());
 			}
 			const auto dependencyFile = staging / "headers.d";
-			auto full = command;
-			full.insert(full.end(), { "-o", (staging / binary.filename()).string(), "-MD", "-MF", dependencyFile.string() });
-			ANPCX_TRY(code, Run({ .arguments = full, .output = OutputRouting::Stderr }));
+			request.output = staging / binary.filename();
+			request.dependencyFile = dependencyFile;
+			ANPCX_TRY(code, Run({ .arguments = compiler.command(request), .output = OutputRouting::Stderr }));
 			Json headers = Json::object();
 			for (const auto& header : ParseDependencyFile(ReadFile(dependencyFile).value_or("")))
 			{
 				headers[header] = FileStamp(header);
 			}
-			for (const auto& library : LinkedFiles(link)) { headers[library.string()] = FileStamp(library); }
+			for (const auto& library : LinkedFiles(request.linkFlags))
+			{
+				headers[library.string()] = FileStamp(library);
+			}
 			const auto published = (code == 0) ? Publish(staging, binary) : Fail("compilation failed", ErrorKind::Failed);
 			fs::remove_all(staging, error);
 			ANPCX_CHECK(published);
@@ -221,7 +213,10 @@ namespace anpcx
 			return Fail("direct compilation builds single files", ErrorKind::NotImplemented);
 		}
 		ANPCX_TRY(source, ReadSource(single->file, single->packages));
-		const std::pair compiler{ request.compiler, CompilerStamp(request.compiler) };
+		if (request.compiler.entry == nullptr)
+		{
+			return Fail("no compiler was chosen for " + single->file.string());
+		}
 		// Kept by the caller while the binary runs, so that `cache clean` waits for it.
 		ANPCX_TRY(inUse, HoldCache());
 
@@ -238,13 +233,17 @@ namespace anpcx
 		static_cast<void>(lock); // held to the end of the scope
 		ANPCX_TRY(flags, CollectFlags(source, request, directory));
 
-		Arguments command{ compiler.first.string() };
-		command.insert(command.end(), flags.compile.begin(), flags.compile.end());
-		command.push_back(source.path.string());
-		command.insert(command.end(), flags.link.begin(), flags.link.end());
+		const auto& compiler = *request.compiler.entry;
+		const CompileRequest compile{ .compiler = request.compiler.program,
+			                          .source = source.path,
+			                          .language = source.language,
+			                          .standard = source.manifest.standard,
+			                          .buildType = request.options.configuration.buildType,
+			                          .compileFlags = flags.compile,
+			                          .linkFlags = flags.link };
 
-		auto identity = compiler.second + '\0' + source.content;
-		for (const auto& argument : command)
+		auto identity = CompilerStamp(compile.compiler) + '\0' + source.content;
+		for (const auto& argument : compiler.command(compile))
 		{
 			identity += '\0';
 			identity += argument;
@@ -256,7 +255,7 @@ namespace anpcx
 		{
 			return report;
 		}
-		ANPCX_CHECK(Compile(command, flags.link, report.executable, stampFile));
+		ANPCX_CHECK(Compile(compiler, compile, report.executable, stampFile));
 		report.compile = CompileStatus::Compiled;
 		return report;
 	}

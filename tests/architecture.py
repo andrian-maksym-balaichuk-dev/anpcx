@@ -11,7 +11,8 @@ ALLOWED = {
     "core": {"core"},
     "platform": {"core", "platform"},
     "artifact": {"core", "platform", "artifact"},
-    "toolchain": {"core", "platform", "toolchain"},
+    "toolchain": {"core", "model", "platform", "registry", "toolchain"},
+    "toolchain/compilers": {"toolchain"},
     "registry": {"core", "platform", "registry"},
     "integration": {"core", "integration"},
     "acceleration": {"core", "model", "registry", "acceleration"},
@@ -23,14 +24,14 @@ ALLOWED = {
     "model": {"model"},
     "generator": {"model", "registry", "generator"},
     "generator/generators": {"core", "model", "generator"},
-    "build": {"core", "platform", "model"} | CONTRACTS,
+    "build": {"core", "platform", "model", "toolchain"} | CONTRACTS,
     "build/systems": BASE | {"workspace", "build", "registry"},
     "application": BASE | CONTRACTS | {"application"},
     "composition": {"application", "composition"},
     "cli": BASE | {"workspace", "package", "build", "registry", "application", "composition", "cli"},
 }
 # Concrete components: nothing but the registry generated into the build tree may name one.
-COMPONENTS = ("providers", "systems", "generators", "caches")
+COMPONENTS = ("providers", "systems", "generators", "caches", "compilers")
 
 
 def area(path):

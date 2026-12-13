@@ -58,7 +58,7 @@ The first configure downloads nlohmann/json (and GoogleTest for test presets) if
 | `init [name]` | new project: `anpcx.toml` and `src/main.cpp` |
 | `inspect` | describe the project without running any of its code |
 | `plan` | show what `build` would use, without building |
-| `support` | list providers, build systems, generators and caches |
+| `support` | list providers, build systems, generators, caches and compilers |
 | `add` / `remove` | edit dependencies in `anpcx.toml` |
 | `sync`, `lock`, `update` | install, lock (keeping versions), re-resolve |
 | `build`, `run`, `test`, `clean` | the usual |

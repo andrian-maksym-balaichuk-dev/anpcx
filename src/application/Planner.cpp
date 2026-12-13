@@ -1,6 +1,9 @@
 #include <application/Planner.h>
 
+#include <artifact/Cache.h>
+#include <core/Hash.h>
 #include <platform/Environment.h>
+#include <platform/FileSystem.h>
 #include <platform/Process.h>
 #include <registry/Registry.h>
 
@@ -81,20 +84,48 @@ namespace anpcx
 			return std::string{ provider.descriptor.name } + " works with " + usable + " only";
 		}
 
-		Result<fs::path> FindCompiler(const fs::path& source)
+		// Asking runs the compiler, so the answer is kept for as long as the compiler stays the same.
+		Result<const CompilerEntry*> IdentifyCompiler(const Components& components, const fs::path& program, const Language language)
 		{
-			const auto isC = source.extension() == ".c";
-			auto name = GetEnvironment(isC ? "CC" : "CXX");
+			const auto record =
+			    CacheRoot() / "compilers" / Sha256(CompilerStamp(program) + ((language == Language::C) ? "c" : "c++"));
+			if (const auto id = ReadFile(record))
+			{
+				if (const auto* const known = FindById(components.compilers, *id))
+				{
+					return known;
+				}
+			}
+			ANPCX_TRY(macros, CompilerMacros(program, language));
+			const auto found = std::ranges::find_if(components.compilers, [&](const CompilerEntry& entry) {
+				return entry.identifies(macros);
+			});
+			if (found == components.compilers.end())
+			{
+				return Fail(program.string() + " is not GCC, Clang or Apple Clang; set CC or CXX to one of them", ErrorKind::NotImplemented);
+			}
+			// A record that cannot be written only costs the question again.
+			std::error_code error;
+			fs::create_directories(record.parent_path(), error);
+			static_cast<void>(WriteFile(record, std::string{ found->descriptor.id.value }));
+			return &*found;
+		}
+
+		Result<CompilerSelection> FindCompiler(const Components& components, const fs::path& source)
+		{
+			const auto language = (source.extension() == ".c") ? Language::C : Language::Cxx;
+			auto name = GetEnvironment((language == Language::C) ? "CC" : "CXX");
 			if (name.empty())
 			{
-				name = isC ? "cc" : "c++";
+				name = (language == Language::C) ? "cc" : "c++";
 			}
-			auto compiler = Which(name);
-			if (!compiler)
+			auto program = Which(name);
+			if (!program)
 			{
 				return Fail("compiler not found: " + name);
 			}
-			return std::move(*compiler);
+			ANPCX_TRY(entry, IdentifyCompiler(components, *program, language));
+			return CompilerSelection{ .entry = entry, .program = std::move(*program) };
 		}
 
 		std::optional<RegisteredGenerator> Installed(const Components& components, const GeneratorBinding& binding)
@@ -500,7 +531,7 @@ namespace anpcx
 				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
 			}
 		}
-		ANPCX_TRY(compiler, FindCompiler(source.file));
+		ANPCX_TRY(compiler, FindCompiler(components, source.file));
 		return BuildPlan{
 			.source = std::move(source), .system = &*found, .provider = provider, .compiler = std::move(compiler), .options = options
 		};

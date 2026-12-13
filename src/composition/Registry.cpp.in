@@ -18,19 +18,22 @@ namespace anpcx
 @ANPCX_generator_ENTRIES@		};
 		constexpr std::array<CacheEntry, @ANPCX_cache_COUNT@> Caches{
 @ANPCX_cache_ENTRIES@		};
+		constexpr std::array<CompilerEntry, @ANPCX_compiler_COUNT@> Compilers{
+@ANPCX_compiler_ENTRIES@		};
 
-		static_assert(HasIds(Providers) && HasIds(Systems) && HasIds(Generators) && HasIds(Caches), "an id is empty");
+		static_assert(HasIds(Providers) && HasIds(Systems) && HasIds(Generators) && HasIds(Caches) && HasIds(Compilers), "an id is empty");
 		static_assert(HasKnownGenerators(Systems, Generators), "a build system binds an unregistered generator");
 		static_assert(HasUniqueIds(Providers), "two providers share an id");
 		static_assert(HasUniqueIds(Systems), "two build systems share an id");
 		static_assert(HasUniqueIds(Generators), "two generators share an id");
 		static_assert(HasUniqueIds(Caches), "two compiler caches share an id");
+		static_assert(HasUniqueIds(Compilers), "two compilers share an id");
 	}
 
 	const Components& DefaultComponents()
 	{
 		static constexpr Components All{
-			.providers = Providers, .systems = Systems, .generators = Generators, .caches = Caches
+			.providers = Providers, .systems = Systems, .generators = Generators, .caches = Caches, .compilers = Compilers
 		};
 		return All;
 	}

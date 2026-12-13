@@ -78,7 +78,7 @@ TEST_F(Planner, GivenWhoDecidesTheGeneratorWhenPlannedThenSaysSo)
 TEST_F(Planner, GivenASingleFileWhenPlannedThenItsLanguageChoosesTheCompiler)
 {
 	// Given
-	const auto compiler = Tool("my-cc", "true\n");
+	const auto compiler = Tool("my-cc", "echo '#define __GNUC__ 14'\n");
 	SetEnvironment("CC", compiler.string());
 
 	// When
@@ -86,7 +86,7 @@ TEST_F(Planner, GivenASingleFileWhenPlannedThenItsLanguageChoosesTheCompiler)
 
 	// Then
 	ASSERT_TRUE(plan.has_value()) << plan.error().message;
-	EXPECT_EQ(plan->compiler, compiler);
+	EXPECT_EQ(plan->compiler.program, compiler);
 }
 
 TEST_F(Planner, GivenAProviderThatCannotServeASingleFileWhenPlannedThenRefuses)

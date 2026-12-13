@@ -1,10 +1,82 @@
 #pragma once
 
+#include <core/Result.h>
+#include <model/Configuration.h>
+#include <registry/Descriptor.h>
+
+#include <concepts>
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace anpcx
 {
+	/**
+	 * @brief One file to compile and link, independent of any compiler's spelling.
+	 */
+	struct CompileRequest
+	{
+		std::filesystem::path compiler;
+		std::filesystem::path source;
+		std::filesystem::path output;         /**< empty when only the arguments are wanted */
+		std::filesystem::path dependencyFile; /**< receives the headers read; empty to skip */
+		Language language{ Language::Cxx };
+		CppStandard standard{ CppStandard::Cpp23 }; /**< of C++; C is always C17 */
+		BuildType buildType{ BuildType::Default };
+		std::vector<std::string> compileFlags; /**< from providers and the user */
+		std::vector<std::string> linkFlags;
+	};
+
+	/**
+	 * @brief One registered compiler: constant data and plain functions.
+	 */
+	struct CompilerEntry
+	{
+		Descriptor<CompilerId> descriptor; /**< `executables` are the names it is looked for under */
+		/**
+		 * @brief Whether a compiler is this one.
+		 *
+		 * @param macros What it predefines.
+		 * @return True when it is.
+		 */
+		bool (*identifies)(std::string_view macros){ nullptr };
+		/**
+		 * @brief The command that builds one file.
+		 *
+		 * @param request What to build.
+		 * @return The argument vector, the compiler first.
+		 */
+		std::vector<std::string> (*command)(const CompileRequest& request){ nullptr };
+	};
+
+	/**
+	 * @brief What a type needs to be registered as a compiler.
+	 */
+	template <class T>
+	concept Compiler = requires {
+		{ T::Entry() } -> std::same_as<CompilerEntry>;
+	};
+
+	/**
+	 * @brief Makes the registry entry of a compiler.
+	 *
+	 * @return The entry.
+	 */
+	template <Compiler T> [[nodiscard]] consteval CompilerEntry RegisterCompiler()
+	{
+		return T::Entry();
+	}
+
+	/**
+	 * @brief Asks a compiler for its predefined macros. Runs it.
+	 *
+	 * @param compiler The compiler.
+	 * @param language What it is used for.
+	 * @return The macros, or why it gave none.
+	 */
+	[[nodiscard]] Result<std::string> CompilerMacros(const std::filesystem::path& compiler, Language language);
+
 	/**
 	 * @brief Identifies the toolchain behind a compiler: the file, what it forwards to, and the SDK.
 	 *

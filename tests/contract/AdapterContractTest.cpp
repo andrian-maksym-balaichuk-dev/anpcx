@@ -82,6 +82,7 @@ TEST_F(Contract, GivenTheRegistryWhenDescribedThenEveryComponentIsListed)
 	EXPECT_EQ(support.systems.size(), components.systems.size());
 	EXPECT_EQ(support.generators.size(), components.generators.size());
 	EXPECT_EQ(support.caches.size(), components.caches.size());
+	EXPECT_EQ(support.compilers.size(), components.compilers.size());
 }
 
 TEST_P(ProviderContract, GivenItsEntryWhenReadThenItCanAtLeastPrepare)
@@ -301,3 +302,20 @@ INSTANTIATE_TEST_SUITE_P(
     SystemContract,
     ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().systems.size()),
     [](const auto& info) { return std::string{ anpcx::DefaultComponents().systems[info.param].descriptor.id.value }; });
+
+TEST_F(Contract, GivenEveryCompilerWhenAskedForACommandThenItNamesTheFiles)
+{
+	for (const auto& compiler : All().compilers)
+	{
+		// Given
+		const anpcx::CompileRequest request{ .compiler = "cxx", .source = "main.cpp", .output = "app" };
+
+		// When
+		const auto command = compiler.command(request);
+
+		// Then
+		EXPECT_FALSE(compiler.descriptor.executables.empty()) << compiler.descriptor.name;
+		EXPECT_EQ(command.front(), "cxx");
+		EXPECT_TRUE(std::ranges::contains(command, "main.cpp") && std::ranges::contains(command, "app"));
+	}
+}

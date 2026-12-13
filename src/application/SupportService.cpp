@@ -73,6 +73,22 @@ namespace anpcx
 		}
 	}
 
+	namespace
+	{
+		// A name says little: `g++` is Apple Clang on macOS, so the compiler is asked.
+		ComponentSupport DescribeCompiler(const CompilerEntry& entry)
+		{
+			auto support = Component(entry.descriptor);
+			support.isAvailable = std::ranges::any_of(entry.descriptor.executables, [&](const std::string_view name) {
+				const auto program = Which(name);
+				const auto macros = program ? CompilerMacros(*program, Language::Cxx) : Fail("not found");
+				return macros && entry.identifies(*macros);
+			});
+			support.features = { "single-file" };
+			return support;
+		}
+	}
+
 	SupportReport DescribeSupport(const Components& components)
 	{
 		SupportReport report;
@@ -83,6 +99,7 @@ namespace anpcx
 		for (const auto& entry : components.systems) { report.systems.push_back(DescribeSystem(entry)); }
 		for (const auto& entry : components.generators) { report.generators.push_back(DescribeGenerator(entry)); }
 		for (const auto& entry : components.caches) { report.caches.push_back(DescribeCache(entry)); }
+		for (const auto& entry : components.compilers) { report.compilers.push_back(DescribeCompiler(entry)); }
 		return report;
 	}
 }

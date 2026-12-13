@@ -55,7 +55,7 @@ usage: anpcx <command> [options]
   init [name]            create a new project (anpcx.toml, src/main.cpp)
   inspect                describe the project without running anything
   plan                   show what `build` would use, without running it
-  support                list providers, build systems, generators and caches
+  support                list providers, build systems, generators, caches and compilers
   add <pkg[@version]>    add a dependency to anpcx.toml     (anpcx projects)
   remove <pkg>           remove a dependency             (anpcx projects)
   sync                   install dependencies
