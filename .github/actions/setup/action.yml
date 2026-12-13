@@ -22,7 +22,7 @@ runs:
         cd "$RUNNER_TEMP"
         curl -fsSLO "https://github.com/ccache/ccache/releases/download/v4.14.4/$NAME.zip"
         echo "$SHA256 *$NAME.zip" | sha256sum -c -
-        unzip -q "$NAME.zip"
+        7z x "$NAME.zip" > /dev/null # Git Bash has no unzip
         echo "$RUNNER_TEMP\\$NAME" >> "$GITHUB_PATH"
     - uses: actions/setup-python@v6
       with:
