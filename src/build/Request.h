@@ -1,7 +1,6 @@
 #pragma once
 
 #include <acceleration/CompilerCache.h>
-#include <config/Manifest.h>
 #include <generator/Generator.h>
 #include <model/Configuration.h>
 #include <package/Request.h>
@@ -83,9 +82,12 @@ namespace anpcx
 		std::filesystem::path file;
 		std::vector<std::string> packages; /**< from `--with` */
 		// The rest is filled when the build is planned, so that the plan and the build see one and the same source.
-		std::string content{};
-		Manifest metadata{}; /**< what the source declares inline */
-		std::filesystem::file_time_type readAt{};
+		std::string content;
+		std::filesystem::file_time_type readAt;
+		// What the source declares inline.
+		std::map<std::string, std::string> dependencies;
+		std::map<std::string, ProviderSettings> providers; /**< by provider identifier */
+		CppStandard standard{ CppStandard::Cpp23 };
 	};
 
 	/**
@@ -193,7 +195,7 @@ namespace anpcx
 	{
 		const CompilerEntry* entry{ nullptr }; /**< null when the build system chooses */
 		std::filesystem::path program;
-		std::string stamp{}; /**< CompilerStamp of the program */
+		std::string stamp; /**< CompilerStamp of the program */
 	};
 
 	/**

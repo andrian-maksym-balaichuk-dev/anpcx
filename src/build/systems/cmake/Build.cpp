@@ -270,9 +270,9 @@ namespace anpcx
 			}
 			const auto preset = ResolvePreset(session.project.root, session.options.preset);
 			const auto isTracked = preset && preset->isComplete;
-			const auto files = isTracked ? preset->files :
-			                               std::vector<fs::path>{ session.project.root / "CMakePresets.json",
-				                                                  session.project.root / "CMakeUserPresets.json" };
+			const auto files = isTracked ?
+			    preset->files :
+			    std::vector<fs::path>{ session.project.root / "CMakePresets.json", session.project.root / "CMakeUserPresets.json" };
 			for (const auto& file : files) { inputs += file.string() + '\0' + ReadFile(file).value_or("") + '\0'; }
 			// What cannot be followed is never treated as unchanged.
 			if (!isTracked && inputs.contains("\"include\""))

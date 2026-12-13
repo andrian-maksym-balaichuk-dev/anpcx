@@ -680,6 +680,37 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 
 	namespace
 	{
+		// Puts the installed tools on PATH, after the system's own, and returns the lease that keeps them there.
+		std::optional<FileLock> UseManagedTools(const std::string_view name)
+		{
+			// These start no tool.
+			constexpr std::array<std::string_view, 3> Toolless{ "clean", "init", "support" };
+			std::optional<FileLock> lease;
+			if (std::ranges::contains(Toolless, name))
+			{
+				return lease;
+			}
+			// None for `toolchain`: `toolchain remove` would wait for itself.
+			if (name != "toolchain")
+			{
+				lease = HoldTools();
+			}
+			auto path = GetEnvironment("PATH");
+			const auto length = path.size();
+			for (const auto& directory : ManagedProgramDirectories())
+			{
+				path += PathListSeparator + directory.string();
+			}
+			if (path.size() != length)
+			{
+				SetEnvironment("PATH", path);
+			}
+			return lease;
+		}
+	}
+
+	namespace
+	{
 		// An option of one command must not be silently ignored by another.
 		Result<> CheckOptionOwners(const Options& options, const std::string& name)
 		{
@@ -724,26 +755,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		{
 			options.build.toolOutput = OutputRouting::Stderr;
 		}
-		// These start no tool.
-		constexpr std::array Toolless{ "clean", "init", "support" };
-		std::optional<FileLock> tools;
-		if (!std::ranges::contains(Toolless, name))
-		{
-			// Not for `toolchain`: `toolchain remove` would wait for itself.
-			if (name != "toolchain")
-			{
-				ANPCX_TRY(held, HoldTools());
-				tools = std::move(held);
-			}
-			// After the system's own, so that those win.
-			auto path = GetEnvironment("PATH");
-			const auto length = path.size();
-			for (const auto& directory : ManagedProgramDirectories()) { path += PathListSeparator + directory.string(); }
-			if (path.size() != length)
-			{
-				SetEnvironment("PATH", path);
-			}
-		}
+		const auto tools = UseManagedTools(name);
 		constexpr std::array Compiling{ "add",    "bench", "build", "lock", "optimize", "plan",   "profile",
 			                            "remove", "run",   "sync",  "test", "tree",     "update", "why" };
 		if (std::ranges::contains(Compiling, name))

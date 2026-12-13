@@ -86,9 +86,9 @@ namespace anpcx
 	/**
 	 * @brief Keeps the installed tools from being removed while this process may run them.
 	 *
-	 * @return The lock to hold meanwhile; empty when nothing is installed.
+	 * @return The lock to hold meanwhile; empty when nothing is installed, or the directory cannot be locked.
 	 */
-	[[nodiscard]] Result<std::optional<FileLock>> HoldTools();
+	[[nodiscard]] std::optional<FileLock> HoldTools();
 
 	/**
 	 * @brief Deletes an installation anpcx made, once no command holds the tools. Never anything else.

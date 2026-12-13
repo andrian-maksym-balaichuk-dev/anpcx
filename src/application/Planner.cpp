@@ -89,8 +89,8 @@ namespace anpcx
 		Result<const CompilerEntry*>
 		IdentifyCompiler(const Components& components, const fs::path& program, const std::string& stamp, const Language language)
 		{
-			const auto record = CacheRoot() / "compilers" /
-			    Sha256("anpcx compiler 1" + stamp + ((language == Language::C) ? "c" : "c++"));
+			const auto record =
+			    CacheRoot() / "compilers" / Sha256("anpcx compiler 1" + stamp + ((language == Language::C) ? "c" : "c++"));
 			if (const auto id = ReadFile(record))
 			{
 				if (const auto* const known = FindById(components.compilers, *id))
@@ -142,6 +142,26 @@ namespace anpcx
 			return CompilerSelection{ .entry = entry, .program = std::move(*program), .stamp = std::move(stamp) };
 		}
 
+		// Reads the source once, for the plan and the build alike.
+		Result<Manifest> ReadSource(SingleFile& source)
+		{
+			std::error_code error;
+			source.readAt = fs::file_time_type::clock::now();
+			const auto path = fs::canonical(source.file, error);
+			auto content = ReadFile(path);
+			if (error || !content)
+			{
+				return Fail("no such file: " + source.file.string());
+			}
+			source.file = path;
+			source.content = std::move(*content);
+			ANPCX_TRY(metadata, ParseScriptMetadata(source.content));
+			source.dependencies = metadata.dependencies;
+			source.providers = metadata.providers;
+			source.standard = metadata.standard;
+			return metadata;
+		}
+
 		std::optional<RegisteredGenerator> Installed(const Components& components, const GeneratorBinding& binding)
 		{
 			const auto* const entry = FindById(components.generators, binding.id.value);
@@ -157,20 +177,23 @@ namespace anpcx
 			return RegisteredGenerator{ .entry = entry, .name = binding.name, .program = std::move(*program) };
 		}
 
+		// Writes down why, when `why` asked.
+		void Because(std::string* const reason, const std::initializer_list<std::string_view> parts)
+		{
+			if (reason != nullptr)
+			{
+				for (const auto part : parts) { reason->append(part); }
+			}
+		}
+
 		GeneratorSelection
 		SelectGenerator(const Components& components, const SystemEntry& system, const BuildOptions& options, std::string* const reason)
 		{
-			const auto because = [&](const auto&... parts) {
-				if (reason != nullptr)
-				{
-					(reason->append(parts), ...);
-				}
-			};
 			const auto& chosen = options.components.generator;
 			const auto& descriptor = system.descriptor;
 			if (!chosen.empty())
 			{
-				because("named on the command line or in anpcx.toml");
+				Because(reason, { "named on the command line or in anpcx.toml" });
 				for (const auto& binding : descriptor.generators)
 				{
 					if (binding.name == chosen)
@@ -189,11 +212,11 @@ namespace anpcx
 			{
 				if (isFromEnvironment)
 				{
-					because(descriptor.generatorVariable, " is set");
+					Because(reason, { descriptor.generatorVariable, " is set" });
 				}
 				else
 				{
-					because("the preset decides");
+					Because(reason, { "the preset decides" });
 				}
 				return DelegatedGenerator{};
 			}
@@ -203,12 +226,12 @@ namespace anpcx
 				{
 					if (auto found = Installed(components, binding))
 					{
-						because("installed, and the first one ", descriptor.name, " prefers");
+						Because(reason, { "installed, and the first one ", descriptor.name, " prefers" });
 						return std::move(*found);
 					}
 				}
 			}
-			because("no preferred generator is installed; ", descriptor.name, " chooses");
+			Because(reason, { "no preferred generator is installed; ", descriptor.name, " chooses" });
 			return DelegatedGenerator{};
 		}
 
@@ -591,8 +614,7 @@ namespace anpcx
 			{
 				generator = native->name;
 			}
-			plan.decisions.push_back(
-			    { .subject = "generator", .value = std::move(generator), .reason = std::move(generatorReason) });
+			plan.decisions.push_back({ .subject = "generator", .value = std::move(generator), .reason = std::move(generatorReason) });
 			std::string why{ "the first compiler cache found on PATH" };
 			if (plan.cache.policy == CachePolicy::Disabled)
 			{
@@ -729,18 +751,7 @@ namespace anpcx
 			return entry.descriptor.traits.Has(ProviderTrait::Requirements) &&
 			    entry.descriptor.produces.Has(found->descriptor.consumes);
 		};
-		std::error_code error;
-		source.readAt = fs::file_time_type::clock::now();
-		const auto path = fs::canonical(source.file, error);
-		auto content = ReadFile(path);
-		if (error || !content)
-		{
-			return Fail("no such file: " + source.file.string());
-		}
-		source.file = path;
-		source.content = std::move(*content);
-		ANPCX_TRY(metadata, ParseScriptMetadata(source.content));
-		source.metadata = metadata;
+		ANPCX_TRY(metadata, ReadSource(source));
 		ANPCX_CHECK(CheckProviderTables(components, metadata));
 		const ProviderEntry* provider = nullptr;
 		const auto& id = options.components.provider.empty() ? metadata.provider : options.components.provider;

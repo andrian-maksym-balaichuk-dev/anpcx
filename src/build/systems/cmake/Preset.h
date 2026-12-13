@@ -17,8 +17,8 @@ namespace anpcx
 	{
 		std::optional<std::string> toolchain; /**< the file it names */
 		BuildType buildType{ BuildType::Default };
-		std::string customBuildType; /**< a CMAKE_BUILD_TYPE that no BuildType names */
-		std::vector<std::filesystem::path> files{}; /**< every file read for it */
+		std::string customBuildType;              /**< a CMAKE_BUILD_TYPE that no BuildType names */
+		std::vector<std::filesystem::path> files; /**< every file read for it */
 		bool isComplete{ true }; /**< false when an included file could not be read, so `files` does not cover it */
 	};
 

@@ -90,13 +90,13 @@ TEST(ToolchainSelection, GivenInstalledCompilersWhenSelectedThenTheNewestMatchWi
 
 #ifndef _WIN32
 class Toolchains : public anpcx::test::SandboxTest
-{
-};
+{};
 
 TEST_F(Toolchains, GivenTheSameVersionInTwoDirectoriesWhenDiscoveredThenBothAreListedOnce)
 {
 	// Given
-	const std::string clang{ "echo '#define __clang__ 1'\necho '#define __clang_major__ 99'\necho '#define __clang_minor__ 0'\n" };
+	const std::string clang{ "echo '#define __clang__ 1'\necho '#define __clang_major__ 99'\necho '#define "
+		                     "__clang_minor__ 0'\n" };
 	for (const auto* const directory : { "one", "two" })
 	{
 		anpcx::test::WriteTool(Root() / directory / "clang++", clang);

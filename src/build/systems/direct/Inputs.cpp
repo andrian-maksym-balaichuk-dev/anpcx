@@ -71,18 +71,19 @@ namespace anpcx
 			constexpr std::array<std::string_view, 7> Options{ "-isystem",    "-iquote",     "-idirafter", "-I",
 				                                               "-external:I", "/external:I", "/I" };
 			auto flags = inputs.compileFlags;
-			const auto isWindows = CurrentHost() == HostOS::Windows;
-			// shortcut: cl reads options from these too; a quoted path with spaces in them is not understood.
-			for (const auto* const variable : { "CL", "_CL_" })
+			if (CurrentHost() == HostOS::Windows)
 			{
-				std::istringstream words{ isWindows ? GetEnvironment(variable) : std::string{} };
-				for (std::string word; words >> word;) { flags.push_back(word); }
+				// shortcut: cl reads options from these too; a quoted path with spaces in them is not understood.
+				for (const auto* const variable : { "CL", "_CL_" })
+				{
+					std::istringstream words{ GetEnvironment(variable) };
+					for (std::string word; words >> word;) { flags.push_back(word); }
+				}
+				Words included;
+				AppendPathList(included, "INCLUDE");
+				for (const auto& directory : included) { flags.push_back("-I" + directory); }
 			}
 			auto directories = ValuesOf(flags, Options);
-			if (isWindows)
-			{
-				AppendPathList(directories, "INCLUDE");
-			}
 			directories.push_back(inputs.source.parent_path().string());
 			for (const auto* const variable : { "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH" })
 			{
@@ -160,9 +161,7 @@ namespace anpcx
 			Words wanted;
 			for (const auto& name : ValuesOf(linkFlags, NameOption))
 			{
-				wanted.insert(
-				    wanted.end(),
-				    { "lib" + name + ".dylib", "lib" + name + ".tbd", "lib" + name + ".so", "lib" + name + ".a", name + ".lib" });
+				wanted.insert(wanted.end(), { "lib" + name + ".dylib", "lib" + name + ".tbd", "lib" + name + ".so", "lib" + name + ".a", name + ".lib" });
 			}
 			// cl names a library by its file, and finds it on the same path.
 			for (const auto& argument : linkFlags)

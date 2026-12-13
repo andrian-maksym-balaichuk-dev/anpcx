@@ -299,6 +299,11 @@ TEST(ArchiveLinks, GivenAListingWhenALinkCouldLeadOutsideThenItIsRefused)
 	EXPECT_FALSE(check("h\n", "hrw- h link to ../x\n"));
 	EXPECT_FALSE(check("a\n", "lrwx something else\n"));
 	EXPECT_FALSE(check("a\nb\n", "-rw- a\n"));
+	// A hard link with data, an owner that imitates a link, and names that differ only in non-ASCII case.
+	EXPECT_FALSE(check("h\n", "-rw- h link to ../victim\n"));
+	EXPECT_FALSE(check("L\n", "lrwx L -> x group L -> /etc\n"));
+	EXPECT_FALSE(check("H\n", "hrw- H link to x group H link to ../victim\n"));
+	EXPECT_FALSE(check("\xD0\x94\n\xD0\xB4/evil\n", "lrwx \xD0\x94 -> x\n-rw- \xD0\xB4/evil\n"));
 }
 
 TEST_F(Releases, GivenAnArchiveThatWritesThroughALinkWhenUnpackedThenNothingOutsideChanges)
@@ -331,7 +336,7 @@ TEST_F(Releases, GivenAToolInUseWhenRemovedThenItWaitsForTheUserToFinish)
 	auto isThereWhileUsed = false;
 	{
 		const auto held = anpcx::HoldTools();
-		ASSERT_TRUE(held.has_value() && held->has_value());
+		ASSERT_TRUE(held.has_value());
 		removal = std::thread{ [] { EXPECT_TRUE(anpcx::RemoveTool("ninja@1.0").has_value()); } };
 		std::this_thread::sleep_for(std::chrono::milliseconds{ 200 });
 		isThereWhileUsed = fs::exists(directory);

@@ -24,22 +24,10 @@ namespace anpcx
 
 		constexpr std::size_t IdentityLength{ 16 };
 
-		// What the source declares, with the packages of --with added.
-		Result<Manifest> WithPackages(const SingleFile& single)
-		{
-			auto manifest = single.metadata;
-			for (const auto& spec : single.packages)
-			{
-				ANPCX_TRY(package, ParsePackageSpec(spec));
-				manifest.dependencies[package.name] = package.version;
-			}
-			return manifest;
-		}
-
 		struct Source
 		{
-			const fs::path& path; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members): a view of one build
-			Manifest manifest;
+			const SingleFile& file; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+			std::map<std::string, std::string> dependencies; /**< those of --with added */
 			Language language{ Language::Cxx };
 		};
 
@@ -54,14 +42,14 @@ namespace anpcx
 			const auto& options = request.options;
 			CompilerFlags flags;
 			const auto isC = source.language == Language::C;
-			if (!source.manifest.dependencies.empty())
+			if (!source.dependencies.empty())
 			{
 				PackageNeeds needs{ .directory = directory,
 					                .lockfile = directory / "anpcx.lock",
-					                .settings = source.manifest.providers,
-					                .standard = source.manifest.standard,
+					                .settings = source.file.providers,
+					                .standard = source.file.standard,
 					                .integration = CompilerFlagsRequest{ .language = source.language } };
-				for (const auto& [name, version] : source.manifest.dependencies)
+				for (const auto& [name, version] : source.dependencies)
 				{
 					needs.requirements.push_back({ .name = name, .version = version });
 				}
@@ -227,10 +215,14 @@ namespace anpcx
 		{
 			return Fail("direct compilation builds single files", ErrorKind::NotImplemented);
 		}
-		ANPCX_TRY(manifest, WithPackages(*single));
-		const Source source{ .path = single->file,
-			                 .manifest = std::move(manifest),
-			                 .language = (single->file.extension() == ".c") ? Language::C : Language::Cxx };
+		Source source{ .file = *single,
+			           .dependencies = single->dependencies,
+			           .language = (single->file.extension() == ".c") ? Language::C : Language::Cxx };
+		for (const auto& spec : single->packages)
+		{
+			ANPCX_TRY(package, ParsePackageSpec(spec));
+			source.dependencies[package.name] = package.version;
+		}
 		if (request.compiler.entry == nullptr)
 		{
 			return Fail("no compiler was chosen for " + single->file.string());
@@ -239,7 +231,7 @@ namespace anpcx
 		ANPCX_TRY(inUse, HoldCache());
 
 		// One directory per file holds its lockfile and binaries.
-		const auto directory = CacheRoot() / "scripts" / Sha256(source.path.string()).substr(0, IdentityLength);
+		const auto directory = CacheRoot() / "scripts" / Sha256(source.file.file.string()).substr(0, IdentityLength);
 		std::error_code error;
 		fs::create_directories(directory, error);
 		if (error)
@@ -253,16 +245,15 @@ namespace anpcx
 
 		const auto& compiler = *request.compiler.entry;
 		const CompileRequest compile{ .compiler = request.compiler.program,
-			                          .source = source.path,
+			                          .source = source.file.file,
 			                          .language = source.language,
-			                          .standard = source.manifest.standard,
+			                          .standard = source.file.standard,
 			                          .buildType = request.options.configuration.buildType,
 			                          .compileFlags = flags.compile,
 			                          .linkFlags = flags.link };
 
 		// Bump the number when what a binary or its record holds changes.
-		auto identity =
-		    "anpcx script 1" + std::string{ HostName() } + '\0' + request.compiler.stamp + '\0' + single->content;
+		auto identity = "anpcx script 1" + std::string{ HostName() } + '\0' + request.compiler.stamp + '\0' + single->content;
 		// The cache is not part of it: turning it off builds the same binary.
 		auto arguments = compiler.compile(compile);
 		const auto link = compiler.link(compile);

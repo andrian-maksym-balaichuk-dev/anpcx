@@ -22,8 +22,7 @@ namespace anpcx
 		};
 
 		// What `sync`, `lock` and `update` share. Reads only.
-		Result<Resolution>
-		ResolveDependencies(
+		Result<Resolution> ResolveDependencies(
 		    const Components& components,
 		    const Project& project,
 		    const BuildOptions& options,

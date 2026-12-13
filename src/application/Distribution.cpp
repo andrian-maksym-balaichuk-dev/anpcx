@@ -72,6 +72,100 @@ namespace anpcx
 			return reached.empty() || (*reached.begin() != "..");
 		}
 
+		struct ArchiveEntries
+		{
+			std::set<std::string> symbolic;  /**< symbolic links */
+			std::vector<std::string> others; /**< files, directories, and both ends of a hard link */
+			bool hasForeignName{ false };    /**< one that Key may not fold as the file system does */
+		};
+
+		Result<> Refuse(const std::string_view why, const std::string_view name)
+		{
+			return Fail("the archive " + std::string{ why } + ": " + std::string{ name }, ErrorKind::Failed);
+		}
+
+		// The target after "<name><arrow>"; empty unless that is in the line exactly once, as an owner's name can
+		// hold it too.
+		std::string_view TargetOf(const std::string_view line, const std::string_view name, const std::string_view arrow)
+		{
+			const auto marker = std::string{ name } + std::string{ arrow };
+			const auto at = line.find(marker);
+			return ((at == std::string_view::npos) || (line.rfind(marker) != at)) ? std::string_view{} :
+			                                                                        line.substr(at + marker.size());
+		}
+
+		// One entry, as the long listing describes it.
+		Result<> AddEntry(ArchiveEntries& found, const std::string_view name, const std::string_view line)
+		{
+			if (!IsSafeEntry(name))
+			{
+				return Refuse("has a file that would leave its directory", name);
+			}
+			found.hasForeignName = found.hasForeignName || name.contains('\\') ||
+			    std::ranges::any_of(name, [](const char c) { return static_cast<unsigned char>(c) >= 0x80; });
+			// A hard link that carries data is listed as a plain file.
+			const auto isHard = line.contains(" link to ") || line.starts_with('h');
+			if (line.starts_with('l'))
+			{
+				const auto target = TargetOf(line, name, " -> ");
+				if (isHard || !IsSafeTarget(name, target) || !found.symbolic.insert(Key(name)).second)
+				{
+					return Refuse("has a link that leaves its directory", name);
+				}
+				return {};
+			}
+			found.others.push_back(Key(name));
+			if (!isHard)
+			{
+				return {};
+			}
+			const auto target = TargetOf(line, name, " link to ");
+			if (!IsSafeEntry(target))
+			{
+				return Refuse("has a hard link that leaves its directory", name);
+			}
+			found.others.push_back(Key(target));
+			return {};
+		}
+
+		// Nothing is written through or over a symbolic link.
+		Result<> CheckThroughLinks(const ArchiveEntries& found)
+		{
+			if (found.symbolic.empty())
+			{
+				return {};
+			}
+			if (found.hasForeignName)
+			{
+				return Fail("the archive mixes links with names that are not plain ASCII", ErrorKind::Failed);
+			}
+			const auto isBelow = [&](const std::string& entry) {
+				for (auto slash = entry.find('/'); slash != std::string::npos; slash = entry.find('/', slash + 1))
+				{
+					if (found.symbolic.contains(entry.substr(0, slash)))
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			for (const auto& entry : found.others)
+			{
+				if (isBelow(entry) || found.symbolic.contains(entry))
+				{
+					return Refuse("writes through a link", entry);
+				}
+			}
+			for (const auto& link : found.symbolic)
+			{
+				if (isBelow(link))
+				{
+					return Refuse("writes through a link", link);
+				}
+			}
+			return {};
+		}
+
 		bool StaysBelow(const fs::path& path, const fs::path& directory)
 		{
 			const auto relative = path.lexically_relative(directory);
@@ -129,74 +223,19 @@ namespace anpcx
 	{
 		const auto entries = SplitLines(names);
 		const auto described = SplitLines(details);
-		const auto refuse = [](const std::string_view why, const std::string_view name) {
-			return Fail("the archive " + std::string{ why } + ": " + std::string{ name }, ErrorKind::Failed);
-		};
 		if (entries.size() != described.size())
 		{
 			return Fail("the archive's two listings differ", ErrorKind::Failed);
 		}
-		std::set<std::string> links;
-		std::vector<std::string> others;
+		ArchiveEntries found;
 		for (std::size_t i{ 0 }; i < entries.size(); ++i)
 		{
-			const auto name = Trim(entries[i]);
-			if (name.empty())
+			if (const auto name = Trim(entries[i]); !name.empty())
 			{
-				continue;
-			}
-			if (!IsSafeEntry(name))
-			{
-				return refuse("has a file that would leave its directory", name);
-			}
-			const auto line = Trim(described[i]);
-			const auto kind = line.empty() ? ' ' : line.front();
-			if ((kind != 'l') && (kind != 'h'))
-			{
-				others.push_back(Key(name));
-				continue;
-			}
-			const auto marker = std::string{ name } + ((kind == 'l') ? " -> " : " link to ");
-			const auto at = line.find(marker);
-			if (at == std::string_view::npos)
-			{
-				return refuse("has a link that cannot be read", name);
-			}
-			const auto target = line.substr(at + marker.size());
-			if (kind == 'h')
-			{
-				if (!IsSafeEntry(target))
-				{
-					return refuse("has a hard link that leaves its directory", name);
-				}
-				others.push_back(Key(name));
-				others.push_back(Key(target));
-			}
-			else if (!IsSafeTarget(name, target) || !links.insert(Key(name)).second)
-			{
-				return refuse("has a link that leaves its directory", name);
+				ANPCX_CHECK(AddEntry(found, name, Trim(described[i])));
 			}
 		}
-		// Nothing is written through or over a symbolic link.
-		others.insert(others.end(), links.begin(), links.end());
-		for (const auto& entry : others)
-		{
-			for (auto slash = entry.find('/'); slash != std::string::npos; slash = entry.find('/', slash + 1))
-			{
-				if (links.contains(entry.substr(0, slash)))
-				{
-					return refuse("writes through a link", entry);
-				}
-			}
-		}
-		for (std::size_t i{ 0 }; i + links.size() < others.size(); ++i)
-		{
-			if (links.contains(others[i]))
-			{
-				return refuse("writes over a link", others[i]);
-			}
-		}
-		return {};
+		return CheckThroughLinks(found);
 	}
 
 	Result<> Extract(const fs::path& archive, const fs::path& directory)

@@ -212,7 +212,7 @@ namespace anpcx
 			target += ExecutableSuffix;
 		}
 		const auto stepLog = report.buildDirectory / ninja.log;
-		const auto before = ReadFile(stepLog).value_or("");
+		const auto mark = MarkEnd(stepLog);
 		const auto start = Clock::now();
 		ANPCX_TRY(
 		    code,
@@ -228,7 +228,10 @@ namespace anpcx
 		{
 			return Fail("build failed", ErrorKind::Failed);
 		}
-		report.steps = ninja.steps(before, ReadFile(stepLog).value_or(""));
+		if (const auto appended = ReadAppended(stepLog, mark))
+		{
+			report.steps = ninja.steps("", *appended);
+		}
 		return report;
 	}
 
