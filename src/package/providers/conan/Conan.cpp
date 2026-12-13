@@ -227,7 +227,7 @@ namespace anpcx
 				key += part;
 				key += '\0';
 			};
-			add("anpcx env 6"); // bump when what an environment holds changes
+			add("anpcx env 7"); // bump when what an environment holds changes
 			// `newest` must not be handed what `compatible` held back.
 			add((request.resolution == ResolutionMode::Newest) ? "newest" : "");
 			add(HostName()); // a cache directory can be shared between machines
@@ -359,7 +359,8 @@ namespace anpcx
 			installed.dependencies.makeDependencies = stamp.at("makeDependencies").get<std::string>();
 			for (const auto& entry : stamp.at("direct"))
 			{
-				installed.dependencies.direct.push_back({ .findName = entry.at(0), .target = entry.at(1) });
+				installed.dependencies.direct.push_back(
+				    { .findName = entry.at(0), .target = entry.at(1), .package = entry.at(2) });
 			}
 			return installed;
 		}
@@ -493,7 +494,7 @@ namespace anpcx
 		{
 			const auto reference = node.value("ref", "");
 			const auto name = reference.substr(0, reference.find('/'));
-			DependencyTarget target{ .findName = name, .target = name + "::" + name };
+			DependencyTarget target{ .findName = name, .target = name + "::" + name, .package = name };
 			const auto& properties = node.at("cpp_info").at("root").at("properties");
 			if (properties.is_object())
 			{
@@ -586,7 +587,10 @@ namespace anpcx
 				return Fail("conan did not generate the expected files");
 			}
 			Json direct = Json::array();
-			for (const auto& target : dependencies.direct) { direct.push_back({ target.findName, target.target }); }
+			for (const auto& target : dependencies.direct)
+			{
+				direct.push_back({ target.findName, target.target, target.package });
+			}
 			Installed installed{ .dependencies = dependencies, .lock = ReadFile(request.output / "conan.lock").value_or("") };
 			// A graph that cannot be read only means `tree` asks Conan again.
 			const auto resolved = ParseConanGraph(output);
@@ -873,6 +877,11 @@ namespace anpcx
 			}
 			return Run({ .arguments = attempt, .output = OutputRouting::Stderr });
 		});
+	}
+
+	bool ConanProvider::OwnsLockfile(const std::string_view text)
+	{
+		return !text.contains("\"provider\""); // a damaged file is still Conan's to report
 	}
 
 	Result<PackageEnvironment> ConanProvider::Prepare(const PrepareRequest& request)

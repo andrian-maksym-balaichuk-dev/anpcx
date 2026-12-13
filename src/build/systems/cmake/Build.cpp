@@ -63,31 +63,6 @@ namespace anpcx
 		};
 		// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
-		fs::path BuildDirectory(const Project& project, const BuildOptions& options)
-		{
-			if (!options.buildDirectory.empty())
-			{
-				return fs::absolute(options.buildDirectory);
-			}
-			std::string name{ ToString(options.configuration.buildType) };
-			if (!options.preset.empty())
-			{
-				name = "preset-" + options.preset;
-			}
-			return project.state / "build" / (name.empty() ? "default" : name);
-		}
-
-		Result<> PrepareDirectories(const Session& session)
-		{
-			std::error_code error;
-			std::filesystem::create_directories(session.directory, error);
-			if (error)
-			{
-				return Fail("cannot create " + session.directory.string() + ": " + error.message());
-			}
-			return {};
-		}
-
 		constexpr std::string_view ToolchainDefinition{ "CMAKE_TOOLCHAIN_FILE" };
 
 		bool IsToolchainDefinition(const std::string_view definition)
@@ -101,6 +76,66 @@ namespace anpcx
 			const auto chosen =
 			    DefinedValue(options, ToolchainDefinition).value_or(GetEnvironment(std::string{ ToolchainDefinition }));
 			return chosen.empty() ? fs::path{} : project.root / chosen;
+		}
+
+		constexpr std::size_t IdentityLength{ 8 };
+
+		constexpr std::string_view IdentityFile{ "anpcx-identity" };
+
+		// What tells one build environment from another: the compiler, the target platform and the named components.
+		std::string Identity(const Project& project, const BuildOptions& options)
+		{
+			const auto isNativeBesideLegacy = project.IsGenerated() && !project.markers.empty();
+			std::string identity;
+			for (const auto& part :
+			     { std::string{ isNativeBesideLegacy ? "native" : "" }, GetEnvironment("CC"), GetEnvironment("CXX"),
+			       UserToolchain(project, options).string(), options.components.provider, options.components.generator })
+			{
+				identity += part + '\n';
+			}
+			return identity;
+		}
+
+		// The first environment keeps the plain directory; another one gets its own, so that switching keeps both.
+		fs::path BuildDirectory(const Project& project, const BuildOptions& options)
+		{
+			if (!options.buildDirectory.empty())
+			{
+				return fs::absolute(options.buildDirectory);
+			}
+			std::string name{ ToString(options.configuration.buildType) };
+			if (!options.preset.empty())
+			{
+				name = "preset-" + options.preset;
+			}
+			name = name.empty() ? "default" : name;
+			const auto identity = Identity(project, options);
+			const auto recorded = ReadFile(project.state / "build" / name / IdentityFile);
+			if (recorded && (*recorded != identity))
+			{
+				name += "-" + Sha256(identity).substr(0, IdentityLength);
+			}
+			return project.state / "build" / name;
+		}
+
+		// Native builds of different environments generate different build files.
+		std::string GeneratedName(const Project& project, const BuildOptions& options)
+		{
+			const auto identity = Identity(project, options);
+			const auto isSwitched =
+			    BuildDirectory(project, options).filename().string().ends_with(Sha256(identity).substr(0, IdentityLength));
+			return isSwitched ? "gen-" + Sha256(identity).substr(0, IdentityLength) : "gen";
+		}
+
+		Result<> PrepareDirectories(const Session& session)
+		{
+			std::error_code error;
+			std::filesystem::create_directories(session.directory, error);
+			if (error)
+			{
+				return Fail("cannot create " + session.directory.string() + ": " + error.message());
+			}
+			return {};
 		}
 
 		// The toolchain the selected preset sets, unless the user passed one that wins over it.
@@ -365,7 +400,9 @@ namespace anpcx
 			auto source = session.project.root;
 			if (session.project.IsGenerated())
 			{
-				ANPCX_TRY(generated, GenerateCMakeLists(session.project, dependencies.targets));
+				ANPCX_TRY(
+				    generated,
+				    GenerateCMakeLists(session.project, dependencies.targets, GeneratedName(session.project, session.options)));
 				source = generated;
 			}
 			const auto arguments = ConfigureArguments(session, source, dependencies);
@@ -416,7 +453,9 @@ namespace anpcx
 			auto source = session.project.root;
 			if (session.project.IsGenerated())
 			{
-				ANPCX_TRY(generated, GenerateCMakeLists(session.project, dependencies.targets));
+				ANPCX_TRY(
+				    generated,
+				    GenerateCMakeLists(session.project, dependencies.targets, GeneratedName(session.project, session.options)));
 				source = generated;
 			}
 			const auto arguments = ConfigureArguments(session, source, dependencies);
@@ -614,11 +653,14 @@ namespace anpcx
 		}
 		if (project.IsGenerated() && project.manifest)
 		{
+			needs.standard = project.manifest->standard;
+		}
+		if ((project.dependencies == DependencyOwner::Anpcx) && project.manifest)
+		{
 			for (const auto& [name, version] : project.manifest->dependencies)
 			{
 				needs.requirements.push_back({ .name = name, .version = version });
 			}
-			needs.standard = project.manifest->standard;
 		}
 		return needs;
 	}
@@ -651,6 +693,10 @@ namespace anpcx
 		BuildResult report{ .buildDirectory = session.directory, .isUserConfigured = session.isUserConfigured };
 		auto needs = DescribePackages(project, options);
 		needs.isUserConfigured = session.isUserConfigured;
+		if (session.isOwned && !options.isExplainOnly && !fs::exists(session.directory / IdentityFile))
+		{
+			ANPCX_CHECK(WriteFile(session.directory / IdentityFile, Identity(project, options)));
+		}
 		ANPCX_TRY(dependencies, request.packages(needs));
 		if (options.isExplainOnly)
 		{

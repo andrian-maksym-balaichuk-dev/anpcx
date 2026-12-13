@@ -95,10 +95,11 @@ namespace anpcx
 		{
 			return (argument == "--preset") || (argument == "--target") || (argument == "--build-dir") ||
 			    (argument == "--with") || (argument == "--provider") || (argument == "--system") ||
-			    (argument == "--generator") || (argument == "--depth") || (argument == "--package") ||
-			    (argument == "--runs") || (argument == "--warmup") || (argument == "--scenario") ||
-			    (argument == "--compare") || (argument == "--touch") || (argument == "--apply") || (argument == "--version") ||
-			    (argument == "--save") || (argument == "--baseline") || (argument == "--resolution") || (argument == "-j");
+			    (argument == "--mode") || (argument == "--generator") || (argument == "--depth") ||
+			    (argument == "--package") || (argument == "--runs") || (argument == "--warmup") ||
+			    (argument == "--scenario") || (argument == "--compare") || (argument == "--touch") ||
+			    (argument == "--apply") || (argument == "--version") || (argument == "--save") ||
+			    (argument == "--baseline") || (argument == "--resolution") || (argument == "-j");
 		}
 
 		// The options that only keep their text.
@@ -109,6 +110,56 @@ namespace anpcx
 			TextValue{ "--version", &Options::wantedVersion }, TextValue{ "--save", &Options::save },
 			TextValue{ "--baseline", &Options::baseline }
 		};
+
+		Result<BuildOwner> ParseMode(const std::string_view value)
+		{
+			if ((value != "legacy") && (value != "native"))
+			{
+				return Fail("--mode is legacy or native", ErrorKind::Usage);
+			}
+			return (value == "native") ? BuildOwner::Native : BuildOwner::Legacy;
+		}
+
+		Result<ResolutionMode> ParseResolution(const std::string_view value)
+		{
+			const auto mode = ParseResolutionMode(value);
+			if (!mode)
+			{
+				return Fail("--resolution is compatible, newest or exact", ErrorKind::Usage);
+			}
+			return *mode;
+		}
+
+		// The options that take a positive number.
+		Result<> ApplyNumber(Options& options, const std::string_view argument, const std::string& value)
+		{
+			auto& build = options.build;
+			auto number = 0;
+			// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): from_chars takes a pointer range
+			const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
+			// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the end of the same range
+			if ((error != std::errc{}) || (end != value.data() + value.size()) || (number < ((argument == "--warmup") ? 0 : 1)))
+			{
+				return Fail(std::string{ argument } + " needs a positive number", ErrorKind::Usage);
+			}
+			if (argument == "--depth")
+			{
+				options.tree.depth = static_cast<std::size_t>(number);
+			}
+			else if (argument == "--runs")
+			{
+				options.runs = static_cast<std::size_t>(number);
+			}
+			else if (argument == "--warmup")
+			{
+				options.warmup = static_cast<std::size_t>(number);
+			}
+			else
+			{
+				build.configuration.jobs = static_cast<Jobs>(number);
+			}
+			return {};
+		}
 
 		Result<> ApplyValue(Options& options, const std::string_view argument, const std::string& value)
 		{
@@ -137,14 +188,15 @@ namespace anpcx
 			{
 				build.components.generator = value;
 			}
+			else if (argument == "--mode")
+			{
+				ANPCX_TRY(mode, ParseMode(value));
+				build.mode = mode;
+			}
 			else if (argument == "--resolution")
 			{
-				const auto mode = ParseResolutionMode(value);
-				if (!mode)
-				{
-					return Fail("--resolution is compatible, newest or exact", ErrorKind::Usage);
-				}
-				build.policies.resolution = *mode;
+				ANPCX_TRY(mode, ParseResolution(value));
+				build.policies.resolution = mode;
 			}
 			else if (argument == "--with")
 			{
@@ -161,30 +213,7 @@ namespace anpcx
 			}
 			else
 			{
-				auto number = 0;
-				// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): from_chars takes a pointer range
-				const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
-				// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the end of the same range
-				if ((error != std::errc{}) || (end != value.data() + value.size()) || (number < ((argument == "--warmup") ? 0 : 1)))
-				{
-					return Fail(std::string{ argument } + " needs a positive number", ErrorKind::Usage);
-				}
-				if (argument == "--depth")
-				{
-					options.tree.depth = static_cast<std::size_t>(number);
-				}
-				else if (argument == "--runs")
-				{
-					options.runs = static_cast<std::size_t>(number);
-				}
-				else if (argument == "--warmup")
-				{
-					options.warmup = static_cast<std::size_t>(number);
-				}
-				else
-				{
-					build.configuration.jobs = static_cast<Jobs>(number);
-				}
+				return ApplyNumber(options, argument, value);
 			}
 			return {};
 		}

@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cassert>
 #include <utility>
 
 namespace anpcx
@@ -27,20 +28,16 @@ namespace anpcx
 			return quoted + '"';
 		}
 
-		Result<std::string> SourceList(const fs::path& root, const Manifest& manifest)
+		// Sets `sources` from files and directories; `isListed` says that anpcx.toml named them, so they must exist.
+		Result<std::string> SourceList(const fs::path& root, const std::vector<std::string>& entries, const bool isListed)
 		{
-			auto entries = manifest.sources;
-			if (entries.empty())
-			{
-				entries = { "src" };
-			}
 			std::string files;
 			std::string globs;
 			for (const auto& entry : entries)
 			{
 				const auto path = (root / entry).lexically_normal();
 				const auto isDirectory = fs::is_directory(path);
-				if (!manifest.sources.empty() && !isDirectory && !fs::is_regular_file(path))
+				if (isListed && !isDirectory && !fs::is_regular_file(path))
 				{
 					return Fail("anpcx.toml: sources: there is no " + entry);
 				}
@@ -80,7 +77,137 @@ namespace anpcx
 		}
 	}
 
-	Result<fs::path> GenerateCMakeLists(const Project& project, const std::vector<DependencyTarget>& dependencies)
+	namespace
+	{
+		std::string Items(const std::vector<std::string>& values)
+		{
+			std::string text;
+			for (const auto& value : values) { text += " " + Quote(value); }
+			return text;
+		}
+
+		// What `name` means in a link: a target or alias of the manifest, or a dependency by package or target name.
+		std::optional<std::vector<std::string>>
+		LinkItems(const std::string& name, const Manifest& manifest, const std::vector<DependencyTarget>& dependencies)
+		{
+			// "system:m" is the linker's own; "dependency:fmt" says which of the two is meant.
+			constexpr std::string_view System{ "system:" };
+			constexpr std::string_view Dependency{ "dependency:" };
+			if (name.starts_with(System))
+			{
+				return std::vector<std::string>{ name.substr(System.size()) };
+			}
+			const auto wanted = name.starts_with(Dependency) ? name.substr(Dependency.size()) : name;
+			const auto isInternal = [&](const Target& target) {
+				return (target.name == name) || std::ranges::contains(target.aliases, name);
+			};
+			if ((wanted == name) && std::ranges::any_of(manifest.targets, isInternal))
+			{
+				return std::vector<std::string>{ name };
+			}
+			std::vector<std::string> found;
+			for (const auto& dependency : dependencies)
+			{
+				if ((dependency.package == wanted) || (dependency.target == wanted))
+				{
+					found.push_back(dependency.target);
+				}
+			}
+			return found.empty() ? std::nullopt : std::optional{ std::move(found) };
+		}
+
+		// One visibility of a target's settings; CMake propagates them.
+		Result<std::string> UsageCommands(
+		    const fs::path& root,
+		    const Target& target,
+		    const Usage& usage,
+		    const std::string_view visibility,
+		    const Manifest& manifest,
+		    const std::vector<DependencyTarget>& dependencies)
+		{
+			std::vector<std::string> include;
+			include.reserve(usage.include.size());
+			for (const auto& entry : usage.include)
+			{
+				include.push_back((root / entry).lexically_normal().generic_string());
+			}
+			std::vector<std::string> link;
+			for (const auto& name : usage.link)
+			{
+				const auto items = LinkItems(name, manifest, dependencies);
+				if (!items)
+				{
+					return Fail("anpcx.toml: target " + target.name + " links " + name + ", which is neither a target nor a dependency");
+				}
+				link.insert(link.end(), items->begin(), items->end());
+			}
+			std::string text;
+			for (const auto& [command, values] : { std::pair{ "target_include_directories", &std::as_const(include) },
+			                                       std::pair{ "target_compile_definitions", &usage.defines },
+			                                       std::pair{ "target_compile_options", &usage.compileOptions },
+			                                       std::pair{ "target_link_options", &usage.linkOptions },
+			                                       std::pair{ "target_link_libraries", &std::as_const(link) } })
+			{
+				if (!values->empty())
+				{
+					text += std::string{ command } + "(" + Quote(target.name) + " " + std::string{ visibility } +
+					    Items(*values) + ")\n";
+				}
+			}
+			return text;
+		}
+
+		std::string_view LibraryKind(const TargetType type)
+		{
+			switch (type)
+			{
+			case TargetType::Static: return " STATIC";
+			case TargetType::Shared: return " SHARED";
+			case TargetType::Object: return " OBJECT";
+			case TargetType::Interface: return " INTERFACE";
+			case TargetType::Executable: return "";
+			default: assert(false); return "";
+			}
+		}
+
+		// Every target is declared before any is linked, so that they may be written in any order.
+		Result<std::string>
+		TargetCommands(const fs::path& root, const Manifest& manifest, const std::vector<DependencyTarget>& dependencies)
+		{
+			std::string declarations{ "set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)\n" };
+			std::string settings;
+			for (const auto& dependency : dependencies)
+			{
+				declarations += "find_package(" + Quote(dependency.findName) + Items(dependency.findArguments) + ")\n";
+			}
+			for (const auto& target : manifest.targets)
+			{
+				const std::string_view add{ (target.type == TargetType::Executable) ? "add_executable(" : "add_library(" };
+				std::string sources;
+				if (target.type != TargetType::Interface)
+				{
+					ANPCX_TRY(list, SourceList(root, target.sources, true));
+					declarations += list;
+					sources = " ${sources}";
+				}
+				declarations += std::string{ add } + Quote(target.name) + std::string{ LibraryKind(target.type) } + sources + ")\n";
+				for (const auto& alias : target.aliases)
+				{
+					declarations += std::string{ add } + Quote(alias) + " ALIAS " + Quote(target.name) + ")\n";
+				}
+				for (const auto& [usage, visibility] : { std::pair{ &target.own, "PRIVATE" }, std::pair{ &target.exported, "PUBLIC" },
+				                                         std::pair{ &target.consumers, "INTERFACE" } })
+				{
+					ANPCX_TRY(commands, UsageCommands(root, target, *usage, visibility, manifest, dependencies));
+					settings += commands;
+				}
+			}
+			return declarations + settings;
+		}
+	}
+
+	Result<fs::path>
+	GenerateCMakeLists(const Project& project, const std::vector<DependencyTarget>& dependencies, const std::string& directory)
 	{
 		if (!project.manifest)
 		{
@@ -92,21 +219,33 @@ namespace anpcx
 		    "# Generated by anpcx from anpcx.toml. Do not edit.\ncmake_minimum_required(VERSION 3.21)\nproject(" +
 		    name + " LANGUAGES C CXX)\nset(CMAKE_CXX_STANDARD " + std::to_string(std::to_underlying(manifest.standard)) +
 		    ")\nset(CMAKE_CXX_STANDARD_REQUIRED ON)\nset(CMAKE_CXX_EXTENSIONS OFF)\n";
-		ANPCX_TRY(sources, SourceList(project.root, manifest));
-		text += sources;
-		text += "add_executable(" + name + " ${sources})\n";
-		if (const auto include = IncludeList(project.root, manifest); !include.empty())
+		if (!manifest.targets.empty())
 		{
-			text += "target_include_directories(" + name + " PRIVATE" + include + ")\n";
+			ANPCX_TRY(targets, TargetCommands(project.root, manifest, dependencies));
+			text += targets;
 		}
-		for (const auto& dependency : dependencies)
+		else
 		{
-			text += "find_package(" + Quote(dependency.findName);
-			for (const auto& argument : dependency.findArguments) { text += " " + Quote(argument); }
-			text += ")\ntarget_link_libraries(" + name + " PRIVATE " + Quote(dependency.target) + ")\n";
+			ANPCX_TRY(
+			    sources,
+			    SourceList(
+			        project.root, manifest.sources.empty() ? std::vector<std::string>{ "src" } : manifest.sources,
+			        !manifest.sources.empty()));
+			text += sources;
+			text += "add_executable(" + name + " ${sources})\n";
+			if (const auto include = IncludeList(project.root, manifest); !include.empty())
+			{
+				text += "target_include_directories(" + name + " PRIVATE" + include + ")\n";
+			}
+			for (const auto& dependency : dependencies)
+			{
+				text += "find_package(" + Quote(dependency.findName);
+				for (const auto& argument : dependency.findArguments) { text += " " + Quote(argument); }
+				text += ")\ntarget_link_libraries(" + name + " PRIVATE " + Quote(dependency.target) + ")\n";
+			}
 		}
-		ANPCX_CHECK(WriteFile(project.state / "gen/CMakeLists.txt", text));
-		return project.state / "gen";
+		ANPCX_CHECK(WriteFile(project.state / directory / "CMakeLists.txt", text));
+		return project.state / directory;
 	}
 
 	void InspectCMakeProject(const fs::path& root, ProjectFacts& facts)

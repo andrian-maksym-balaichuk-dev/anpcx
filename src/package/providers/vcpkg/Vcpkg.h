@@ -99,5 +99,12 @@ namespace anpcx
 		 * @copydoc ProviderEntry::isAvailable
 		 */
 		[[nodiscard]] static bool IsAvailable();
+		/**
+		 * @brief Recognises its own anpcx.lock.
+		 *
+		 * @param text The file contents.
+		 * @return Whether this provider wrote it.
+		 */
+		[[nodiscard]] static bool OwnsLockfile(std::string_view text);
 	};
 }

@@ -47,6 +47,7 @@ namespace anpcx
 	struct BuildOptions
 	{
 		ComponentChoice components;
+		BuildOwner mode{ BuildOwner::Unspecified }; /**< --mode: which build description this command uses */
 		BuildConfiguration configuration;
 		BuildPolicies policies;
 		std::string preset;

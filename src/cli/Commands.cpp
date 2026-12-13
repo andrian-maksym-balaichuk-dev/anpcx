@@ -104,6 +104,7 @@ options:
   --preset <name>        CMake configure preset
   --build-dir <dir>      use your own build directory (never wiped)
   --target <name>        build or run one target
+  --mode legacy|native   build with the project's own build files, or natively from anpcx.toml
   --provider <name>      package manager (see `anpcx support`), or none: leave them to the build
   --system <name>        cmake or meson
   --generator <name>     CMake generator
@@ -139,9 +140,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		// "[a, b]" lines for the keys the default layout does not cover.
 		std::string LayoutSettings(const SourceLayout& layout)
 		{
-			const auto line = [](const std::string_view key, const std::vector<std::string>& paths, const std::string_view usual) {
+			const auto line = [&](const std::string_view key, const std::vector<std::string>& paths, const std::string_view usual) {
 				const auto isUsual = std::ranges::all_of(paths, [&](const std::string& path) {
-					return (path == usual) || ((key == "sources") && path.starts_with("src/"));
+					return (path == usual) || ((key == "sources") && !layout.isSrcPartial && path.starts_with("src/"));
 				});
 				if (isUsual)
 				{
@@ -182,7 +183,12 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				    ErrorKind::Usage);
 			}
 			const auto package = provider.empty() ? std::string{} : "[package]\nprovider = \"" + provider + "\"\n\n";
-			for (const auto* const file : { "anpcx.toml", "CMakeLists.txt" })
+			std::vector<std::string_view> buildFiles{ "anpcx.toml" };
+			for (const auto& system : DefaultComponents().systems)
+			{
+				buildFiles.insert(buildFiles.end(), system.descriptor.markers.begin(), system.descriptor.markers.end());
+			}
+			for (const auto file : buildFiles)
 			{
 				if (fs::exists(directory / file))
 				{
@@ -343,7 +349,8 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		// Found once: the toolchain selection has often asked already.
 		Result<Project> InvocationProject(const Options& options)
 		{
-			return options.project ? *options.project : FindProject(DefaultComponents(), fs::current_path());
+			return options.project ? *options.project :
+			                         FindProject(DefaultComponents(), fs::current_path(), options.build.mode);
 		}
 
 		Result<int> EditDependencies(const Options& options, const CliCommand command)
@@ -355,7 +362,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("usage: anpcx " + options.words.front() + " <package>...", ErrorKind::Usage);
 			}
 			ANPCX_TRY(project, InvocationProject(options));
-			if (!project.IsGenerated())
+			if (project.dependencies != DependencyOwner::Anpcx)
 			{
 				return Fail("this project declares dependencies itself; edit its conanfile or vcpkg.json instead");
 			}
@@ -795,7 +802,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			                            "remove", "run",   "sync",  "test", "tree",     "update", "why" };
 		if (std::ranges::contains(Compiling, name))
 		{
-			options.project = FindProject(DefaultComponents(), fs::current_path());
+			options.project = FindProject(DefaultComponents(), fs::current_path(), options.build.mode);
 			const auto& found = *options.project;
 			ANPCX_TRY(selected, ApplySelectedToolchain(DefaultComponents(), found ? found->root : fs::current_path()));
 			if (!selected.empty())

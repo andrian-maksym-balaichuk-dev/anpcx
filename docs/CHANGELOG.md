@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.1.0 (unreleased)
+- `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings.
+- Added `[project] mode`, `--mode` and `[package] dependencies`: who describes the build and who the dependencies.
+- Changed: a switched compiler, toolchain, provider, generator or mode builds in its own directory, and another
+  provider's `anpcx.lock` is kept. Cached Conan environments are prepared once again after the upgrade.
 - `anpcx init` takes over sources that have no build files, where they are; `[project]` has `sources` and `include`.
 - Added `anpcx tree` and `anpcx why <package>` for Conan and vcpkg dependencies.
 - Added `anpcx bench`, `anpcx optimize`, `anpcx toolchain` and `anpcx self`.

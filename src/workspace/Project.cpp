@@ -68,7 +68,7 @@ namespace anpcx
 		return WriteFile(project.state / ".gitignore", "*\n");
 	}
 
-	Result<Project> FindProject(const fs::path& from, const std::span<const std::string_view> buildFiles)
+	Result<Project> FindProject(const fs::path& from, const std::span<const std::string_view> buildFiles, const BuildOwner asked)
 	{
 		Project project{ .root = FindRoot(from, buildFiles) };
 		if (project.root.empty())
@@ -86,6 +86,26 @@ namespace anpcx
 			{
 				project.markers.emplace_back(file);
 			}
+		}
+		const auto manifest = project.manifest.value_or(Manifest{});
+		auto build = (asked == BuildOwner::Unspecified) ? manifest.buildOwner : asked;
+		if (build == BuildOwner::Unspecified)
+		{
+			build = project.markers.empty() ? BuildOwner::Native : BuildOwner::Legacy;
+		}
+		if ((build == BuildOwner::Native) && !project.manifest)
+		{
+			return Fail("there is no anpcx.toml to build natively from");
+		}
+		if ((build == BuildOwner::Legacy) && project.markers.empty())
+		{
+			return Fail("there is no build file of the project's own for a legacy build");
+		}
+		project.build = build;
+		project.dependencies = manifest.dependencyOwner;
+		if (project.dependencies == DependencyOwner::Unspecified)
+		{
+			project.dependencies = (build == BuildOwner::Native) ? DependencyOwner::Anpcx : DependencyOwner::Provider;
 		}
 		project.state = StateDirectory(project.root);
 		return project;

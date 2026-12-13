@@ -21,7 +21,9 @@ namespace anpcx
 		std::filesystem::path root;
 		std::filesystem::path state; /**< files Anpcx owns; normally root/.anpcx */
 		std::optional<Manifest> manifest;
-		std::vector<std::string> markers; /**< the build files found in `root` */
+		std::vector<std::string> markers;                          /**< the build files found in `root` */
+		BuildOwner build{ BuildOwner::Legacy };                    /**< resolved by FindProject */
+		DependencyOwner dependencies{ DependencyOwner::Provider }; /**< resolved by FindProject */
 
 		/**
 		 * @brief Asks whether a build file was found.
@@ -41,7 +43,7 @@ namespace anpcx
 		 */
 		[[nodiscard]] bool IsGenerated() const
 		{
-			return markers.empty() && manifest.has_value();
+			return build == BuildOwner::Native;
 		}
 	};
 
@@ -58,7 +60,9 @@ namespace anpcx
 	 *
 	 * @param from Directory to search from.
 	 * @param buildFiles In precedence order; a later one counts only where no earlier one is found.
+	 * @param asked The build description for this command; `Unspecified` takes anpcx.toml's, else the build files.
 	 * @return The project, or why there is none.
 	 */
-	[[nodiscard]] Result<Project> FindProject(const std::filesystem::path& from, std::span<const std::string_view> buildFiles);
+	[[nodiscard]] Result<Project>
+	FindProject(const std::filesystem::path& from, std::span<const std::string_view> buildFiles, BuildOwner asked = BuildOwner::Unspecified);
 }

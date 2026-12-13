@@ -16,6 +16,7 @@ namespace anpcx
 		std::vector<std::string> sources;
 		std::vector<std::string> include; /**< directories the #include lines need */
 		std::vector<std::string> mains;   /**< the sources that define main() */
+		bool isSrcPartial{ false }; /**< a directory under src/ was left out, so src/ cannot stand for the sources */
 	};
 
 	/**

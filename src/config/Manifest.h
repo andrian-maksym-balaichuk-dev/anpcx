@@ -2,6 +2,8 @@
 
 #include <core/Result.h>
 #include <model/Configuration.h>
+#include <model/Ownership.h>
+#include <model/Target.h>
 
 #include <cstdint>
 #include <map>
@@ -37,6 +39,9 @@ namespace anpcx
 		BuildType buildType{ BuildType::Default };
 		ResolutionMode resolution{ ResolutionMode::Unspecified };
 		std::map<std::string, ProviderSettings> providers; /**< by provider identifier */
+		std::vector<Target> targets; /**< [target.<name>], by name; empty means one program from `sources` */
+		BuildOwner buildOwner{ BuildOwner::Unspecified };                /**< `[project] mode` */
+		DependencyOwner dependencyOwner{ DependencyOwner::Unspecified }; /**< `[package] dependencies` */
 	};
 
 	/**

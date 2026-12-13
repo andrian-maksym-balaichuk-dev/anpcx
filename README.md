@@ -129,6 +129,36 @@ directories their `#include` lines need in `include`. It leaves out hidden, buil
 directories, and stops when two files define `main()`. Dependencies are not detected. Files added later outside
 a listed directory need to be added to `sources`.
 
+## Targets and project modes
+
+```toml
+[project]
+name = "calc"
+mode = "native"                  # build from this file although CMakeLists.txt is there; "legacy" is the other way
+
+[package]
+dependencies = "anpcx"           # [dependencies] here, or "provider" for conanfile and vcpkg.json
+
+[target.math]
+type = "static"                  # executable, static, shared, object, interface
+sources = ["lib"]
+public-include = ["include"]     # unprefixed or private-: this target; public-: also its users; interface-: only they
+public-defines = ["MATH=1"]
+aliases = ["calc::math"]
+
+[target.calc]
+sources = ["app/main.cpp"]
+link = ["calc::math", "fmt", "system:m"]
+compile-options = ["-Wall"]      # also link-options
+
+[dependencies]
+fmt = "*"
+```
+
+Without `mode`, a project with its own build files is built from them; `--mode legacy|native` overrides it for one
+command. The environment a build was first made in uses `.anpcx/build/<type>`; another compiler, toolchain,
+provider, generator or mode gets a directory of its own. A second provider locks into `anpcx.<provider>.lock`.
+
 ## Support
 
 | Area | State |

@@ -34,9 +34,11 @@ namespace anpcx
 	 *
 	 * @param components The registry.
 	 * @param from Directory to search from.
+	 * @param asked The build description named for this command.
 	 * @return The project, or why there is none.
 	 */
-	[[nodiscard]] Result<Project> FindProject(const Components& components, const std::filesystem::path& from);
+	[[nodiscard]] Result<Project>
+	FindProject(const Components& components, const std::filesystem::path& from, BuildOwner asked = BuildOwner::Unspecified);
 
 	/**
 	 * @brief Chooses the build system of a project.

@@ -156,6 +156,13 @@ namespace anpcx
 		{
 			needs.settings = project.manifest->providers;
 		}
+		if ((project.dependencies == DependencyOwner::Anpcx) && project.manifest)
+		{
+			for (const auto& [name, version] : project.manifest->dependencies)
+			{
+				needs.requirements.push_back({ .name = name, .version = version });
+			}
+		}
 		if (const auto defined = DefinedValue(options, "buildtype"))
 		{
 			DeclareBuildType(needs, options, "buildtype=" + *defined, ParseMesonName(*defined));

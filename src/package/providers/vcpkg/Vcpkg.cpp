@@ -376,7 +376,10 @@ namespace anpcx
 		Json ToJson(const std::vector<DependencyTarget>& targets)
 		{
 			auto list = Json::array();
-			for (const auto& [name, target, arguments] : targets) { list.push_back({ name, target, arguments }); }
+			for (const auto& [name, target, arguments, package] : targets)
+			{
+				list.push_back({ name, target, arguments, package });
+			}
 			return list;
 		}
 
@@ -391,7 +394,8 @@ namespace anpcx
 			std::vector<DependencyTarget> targets;
 			for (const auto& entry : record.at("targets"))
 			{
-				targets.push_back({ .findName = entry.at(0), .target = entry.at(1), .findArguments = entry.at(2) });
+				targets.push_back(
+				    { .findName = entry.at(0), .target = entry.at(1), .findArguments = entry.at(2), .package = entry.at(3) });
 			}
 			return targets;
 		}
@@ -443,7 +447,11 @@ namespace anpcx
 					    "vcpkg's " + package.name + " names no CMake target to link; a project with its own CMakeLists.txt and vcpkg.json can use it",
 					    ErrorKind::NotImplemented);
 				}
-				targets.insert(targets.end(), found.begin(), found.end());
+				for (auto target : found)
+				{
+					target.package = package.name;
+					targets.push_back(std::move(target));
+				}
 			}
 			return targets;
 		}
@@ -838,6 +846,11 @@ namespace anpcx
 			return Fail("vcpkg left no record of what it installed in " + installed.string());
 		}
 		return std::optional{ ParseVcpkgStatus(*status, tool.triplet, direct) };
+	}
+
+	bool VcpkgProvider::OwnsLockfile(const std::string_view text)
+	{
+		return !text.contains("\"requires\""); // a damaged file is still vcpkg's to report
 	}
 
 	Result<PackageEnvironment> VcpkgProvider::Prepare(const PrepareRequest& request)

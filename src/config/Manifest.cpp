@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace anpcx
@@ -107,6 +109,10 @@ namespace anpcx
 			{
 				manifest.standard = static_cast<CppStandard>(*standard);
 			}
+			else if ((key == "mode") && ((text == "legacy") || (text == "native")))
+			{
+				manifest.buildOwner = (text == "native") ? BuildOwner::Native : BuildOwner::Legacy;
+			}
 			else if (const auto paths = ProjectPaths(node); ((key == "sources") || (key == "include")) && paths)
 			{
 				((key == "sources") ? manifest.sources : manifest.include) = *paths;
@@ -176,6 +182,10 @@ namespace anpcx
 			if (const auto mode = ParseResolutionMode(text.value_or("")); (key == "resolution") && mode)
 			{
 				manifest.resolution = *mode;
+			}
+			else if ((key == "dependencies") && ((text == "provider") || (text == "anpcx")))
+			{
+				manifest.dependencyOwner = (text == "anpcx") ? DependencyOwner::Anpcx : DependencyOwner::Provider;
 			}
 			else if ((key == "provider") && text && IsValidName(*text))
 			{
@@ -259,6 +269,169 @@ namespace anpcx
 			return Flatten(manifest.providers[std::string{ key }], "", *table);
 		}
 
+		// A target, alias or package, as CMake spells them: "calc::core".
+		bool IsTargetName(const std::string_view name)
+		{
+			return !name.empty() && !name.starts_with('-') && !name.starts_with('.') && !name.starts_with(':') &&
+			    IsAllOf(name, "_-.+:");
+		}
+
+		// A list of strings that each pass `isValid`.
+		std::optional<std::vector<std::string>> Strings(const toml::node& node, bool (*isValid)(std::string_view))
+		{
+			const auto* const list = node.as_array();
+			if (list == nullptr)
+			{
+				return std::nullopt;
+			}
+			std::vector<std::string> values;
+			for (const auto& entry : *list)
+			{
+				const auto value = Text(entry);
+				if (!value || !isValid(*value))
+				{
+					return std::nullopt;
+				}
+				values.push_back(*value);
+			}
+			return values;
+		}
+
+		// One argument of a generated file.
+		bool IsArgument(const std::string_view text)
+		{
+			return !text.empty() && (text.find_first_of(std::string_view{ "\n\0", 2 }) == std::string_view::npos);
+		}
+
+		struct UsageKey
+		{
+			std::string_view name;
+			std::vector<std::string> Usage::* member;
+			bool (*isValid)(std::string_view);
+		};
+
+		constexpr std::array UsageKeys{ UsageKey{ .name = "include", .member = &Usage::include, .isValid = IsProjectPath },
+			                            UsageKey{ .name = "defines", .member = &Usage::defines, .isValid = IsArgument },
+			                            UsageKey{ .name = "compile-options", .member = &Usage::compileOptions, .isValid = IsArgument },
+			                            UsageKey{ .name = "link-options", .member = &Usage::linkOptions, .isValid = IsArgument },
+			                            UsageKey{ .name = "link", .member = &Usage::link, .isValid = IsTargetName } };
+
+		constexpr std::array TargetTypes{ std::pair{ "executable", TargetType::Executable },
+			                              std::pair{ "static", TargetType::Static },
+			                              std::pair{ "shared", TargetType::Shared }, std::pair{ "object", TargetType::Object },
+			                              std::pair{ "interface", TargetType::Interface } };
+
+		// "public-defines" is `defines` of `exported`.
+		bool ApplyUsage(Target& target, std::string_view key, const toml::node& node)
+		{
+			auto* usage = &target.own;
+			for (const auto& [prefix, other] : { std::pair{ std::string_view{ "private-" }, &target.own },
+			                                     std::pair{ std::string_view{ "public-" }, &target.exported },
+			                                     std::pair{ std::string_view{ "interface-" }, &target.consumers } })
+			{
+				if (key.starts_with(prefix))
+				{
+					key.remove_prefix(prefix.size());
+					usage = other;
+				}
+			}
+			const auto* const found = std::ranges::find(UsageKeys, key, &UsageKey::name);
+			const auto values = (found == UsageKeys.end()) ? std::nullopt : Strings(node, found->isValid);
+			if (values)
+			{
+				usage->*(found->member) = *values;
+			}
+			return values.has_value();
+		}
+
+		bool ApplyTargetKey(Target& target, const std::string_view key, const toml::node& node)
+		{
+			if (key == "type")
+			{
+				const auto text = Text(node);
+				const auto* const found =
+				    std::ranges::find_if(TargetTypes, [&](const auto& type) { return text == type.first; });
+				if (found == TargetTypes.end())
+				{
+					return false;
+				}
+				target.type = found->second;
+				return true;
+			}
+			if (key == "sources")
+			{
+				const auto paths = ProjectPaths(node);
+				target.sources = paths.value_or(std::vector<std::string>{});
+				return paths.has_value();
+			}
+			if (key == "aliases")
+			{
+				const auto names = Strings(node, IsTargetName);
+				target.aliases = names.value_or(std::vector<std::string>{});
+				return names.has_value();
+			}
+			return ApplyUsage(target, key, node);
+		}
+
+		Result<> ApplyTarget(Manifest& manifest, const std::string_view name, const toml::node& node)
+		{
+			const auto* const table = node.as_table();
+			if ((table == nullptr) || !IsValidName(name))
+			{
+				return FailAt(node, std::format("expected a section [target.{}]", name));
+			}
+			Target target{ .name = std::string{ name } };
+			for (const auto& [key, value] : *table)
+			{
+				if (!ApplyTargetKey(target, key.str(), value))
+				{
+					return Unsupported(key.str(), value);
+				}
+			}
+			const auto isInterface = target.type == TargetType::Interface;
+			if (isInterface != target.sources.empty())
+			{
+				return FailAt(node, std::format("target {}: {}", name, isInterface ? "an interface library has no sources" : "it needs sources"));
+			}
+			const auto hasOwn = std::ranges::any_of(UsageKeys, [&](const UsageKey& key) {
+				return !(target.own.*(key.member)).empty() || !(target.exported.*(key.member)).empty();
+			});
+			if (isInterface && hasOwn)
+			{
+				return FailAt(node, std::format("target {}: an interface library takes only interface- settings", name));
+			}
+			manifest.targets.push_back(std::move(target));
+			return {};
+		}
+
+		// Names must be unambiguous, or a link could mean two things.
+		Result<> CheckTargets(const Manifest& manifest)
+		{
+			if (manifest.targets.empty())
+			{
+				return {};
+			}
+			if (!manifest.sources.empty() || !manifest.include.empty())
+			{
+				return Fail("anpcx.toml: with [target.<name>], sources and include belong to the targets, not to [project]");
+			}
+			std::set<std::string> names;
+			for (const auto& [name, version] : manifest.dependencies) { names.insert(name); }
+			for (const auto& target : manifest.targets)
+			{
+				auto own = target.aliases;
+				own.push_back(target.name);
+				for (const auto& name : own)
+				{
+					if (!names.insert(name).second)
+					{
+						return Fail("anpcx.toml: two targets or dependencies are named " + name);
+					}
+				}
+			}
+			return {};
+		}
+
 		struct Section
 		{
 			std::string_view name;
@@ -270,7 +443,8 @@ namespace anpcx
 			                           Section{ .name = "package", .apply = ApplyPackage },
 			                           Section{ .name = "build", .apply = ApplyBuild },
 			                           Section{ .name = "toolchain", .apply = ApplyToolchain },
-			                           Section{ .name = "providers", .apply = ApplyProvider } };
+			                           Section{ .name = "providers", .apply = ApplyProvider },
+			                           Section{ .name = "target", .apply = ApplyTarget } };
 
 		// Without requiring a name, which a single file does not need.
 		Result<Manifest> ReadManifest(const std::string_view text)
@@ -292,6 +466,7 @@ namespace anpcx
 				}
 				for (const auto& [key, value] : *table) { ANPCX_CHECK(section->apply(manifest, key.str(), value)); }
 			}
+			ANPCX_CHECK(CheckTargets(manifest));
 			return manifest;
 		}
 
@@ -352,7 +527,13 @@ namespace anpcx
 			}
 			if (text == "// ///")
 			{
-				return ReadManifest(block);
+				ANPCX_TRY(manifest, ReadManifest(block));
+				if (!manifest.targets.empty() || !manifest.sources.empty() || !manifest.include.empty() ||
+				    (manifest.buildOwner != BuildOwner::Unspecified) || (manifest.dependencyOwner != DependencyOwner::Unspecified))
+				{
+					return Fail("script metadata: targets, sources and ownership belong to anpcx.toml projects");
+				}
+				return std::move(manifest);
 			}
 			if (!text.starts_with("//"))
 			{

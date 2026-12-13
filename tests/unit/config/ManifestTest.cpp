@@ -297,3 +297,36 @@ TEST(Manifest, GivenAPathThatLeavesTheProjectOrGlobsWhenParsingThenItIsRejected)
 		EXPECT_FALSE(manifest.has_value()) << value;
 	}
 }
+
+TEST(Manifest, GivenInvalidTargetsOrOwnershipWhenParsingThenTheyAreRejected)
+{
+	for (const auto* const body :
+	     { "[target.a]\n", "[target.a]\nsources = [\"a.cpp\"]\ntype = \"module\"\n",
+	       "[target.a]\nsources = [\"a.cpp\"]\nunknown = []\n", "[target.a]\nsources = [\"a.cpp\"]\ndefines = [1]\n",
+	       "[target.a]\nsources = [\"a.cpp\"]\ninclude = [\"..\"]\n", "[target.a]\ntype = \"interface\"\nsources = [\"a.cpp\"]\n",
+	       "[target.a]\ntype = \"interface\"\ndefines = [\"X\"]\n", "[target.a]\nsources = [\"a.cpp\"]\naliases = [\"a\"]\n",
+	       "[dependencies]\nfmt = \"*\"\n[target.fmt]\nsources = [\"a.cpp\"]\n", "sources = [\"src\"]\n[target.a]\nsources = [\"a.cpp\"]\n",
+	       "mode = \"hybrid\"\n", "[package]\ndependencies = \"both\"\n" })
+	{
+		// Given
+		const auto text = std::string{ "[project]\nname = \"x\"\n" } + body;
+
+		// When
+		const auto manifest = anpcx::ParseManifest(text);
+
+		// Then
+		EXPECT_FALSE(manifest.has_value()) << body;
+	}
+}
+
+TEST(Manifest, GivenTargetsOrOwnershipInASingleFileWhenParsingThenTheyAreRejected)
+{
+	// Given
+	const auto* const source = "// /// script\n// [project]\n// mode = \"native\"\n// ///\n";
+
+	// When
+	const auto manifest = anpcx::ParseScriptMetadata(source);
+
+	// Then
+	EXPECT_FALSE(manifest.has_value());
+}

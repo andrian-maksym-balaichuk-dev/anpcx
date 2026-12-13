@@ -9,10 +9,11 @@ namespace anpcx
 	 *
 	 * @param project The project.
 	 * @param dependencies Targets to find and link.
+	 * @param directory Where below the state directory to write.
 	 * @return The source directory to give CMake.
 	 */
 	[[nodiscard]] Result<std::filesystem::path>
-	GenerateCMakeLists(const Project& project, const std::vector<DependencyTarget>& dependencies);
+	GenerateCMakeLists(const Project& project, const std::vector<DependencyTarget>& dependencies, const std::string& directory = "gen");
 
 	/**
 	 * @brief Reads presets, configured build directories and whether CMakeLists.txt looks like a fragment.

@@ -52,12 +52,14 @@ namespace anpcx
 		std::set<std::string> sources;
 		std::set<std::string> headers;
 		std::error_code error;
+		SourceLayout layout;
 		for (fs::recursive_directory_iterator it{ root, error }, end; !error && (it != end); it.increment(error))
 		{
 			if (it->is_directory(error))
 			{
 				if (IsSkipped(it->path()))
 				{
+					layout.isSrcPartial |= it->path().lexically_relative(root).generic_string().starts_with("src/");
 					it.disable_recursion_pending();
 				}
 				continue;
@@ -81,7 +83,6 @@ namespace anpcx
 		// shortcut: text matching, not a preprocessor; a main() inside a block comment or #if 0 counts too
 		static const std::regex mainPattern{ R"((^|\n)[ \t]*(int|auto)\s+main\s*\()" };
 		static const std::regex includePattern{ R"(#[ \t]*include[ \t]*(["<])([^">\n]+)[">])" };
-		SourceLayout layout;
 		std::set<std::string> include;
 		auto files = sources;
 		files.insert(headers.begin(), headers.end());

@@ -217,7 +217,7 @@ namespace anpcx
 				return MeasureProgram(options, { options.program, "run", options.words.at(2) });
 			}
 			const auto& components = DefaultComponents();
-			ANPCX_TRY(project, FindProject(components, fs::current_path()));
+			ANPCX_TRY(project, FindProject(components, fs::current_path(), options.build.mode));
 			if (what == "sync")
 			{
 				return Measure(options.runs.value_or(DefaultRuns), options.warmup.value_or(1), Nothing, [&]() -> Result<> {
@@ -343,7 +343,7 @@ namespace anpcx
 		// Measures each side of --compare in a build directory of its own and sets them beside the first.
 		Result<int> Compare(const Options& options, const std::string& scenario)
 		{
-			ANPCX_TRY(project, FindProject(DefaultComponents(), fs::current_path()));
+			ANPCX_TRY(project, FindProject(DefaultComponents(), fs::current_path(), options.build.mode));
 			ANPCX_TRY(inUse, HoldCache());
 			static_cast<void>(inUse); // held to the end of the scope
 			const Scratch scratch{ CacheRoot() / "bench" /

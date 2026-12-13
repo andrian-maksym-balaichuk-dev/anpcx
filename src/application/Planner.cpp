@@ -346,13 +346,26 @@ namespace anpcx
 				plan.notes.emplace_back("--provider none: dependencies are left to the build");
 				return {};
 			}
+			const auto isDeclared = project.manifest && !project.manifest->dependencies.empty();
+			if (isDeclared && (project.dependencies == DependencyOwner::Provider))
+			{
+				plan.notes.emplace_back("[dependencies] of anpcx.toml are not used; dependencies = \"anpcx\" in [package] installs them");
+			}
+			for (const auto& entry : components.providers)
+			{
+				if (project.IsGenerated() && (project.dependencies == DependencyOwner::Anpcx) &&
+				    HasMarker(project.root, entry.descriptor.markers))
+				{
+					plan.notes.push_back(std::string{ entry.descriptor.manifestName } + " is not used; dependencies = \"provider\" in [package] takes it");
+				}
+			}
 			ANPCX_TRY(provider, SelectProvider(components, project, options.components.provider));
 			if (provider == nullptr)
 			{
 				return {};
 			}
 			const auto& descriptor = provider->descriptor;
-			if (project.IsGenerated() && !descriptor.traits.Has(ProviderTrait::Requirements))
+			if ((project.dependencies == DependencyOwner::Anpcx) && !descriptor.traits.Has(ProviderTrait::Requirements))
 			{
 				const auto* const usable = FirstWith(components, ProviderTrait::Requirements);
 				return Fail(
@@ -363,7 +376,7 @@ namespace anpcx
 			const auto consumes = plan.system->descriptor.consumes;
 			if (descriptor.produces.Has(consumes))
 			{
-				ANPCX_CHECK(CheckPolicies(*provider, options.policies, !project.IsGenerated()));
+				ANPCX_CHECK(CheckPolicies(*provider, options.policies, project.dependencies == DependencyOwner::Provider));
 				plan.provider = provider;
 				return {};
 			}
@@ -436,14 +449,14 @@ namespace anpcx
 		}
 	}
 
-	Result<Project> FindProject(const Components& components, const fs::path& from)
+	Result<Project> FindProject(const Components& components, const fs::path& from, const BuildOwner asked)
 	{
 		std::vector<std::string_view> buildFiles;
 		for (const auto& system : components.systems)
 		{
 			buildFiles.insert(buildFiles.end(), system.descriptor.markers.begin(), system.descriptor.markers.end());
 		}
-		return FindProject(from, buildFiles);
+		return FindProject(from, buildFiles, asked);
 	}
 
 	Result<const SystemEntry*> SelectSystem(const Components& components, const Project& project, const std::string& system)
@@ -497,8 +510,8 @@ namespace anpcx
 		}
 		if (provider.empty())
 		{
-			// A generated project's dependencies are those of anpcx.toml, whatever else lies beside it.
-			if (project.IsGenerated())
+			// The dependencies of anpcx.toml are installed, whatever else lies beside it.
+			if (project.dependencies == DependencyOwner::Anpcx)
 			{
 				return FirstWith(components, ProviderTrait::Requirements);
 			}
@@ -508,7 +521,8 @@ namespace anpcx
 			return (found == components.providers.end()) ? nullptr : &*found;
 		}
 		ANPCX_TRY(chosen, Named(components, provider));
-		const auto isFromManifest = project.manifest && chosen->descriptor.traits.Has(ProviderTrait::Requirements);
+		const auto isFromManifest = (project.dependencies == DependencyOwner::Anpcx) &&
+		    chosen->descriptor.traits.Has(ProviderTrait::Requirements);
 		if (!HasMarker(project.root, chosen->descriptor.markers) && !isFromManifest)
 		{
 			return Fail("there is no " + std::string{ chosen->descriptor.manifestName } + " here");
@@ -527,9 +541,31 @@ namespace anpcx
 			return BuildType::Debug;
 		}
 		// Such packages need a build type to link against.
+		const auto isDeclared = (project.dependencies == DependencyOwner::Anpcx) && project.manifest &&
+		    !project.manifest->dependencies.empty();
 		const auto needsOne = (provider != nullptr) && provider->descriptor.traits.Has(ProviderTrait::NeedsBuildType) &&
-		    HasMarker(project.root, provider->descriptor.markers);
+		    (isDeclared || HasMarker(project.root, provider->descriptor.markers));
 		return needsOne ? BuildType::Release : BuildType::Default;
+	}
+
+	namespace
+	{
+		// anpcx.lock stays with whoever wrote it; another provider's resolution goes beside it.
+		fs::path LockfileFor(const ProviderEntry& provider, const fs::path& shared)
+		{
+			if (shared.empty() || (provider.ownsLockfile == nullptr))
+			{
+				return shared;
+			}
+			auto own = shared.parent_path() / ("anpcx." + std::string{ provider.descriptor.id.value } + ".lock");
+			std::error_code error;
+			if (fs::exists(own, error))
+			{
+				return own;
+			}
+			const auto text = ReadFile(shared);
+			return (!text || provider.ownsLockfile(*text)) ? shared : own;
+		}
 	}
 
 	PrepareRequest
@@ -546,7 +582,7 @@ namespace anpcx
 			                    .buildDirectory = needs.buildDirectory,
 			                    .directory = needs.directory,
 			                    .output = needs.directory / "deps" / provider.descriptor.id.value / ToString(buildType),
-			                    .lockfile = needs.lockfile,
+			                    .lockfile = LockfileFor(provider, needs.lockfile),
 			                    .buildType = buildType,
 			                    .standard = needs.standard,
 			                    .integration = needs.integration,
@@ -560,7 +596,7 @@ namespace anpcx
 			request.settings = own->second;
 		}
 		// An existing project's own manifest is authoritative; markers are in ascending precedence.
-		if ((project != nullptr) && !project->IsGenerated())
+		if ((project != nullptr) && (project->dependencies == DependencyOwner::Provider))
 		{
 			for (const auto marker : provider.descriptor.markers)
 			{
@@ -588,6 +624,18 @@ namespace anpcx
 		void RecordComponents(const Project& project, const BuildOptions& asked, BuildPlan& plan)
 		{
 			const auto& manifest = project.manifest;
+			const auto isNative = project.IsGenerated();
+			const auto isOurs = project.dependencies == DependencyOwner::Anpcx;
+			std::string mode{ "hybrid" };
+			if (isNative == isOurs)
+			{
+				mode = isNative ? "native" : "legacy";
+			}
+			plan.decisions.push_back(
+			    { .subject = "project mode",
+			      .value = mode,
+			      .reason = std::string{ isNative ? "anpcx.toml describes the build" : "the project's build files describe the build" } +
+			          (isOurs ? ", anpcx.toml the dependencies" : ", the provider's manifest the dependencies") });
 			plan.decisions.push_back(
 			    { .subject = "build system",
 			      .value = std::string{ plan.system->descriptor.name },

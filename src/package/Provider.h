@@ -66,6 +66,13 @@ namespace anpcx
 		 * @return Whether it is.
 		 */
 		bool (*isAvailable)(){ nullptr };
+		/**
+		 * @brief Asks whether this provider wrote a lockfile; null when it writes none.
+		 *
+		 * @param text The file contents.
+		 * @return Whether it did.
+		 */
+		bool (*ownsLockfile)(std::string_view text){ nullptr };
 	};
 
 	/**
@@ -117,6 +124,10 @@ namespace anpcx
 		if constexpr (LockableProvider<T>)
 		{
 			entry.lock = &T::Lock;
+		}
+		if constexpr (requires(std::string_view text) { T::OwnsLockfile(text); })
+		{
+			entry.ownsLockfile = &T::OwnsLockfile;
 		}
 		if constexpr (GraphProvider<T>)
 		{

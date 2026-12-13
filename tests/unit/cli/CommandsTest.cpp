@@ -602,3 +602,135 @@ TEST_F(Commands, GivenTwoProgramsWhenInitializedThenNothingIsWritten)
 	// Then
 	EXPECT_FALSE(fs::exists("old/anpcx.toml"));
 }
+
+TEST_F(Commands, GivenASkippedDirectoryUnderSrcWhenInitializedThenOnlyTheScannedFilesAreBuilt)
+{
+	// Given
+	File("old/src/main.cpp", "int main() {}\n");
+	File("old/src/tests/t.cpp", "int main() {}\n");
+
+	// When
+	Succeeds({ "init", "old" });
+	fs::current_path(Root() / "old");
+
+	// Then
+	EXPECT_TRUE(anpcx::ReadFile("anpcx.toml").value_or("").contains("\"src/main.cpp\""));
+	Succeeds({ "build" });
+}
+
+TEST_F(Commands, GivenAMesonProjectWhenInitializedThenItIsRefused)
+{
+	// Given
+	File("old/meson.build", "project('x', 'cpp')\n");
+
+	// When
+	Fails({ "init", "old" }, anpcx::ErrorKind::Environment);
+
+	// Then
+	EXPECT_FALSE(fs::exists("old/anpcx.toml"));
+}
+
+TEST_F(Commands, GivenSeveralTargetsWhenBuiltThenUsageRequirementsReachOnlyWhoTheyShould)
+{
+	// Given
+	File("anpcx.toml", R"([project]
+name = "calc"
+
+[target.options]
+type = "interface"
+interface-include = ["options"]
+interface-defines = ["A_IFACE=1"]
+
+[target.math]
+type = "static"
+sources = ["lib/add.cpp"]
+defines = ["A_PRIVATE"]
+public-include = ["include"]
+public-defines = ["A_PUBLIC"]
+public-link = ["options"]
+aliases = ["calc::math"]
+
+[target.parts]
+type = "object"
+sources = ["lib/part.cpp"]
+
+[target.greet]
+type = "shared"
+sources = ["lib/greet.cpp"]
+
+[target.calc]
+type = "executable"
+sources = ["app"]
+link = ["calc::math", "parts", "greet"]
+compile-options = ["-DA_OPTION"]
+
+[target.tool]
+type = "executable"
+sources = ["tool/main.cpp"]
+link = ["math"]
+)");
+	File("options/options.h", "constexpr int Offset{ 1 };\n");
+	File("include/add.h", "int Add(int a, int b);\n");
+	File("lib/add.cpp", "#ifndef A_PRIVATE\n#error private\n#endif\n#include <add.h>\nint Add(int a, int b) { return a + b; }\n");
+	File("lib/part.cpp", "int Part() { return 2; }\n");
+	File("lib/greet.cpp", "int Greet() { return 3; }\n");
+	File("app/main.cpp", R"(#if !defined(A_IFACE) || !defined(A_PUBLIC) || !defined(A_OPTION) || defined(A_PRIVATE)
+#error usage requirements
+#endif
+#include <add.h>
+#include <options.h>
+int Part();
+int Greet();
+int main() { return Add(Part(), Greet()) == 5 ? Offset - 1 : 1; }
+)");
+	File("tool/main.cpp", "#ifdef A_OPTION\n#error leaked\n#endif\n#include <add.h>\nint main() { return Add(1, -1); }\n");
+
+	// When, Then
+	Succeeds({ "build" });
+	Succeeds({ "run", "--target", "calc" });
+}
+
+TEST_F(Commands, GivenALegacyAndANativeDescriptionWhenSwitchingThenBothBuildsAreKept)
+{
+	// Given
+	CMakeApp();
+	File("anpcx.toml", "[project]\nname = \"native\"\n[target.other]\nsources = [\"other.cpp\"]\n");
+	File("other.cpp", "int main() {}\n");
+
+	// When
+	Succeeds({ "build" });
+	Succeeds({ "build", "--mode", "native" });
+	Succeeds({ "build" });
+
+	// Then
+	const auto directories = std::distance(fs::directory_iterator{ ".anpcx/build" }, fs::directory_iterator{});
+	EXPECT_EQ(directories, 2);
+	EXPECT_FALSE(anpcx::ParseOptions(std::vector<std::string>{ "build", "--mode", "hybrid" }).has_value());
+}
+
+TEST_F(Commands, GivenAWrongTargetLinkWhenBuiltThenItIsNamed)
+{
+	// Given
+	File("anpcx.toml", "[project]\nname = \"x\"\n[target.x]\nsources = [\"x.cpp\"]\nlink = [\"gone\"]\n");
+	File("x.cpp", "int main() {}\n");
+
+	// When, Then
+	Fails({ "build" }, anpcx::ErrorKind::Environment);
+}
+
+TEST_F(Commands, GivenAnotherProvidersLockfileWhenLockingThenItIsKept)
+{
+	// Given
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "demo");
+	Succeeds({ "add", "demo" });
+	const auto* const other = "{\"provider\": \"vcpkg\"}\n";
+	File("demo/anpcx.lock", other);
+
+	// When
+	Succeeds({ "lock" });
+
+	// Then
+	EXPECT_EQ(anpcx::ReadFile("anpcx.lock"), other);
+	EXPECT_TRUE(fs::exists("anpcx.conan.lock"));
+}
