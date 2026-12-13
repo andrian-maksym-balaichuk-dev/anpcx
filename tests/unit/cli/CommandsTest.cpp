@@ -410,3 +410,41 @@ TEST_F(Commands, GivenAProjectWhenAskingForSupportOrAPlanThenNothingIsBuilt)
 	EXPECT_TRUE(delegated.contains("delegated"));
 	EXPECT_FALSE(fs::exists(Root() / ".anpcx"));
 }
+
+TEST_F(Commands, GivenAProviderWhenCreatingAProjectThenItIsKept)
+{
+	// Given
+	const auto manifest = [](const std::string& name) { return anpcx::ReadFile(name + "/anpcx.toml").value_or(""); };
+
+	// When
+	Succeeds({ "init", "named", "--provider", "vcpkg" });
+	Succeeds({ "init", "plain" });
+
+	// Then
+	EXPECT_TRUE(manifest("named").contains("[package]\nprovider = \"vcpkg\"\n"));
+	EXPECT_FALSE(manifest("plain").contains("[package]"));
+	Fails({ "init", "other", "--provider", "none" }, anpcx::ErrorKind::Usage);
+	EXPECT_FALSE(fs::exists("other"));
+}
+
+TEST_F(Commands, GivenAFailedInstallWhenAddingThenTheManifestIsRestored)
+{
+	// Given
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "demo");
+	Succeeds({ "add", "demo" });
+	const auto before = anpcx::ReadFile("anpcx.toml");
+	const auto lock = anpcx::ReadFile("anpcx.lock");
+	SetEnvironment("FAKE_FAIL", "1");
+
+	// When
+	Fails({ "add", "broken" }, anpcx::ErrorKind::Failed);
+	const auto after = anpcx::ReadFile("anpcx.toml");
+	Succeeds({ "add", "broken", "--no-sync" });
+
+	// Then
+	ASSERT_TRUE(lock.has_value()) << "adding installs and locks";
+	EXPECT_EQ(after, before);
+	EXPECT_EQ(anpcx::ReadFile("anpcx.lock"), lock);
+	EXPECT_TRUE(anpcx::ReadFile("anpcx.toml").value_or("").contains("broken"));
+}

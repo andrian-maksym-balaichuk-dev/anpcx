@@ -19,6 +19,15 @@ namespace anpcx
 	};
 
 	/**
+	 * @brief Whether `add` and `remove` install what they changed.
+	 */
+	enum class SyncPolicy : std::uint8_t
+	{
+		AfterEdit,
+		None
+	};
+
+	/**
 	 * @brief A parsed command line.
 	 */
 	struct Options
@@ -28,6 +37,7 @@ namespace anpcx
 		std::vector<std::string> passthrough; /**< after "--" */
 		BuildOptions build;
 		OutputFormat format{ OutputFormat::Text };
+		SyncPolicy sync{ SyncPolicy::AfterEdit };
 	};
 
 	/**

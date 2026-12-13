@@ -56,12 +56,12 @@ namespace anpcx
 
 usage: anpcx <command> [options]
 
-  init [name]            create a new project (anpcx.toml, src/main.cpp)
+  init [name]            create a new project (anpcx.toml, src/main.cpp); --provider is kept in it
   inspect                describe the project without running anything
   plan                   show what `build` would use, without running it
   support                list providers, build systems, generators, caches and compilers
-  add <pkg[@version]>    add a dependency to anpcx.toml     (anpcx projects)
-  remove <pkg>           remove a dependency             (anpcx projects)
+  add <pkg[@version]>    add a dependency and install it    (anpcx projects)
+  remove <pkg>           remove a dependency                (anpcx projects)
   sync                   install dependencies
   lock | update          write anpcx.lock, keeping | re-resolving versions
   build                  configure if needed, then build
@@ -84,8 +84,9 @@ options:
   -j <n>                 parallel jobs
   --with <pkg[@version]> dependency for single-file run
   --locked               fail instead of changing anpcx.lock
-  --offline              do not contact Conan remotes
-  --refresh              run Conan even when nothing changed
+  --offline              install packages from the local caches only
+  --refresh              run the package manager even when nothing changed
+  --no-sync              add, remove: only edit anpcx.toml
   --frozen               --locked and --offline
   --no-cache             do not add a compiler cache
   --json                 machine-readable output (build, inspect, profile, doctor, plan, support)
@@ -117,6 +118,22 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("'" + name + "' is not a valid project name; use `anpcx init <name>`", ErrorKind::Usage);
 			}
+			const auto& provider = options.build.components.provider;
+			const auto isKnown = [&](const ProviderEntry& entry) {
+				return (entry.descriptor.id.value == provider) && entry.descriptor.traits.Has(ProviderTrait::Requirements);
+			};
+			if (!provider.empty() && std::ranges::none_of(DefaultComponents().providers, isKnown))
+			{
+				return Fail(
+				    "--provider is " +
+				        Choices(
+				            DefaultComponents().providers,
+				            [](const ProviderEntry& entry) {
+					            return entry.descriptor.traits.Has(ProviderTrait::Requirements);
+				            }),
+				    ErrorKind::Usage);
+			}
+			const auto package = provider.empty() ? std::string{} : "[package]\nprovider = \"" + provider + "\"\n\n";
 			for (const auto* const file : { "anpcx.toml", "CMakeLists.txt" })
 			{
 				if (fs::exists(directory / file))
@@ -124,7 +141,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 					return Fail(std::string{ file } + " already exists; `anpcx build` works as it is");
 				}
 			}
-			ANPCX_CHECK(WriteFile(directory / "anpcx.toml", "[project]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nstandard = 23\n\n[dependencies]\n"));
+			ANPCX_CHECK(WriteFile(
+			    directory / "anpcx.toml",
+			    "[project]\nname = \"" + name + "\"\nversion = \"0.1.0\"\nstandard = 23\n\n" + package + "[dependencies]\n"));
 			if (!fs::exists(directory / "src/main.cpp"))
 			{
 				ANPCX_CHECK(WriteFile(directory / "src/main.cpp", "#include <cstdio>\n\nint main()\n{\n\tstd::puts(\"Hello from " + name + "\");\n}\n"));
@@ -260,6 +279,30 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		// Installs what an edited anpcx.toml asks for, or puts the manifest that worked back.
+		Result<> InstallOrRestore(const Options& options, const Project& project, const std::string& before, const std::string& text)
+		{
+			const auto file = project.root / "anpcx.toml";
+			ANPCX_TRY(changed, FindProject(DefaultComponents(), project.root));
+			const auto synchronized = SynchronizeProject(DefaultComponents(), changed, options.build);
+			if (!synchronized)
+			{
+				// Back to the manifest that worked, unless someone else changed it meanwhile.
+				ANPCX_TRY(again, FileLock::Acquire(project.state / "lock"));
+				static_cast<void>(again); // held to the end of the scope
+				const auto isOurs = ReadFile(file) == text;
+				if (isOurs)
+				{
+					ANPCX_CHECK(WriteFile(file, before));
+				}
+				return Fail(
+				    synchronized.error().message + "; anpcx.toml was " +
+				        (isOurs ? "left as it was" : "changed by someone else meanwhile") + " (--no-sync edits it without installing)",
+				    synchronized.error().kind);
+			}
+			return {};
+		}
+
 		Result<int> EditDependencies(const Options& options, const CliCommand command)
 		{
 			const auto isAdding = command == CliCommand::Add;
@@ -271,13 +314,16 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			ANPCX_TRY(project, FindProject(DefaultComponents(), fs::current_path()));
 			if (!project.IsGenerated())
 			{
-				return Fail("this project declares dependencies itself (conanfile.txt/py); edit that file instead");
+				return Fail("this project declares dependencies itself; edit its conanfile or vcpkg.json instead");
 			}
-			// Reading and rewriting under one lock, or parallel edits lose each other's packages.
 			ANPCX_CHECK(PrepareState(project));
-			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
-			static_cast<void>(lock); // held to the end of the scope
-			auto text = ReadFile(project.root / "anpcx.toml").value_or("");
+			const auto file = project.root / "anpcx.toml";
+			// Reading and rewriting under one lock, or parallel edits lose each other's packages.
+			std::optional<FileLock> lock;
+			ANPCX_TRY(acquired, FileLock::Acquire(project.state / "lock"));
+			lock = std::move(acquired);
+			const auto before = ReadFile(file).value_or("");
+			auto text = before;
 			for (const auto& spec : operands)
 			{
 				ANPCX_TRY(package, ParsePackageSpec(spec));
@@ -288,8 +334,15 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				ANPCX_TRY(edited, EditDependency(text, package.name, isAdding ? std::optional{ package.version } : std::nullopt));
 				text = std::move(edited);
 			}
-			ANPCX_CHECK(WriteFile(project.root / "anpcx.toml", text));
-			std::println("updated {}; run `anpcx sync` or `anpcx build`", (project.root / "anpcx.toml").string());
+			ANPCX_CHECK(WriteFile(file, text));
+			lock.reset(); // the installation takes it itself
+			if (options.sync == SyncPolicy::None)
+			{
+				std::println("updated {}; run `anpcx sync` or `anpcx build`", file.string());
+				return 0;
+			}
+			ANPCX_CHECK(InstallOrRestore(options, project, before, text));
+			std::println("updated {}", file.string());
 			return 0;
 		}
 

@@ -17,6 +17,10 @@ namespace anpcx
 			{
 				options.format = OutputFormat::Json;
 			}
+			else if (argument == "--no-sync")
+			{
+				options.sync = SyncPolicy::None;
+			}
 			else if ((argument == "--locked") || (argument == "--frozen"))
 			{
 				build.policies.lock = LockPolicy::Locked;
