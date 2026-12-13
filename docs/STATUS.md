@@ -4,7 +4,7 @@
 |---|---|---|
 | macOS arm64: `debug`, `asan`, `tidy` | DONE | 301 CTest tests each, 3 of them skipped as not applicable |
 | Coverage | PARTIAL | 93% of lines; the rest is mostly compile-time code, error paths and other systems' code |
-| Real Conan and vcpkg | DONE | 6 tests on macOS arm64 |
+| Real Conan and vcpkg | DONE | 9 tests on macOS arm64 |
 | Linux arm64, 4 distributions x GCC and Clang | DONE | local containers, release builds, 301 tests each |
 | Linux x86-64 | PARTIAL | passed in CI before the 0.1.0 fixes (run 49110646998); not run since |
 | Windows x86-64 and arm64 | PARTIAL | passed in CI with cl, and clang-cl on x86-64, before the 0.1.0 fixes (the same run). The platform code was rewritten since: cross-compiled with MinGW, its unit tests pass under Wine. Finding Visual Studio and ending tools with anpcx have not run on Windows |
@@ -14,10 +14,11 @@
 | Xcode and Visual Studio generators | UNVERIFIED | tested with a stand-in CMake only |
 | Multi-process safety | PARTIAL | concurrent runs and a killed build or install are tested; a full disk is not |
 | Benchmarks | PARTIAL | fmt only, warm caches, busy desktop; cold builds not measured since the 0.1.0 fixes |
-| vcpkg with CMake | PARTIAL | `vcpkg.json` projects only; no `sync`, lock or offline |
+| vcpkg with CMake | PARTIAL | `anpcx.toml` projects with sync, lock, update and offline; `vcpkg.json` projects without offline. Tested on macOS arm64 only |
 | Meson with Conan or no dependencies | PARTIAL | build, run, test |
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
 | Xmake, Make, Bazel | NOT STARTED | detected only |
+| `config`, vcpkg with Meson and single files, vcpkg features and registries in `anpcx.toml`, managing Conan remotes and profiles | NOT STARTED | |
 | `tree`, `why`, `bench`, `optimize`, `toolchain`, `self update`, shell completions | NOT STARTED | |
 
 ## Release blockers
@@ -25,6 +26,10 @@
 - Private vulnerability reporting has to be turned on in the repository's settings; [SECURITY.md](SECURITY.md) relies on it.
 
 ## Known limits
+- `anpcx add fmt spdlog` fails with Conan while the newest fmt is not the one spdlog asks for ("Version conflict: Conflict
+  between fmt/12.1.0 and fmt/12.2.1"). Add spdlog alone, which brings its fmt, or give fmt the version spdlog wants.
+- `lock` and `update` in a `vcpkg.json` project let vcpkg write that file, which also reformats it.
+- toml++ has not been compiled on Linux or Windows yet, nor has the vcpkg provider.
 - Conan's skip check reads the default profile file, not profiles it includes. `anpcx sync --refresh` forces a run.
 - A Conan default profile that names a different compiler than `CXX` is not detected.
 - With Conan dependencies, a preset that sets its own toolchain is rejected; pass the file as `-DCMAKE_TOOLCHAIN_FILE` so both apply.

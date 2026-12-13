@@ -1,6 +1,12 @@
 # Changelog
 
 ## 0.1.0 (unreleased)
+- vcpkg installs the dependencies of `anpcx.toml` projects: `init --provider vcpkg`, `add`, `sync`, `lock`, `update`,
+  `--locked` and `--offline`. `vcpkg.json` projects have `sync`, `lock` and `update` too.
+- `anpcx.toml` takes the provider, build system, generator and build type, and settings for Conan and vcpkg. It is read
+  as full TOML 1.0.
+- Changed: `add` and `remove` install what they changed, and restore `anpcx.toml` when that fails; `--no-sync` only edits.
+- Changed: without a default profile anpcx has Conan detect one.
 - Windows: builds with cl and clang-cl, finds Visual Studio outside its prompt, and ends its tools when killed.
 - Packages include the license, third-party notices and an SBOM; `dist-linux` and `dist-windows` build standalone
   binaries, and `cpack` an archive with its checksum.
