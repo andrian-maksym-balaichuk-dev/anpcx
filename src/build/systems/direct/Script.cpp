@@ -145,6 +145,11 @@ namespace anpcx
 				{
 					environment[std::string{ cache.entry->statisticsVariable }] = statisticsLog.string();
 				}
+				// Direct mode misses a new header that is found before the one used last time.
+				if (!cache.entry->noDirectVariable.empty())
+				{
+					environment[std::string{ cache.entry->noDirectVariable }] = "1";
+				}
 			}
 			std::string printed;
 			ANPCX_TRY(

@@ -8,7 +8,7 @@
 TEST(Text, GivenPaddedTextWhenTrimmedThenKeepsTheInside)
 {
 	// Given
-	const std::string_view padded{ " \ta b\r " };
+	const std::string_view padded{ " \ta b\r\n " };
 
 	// When
 	const auto trimmed = anpcx::Trim(padded);

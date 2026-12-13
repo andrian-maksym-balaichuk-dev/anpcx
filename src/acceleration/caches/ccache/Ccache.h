@@ -28,6 +28,7 @@ namespace anpcx
 			static constexpr std::array<std::string_view, 1> Executables{ "ccache" };
 			CacheEntry entry{ .statisticsVariable = "CCACHE_STATSLOG",
 				              .disableVariable = "CCACHE_DISABLE",
+				              .noDirectVariable = "CCACHE_NODIRECT",
 				              .reportArgument = "--show-stats",
 				              .read = &Read };
 			entry.descriptor.id = { "ccache" };

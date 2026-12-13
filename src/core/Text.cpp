@@ -4,12 +4,12 @@ namespace anpcx
 {
 	std::string_view Trim(const std::string_view text)
 	{
-		const auto first = text.find_first_not_of(" \t\r");
+		const auto first = text.find_first_not_of(" \t\r\n");
 		if (first == std::string_view::npos)
 		{
 			return {};
 		}
-		return text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+		return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 	}
 
 	std::vector<std::string_view> SplitLines(std::string_view text)

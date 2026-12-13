@@ -18,6 +18,7 @@ namespace anpcx
 		Descriptor<CacheId> descriptor;
 		std::string_view statisticsVariable; /**< names a per-build log file; may be empty */
 		std::string_view disableVariable;    /**< set to 1 to turn it off; may be empty */
+		std::string_view noDirectVariable;   /**< set to 1 to look up by preprocessed source only; may be empty */
 		std::string_view reportArgument;     /**< prints its totals; may be empty */
 		/**
 		 * @brief Reads the per-build log; null without one.

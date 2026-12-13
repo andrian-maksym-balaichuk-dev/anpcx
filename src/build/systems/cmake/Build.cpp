@@ -197,11 +197,6 @@ namespace anpcx
 			if (!options.preset.empty())
 			{
 				arguments.insert(arguments.end(), { "--preset", options.preset });
-				// Set only when the user asked; the dependencies are prepared for the same type.
-				if (options.configuration.buildType != BuildType::Default)
-				{
-					arguments.push_back("-DCMAKE_BUILD_TYPE=" + std::string{ ToString(options.configuration.buildType) });
-				}
 			}
 			else if (!session.isUserConfigured)
 			{
@@ -212,12 +207,11 @@ namespace anpcx
 				{
 					arguments.insert(arguments.end(), { "-G", configured.empty() ? std::string{ planned->name } : configured });
 				}
-				if (options.configuration.buildType != BuildType::Default)
-				{
-					arguments.push_back("-DCMAKE_BUILD_TYPE=" + std::string{ ToString(options.configuration.buildType) });
-				}
 			}
-			else if (IsOtherTypeAsked(session))
+			// For a preset it is set only when the user asked; the dependencies are prepared for the same type.
+			const auto isGiven = (options.configuration.buildType != BuildType::Default) &&
+			    (!options.preset.empty() || !session.isUserConfigured);
+			if (isGiven || IsOtherTypeAsked(session))
 			{
 				arguments.push_back("-DCMAKE_BUILD_TYPE=" + std::string{ ToString(options.configuration.buildType) });
 			}
