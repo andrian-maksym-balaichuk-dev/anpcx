@@ -1,10 +1,8 @@
 # One job per concern; the shared steps are in .github/actions.
 name: CI
 
-on:
-  push:
-    branches: [main]
-  pull_request:
+# Runs only when started by hand, to save paid minutes: the Actions tab, or `gh workflow run CI`.
+on: workflow_dispatch
 
 permissions:
   contents: read
