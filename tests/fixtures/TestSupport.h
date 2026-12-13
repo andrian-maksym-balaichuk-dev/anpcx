@@ -292,7 +292,7 @@ echo "$@" >> ")sh" + Calls().string() +
 			        R"sh("
 [ -n "$FAKE_FAIL" ] && exit 1
 [ "$1" = profile ] && { [ -z "$FAKE_NO_FILES" ] && echo "[settings]" > "$CONAN_HOME/profiles/default"; exit 0; }
-[ "$1" = graph ] && { printf '%s\n' "$FAKE_CONFLICT"; exit 1; }
+[ "$1" = graph ] && [ -n "$FAKE_CONFLICT" ] && { printf '%s\n' "$FAKE_CONFLICT"; exit 1; }
 for argument in "$@"; do
   case "$argument" in
     *conanfile.txt) recipe=$argument ;;
@@ -304,6 +304,7 @@ done
 [ -n "$FAKE_FIRST" ] && sed -n 2p "$recipe" | grep -q "^$FAKE_FIRST/" && exit 1
 [ -n "$lock" ] && mkdir -p "$(dirname "$lock")" && echo '{"version":"0.5"}' > "$lock"
 [ "$1" = lock ] && exit 0
+[ "$1" = graph ] && out="$CONAN_HOME/graph" # prints the graph; what follows is unused
 mkdir -p "$out"
 [ -z "$FAKE_NO_FILES" ] && printf '%s\n' "$FAKE_TOOLCHAIN" > "$out/conan_toolchain.cmake"
 [ -z "$FAKE_NO_FILES" ] && printf "[binaries]\n" > "$out/conan_meson_${FAKE_MESON:-native}.ini"

@@ -2,6 +2,7 @@
 
 #include <package/providers/conan/Conan.h>
 #include <package/providers/conan/Conflict.h>
+#include <package/providers/conan/Graph.h>
 
 namespace
 {
@@ -721,4 +722,40 @@ TEST_F(ConanConflict, GivenExactResolutionWhenAPackageHasNoVersionThenIsAUsageEr
 	ASSERT_FALSE(environment.has_value());
 	EXPECT_EQ(environment.error().kind, anpcx::ErrorKind::Usage);
 	EXPECT_EQ(CallCount(), 0);
+}
+
+TEST(ConanGraph, GivenConanOutputWhenParsedThenOnlyDirectEdgesAreKept)
+{
+	// Given
+	const auto* const output = R"({"graph":{"nodes":{
+		"0":{"ref":"conanfile","dependencies":{"1":{"direct":true},"10":{"direct":false},"2":{"direct":true}}},
+		"10":{"ref":"fmt/11.2.0#abc","name":"fmt","version":"11.2.0","context":"host"},
+		"1":{"ref":"spdlog/1.15.3","name":"spdlog","version":"1.15.3","dependencies":{"10":{"direct":true}}},
+		"2":{"ref":"ninja/1.13.2@user/channel","context":"build"}}}})";
+
+	// When
+	const auto graph = anpcx::ParseConanGraph(output);
+
+	// Then
+	ASSERT_TRUE(graph.has_value());
+	ASSERT_EQ(graph->nodes.size(), 4);
+	EXPECT_EQ(graph->nodes[0].dependencies, (std::vector<std::size_t>{ 1, 2 }));
+	EXPECT_EQ(graph->nodes[1].dependencies, (std::vector<std::size_t>{ 3 }));
+	EXPECT_EQ(graph->nodes[2].name, "ninja");
+	EXPECT_EQ(graph->nodes[2].version, "1.13.2");
+	EXPECT_TRUE(graph->nodes[2].isBuildTool);
+	EXPECT_EQ(graph->nodes[3].version, "11.2.0");
+}
+
+TEST(ConanGraph, GivenUnexpectedOutputWhenParsedThenFails)
+{
+	// Given
+	for (const auto* const output : { "nonsense", "{}", R"({"graph":{"nodes":{}}})", R"({"graph":{"nodes":{"x":{}}}})" })
+	{
+		// When
+		const auto graph = anpcx::ParseConanGraph(output);
+
+		// Then
+		EXPECT_FALSE(graph.has_value()) << output;
+	}
 }

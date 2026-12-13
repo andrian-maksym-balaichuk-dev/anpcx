@@ -1,5 +1,6 @@
 #pragma once
 
+#include <model/DependencyGraph.h>
 #include <package/Descriptor.h>
 #include <package/Request.h>
 
@@ -53,6 +54,13 @@ namespace anpcx
 		 */
 		Result<std::optional<LockResult>> (*lock)(const LockRequest& request){ nullptr };
 		/**
+		 * @brief Says what depends on what, as the provider resolves it; null when unsupported.
+		 *
+		 * @param request What to resolve.
+		 * @return The graph; empty when there is nothing for the provider.
+		 */
+		Result<std::optional<DependencyGraph>> (*graph)(const SyncRequest& request){ nullptr };
+		/**
 		 * @brief Asks whether the external tool is installed.
 		 *
 		 * @return Whether it is.
@@ -87,6 +95,14 @@ namespace anpcx
 	};
 
 	/**
+	 * @brief A provider that can show its dependency graph.
+	 */
+	template <class T>
+	concept GraphProvider = PackageProvider<T> && requires(const SyncRequest& request) {
+		{ T::Graph(request) } -> std::same_as<Result<std::optional<DependencyGraph>>>;
+	};
+
+	/**
 	 * @brief Makes the registry entry of a provider. The operations it implements are what it supports.
 	 *
 	 * @return The entry.
@@ -101,6 +117,10 @@ namespace anpcx
 		if constexpr (LockableProvider<T>)
 		{
 			entry.lock = &T::Lock;
+		}
+		if constexpr (GraphProvider<T>)
+		{
+			entry.graph = &T::Graph;
 		}
 		return entry;
 	}

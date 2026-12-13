@@ -11,7 +11,8 @@ namespace anpcx
 		enum class DependencyCommand : std::uint8_t
 		{
 			Sync,
-			Lock
+			Lock,
+			Graph
 		};
 
 		struct Resolution
@@ -30,13 +31,31 @@ namespace anpcx
 			{
 				return Resolution{ .plan = std::move(plan) };
 			}
-			const auto isSync = command == DependencyCommand::Sync;
-			if ((isSync && (provider->sync == nullptr)) || (!isSync && (provider->lock == nullptr)))
-			{
-				const auto* const verb = isSync ? "sync" : "lock";
+			const auto unsupported = [&](const std::string_view verb) {
 				return Fail(
-				    std::string{ provider->descriptor.name } + " installs during `anpcx build`; `" + verb + "` is not implemented for it",
+				    std::string{ provider->descriptor.name } + " installs during `anpcx build`; `" + std::string{ verb } + "` is not implemented for it",
 				    ErrorKind::NotImplemented);
+			};
+			switch (command)
+			{
+			case DependencyCommand::Sync:
+				if (provider->sync == nullptr)
+				{
+					return unsupported("sync");
+				}
+				break;
+			case DependencyCommand::Lock:
+				if (provider->lock == nullptr)
+				{
+					return unsupported("lock");
+				}
+				break;
+			case DependencyCommand::Graph:
+				if (provider->graph == nullptr)
+				{
+					return unsupported("tree");
+				}
+				break;
 			}
 			// The same description a build uses, so that both prepare the same environment.
 			const auto needs = plan.system->describePackages(project, plan.options);
@@ -129,5 +148,27 @@ namespace anpcx
 		static_cast<void>(lock); // held to the end of the scope
 		ANPCX_TRY(locked, resolution.plan.provider->lock({ .prepare = resolution.request, .pins = pins }));
 		return locked ? Lockfile{ locked->lockfile } : Lockfile{};
+	}
+
+	Result<std::optional<ProjectGraph>>
+	GraphDependencies(const Components& components, const Project& project, const BuildOptions& options)
+	{
+		ANPCX_TRY(resolution, ResolveDependencies(components, project, options, DependencyCommand::Graph));
+		const auto* const provider = resolution.plan.provider;
+		if (provider == nullptr)
+		{
+			return std::optional<ProjectGraph>{};
+		}
+		ANPCX_TRY(inUse, HoldCache());
+		static_cast<void>(inUse); // held to the end of the scope
+		ANPCX_CHECK(PrepareState(project));
+		ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock"));
+		static_cast<void>(lock); // held to the end of the scope
+		ANPCX_TRY(graph, provider->graph(resolution.request));
+		if (!graph)
+		{
+			return std::optional<ProjectGraph>{};
+		}
+		return std::optional{ ProjectGraph{ .graph = std::move(*graph), .provider = provider->descriptor.name } };
 	}
 }

@@ -70,6 +70,10 @@ namespace anpcx
 		 */
 		[[nodiscard]] static Result<std::optional<LockResult>> Lock(const LockRequest& request);
 		/**
+		 * @copydoc ProviderEntry::graph
+		 */
+		[[nodiscard]] static Result<std::optional<DependencyGraph>> Graph(const SyncRequest& request);
+		/**
 		 * @copydoc ProviderEntry::isAvailable
 		 */
 		[[nodiscard]] static bool IsAvailable();

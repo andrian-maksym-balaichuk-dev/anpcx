@@ -40,6 +40,7 @@ namespace anpcx
 			const auto& traits = entry.descriptor.traits;
 			AddIf(support.features, entry.sync != nullptr, "sync");
 			AddIf(support.features, entry.lock != nullptr, "lock");
+			AddIf(support.features, entry.graph != nullptr, "tree");
 			AddIf(support.features, traits.Has(ProviderTrait::Requirements), "requirements");
 			AddIf(support.features, traits.Has(ProviderTrait::Offline), "offline");
 			for (const auto& system : components.systems)

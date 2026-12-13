@@ -2,6 +2,7 @@
 
 #include <application/Components.h>
 #include <model/Configuration.h>
+#include <model/DependencyGraph.h>
 
 #include <filesystem>
 #include <functional>
@@ -70,4 +71,24 @@ namespace anpcx
 	 */
 	[[nodiscard]] Result<std::optional<std::filesystem::path>>
 	LockProject(const Components& components, const Project& project, const BuildOptions& options, PinPolicy pins);
+
+	/**
+	 * @brief What `tree` and `why` show.
+	 */
+	struct ProjectGraph
+	{
+		DependencyGraph graph;
+		std::string_view provider; /**< its name */
+	};
+
+	/**
+	 * @brief Asks the provider what depends on what. May install, where the provider can only say afterwards.
+	 *
+	 * @param components The registry.
+	 * @param project The project.
+	 * @param options What the user asked for.
+	 * @return The graph; empty when the project has no dependencies anpcx manages.
+	 */
+	[[nodiscard]] Result<std::optional<ProjectGraph>>
+	GraphDependencies(const Components& components, const Project& project, const BuildOptions& options);
 }

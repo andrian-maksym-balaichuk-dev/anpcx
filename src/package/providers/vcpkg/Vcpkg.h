@@ -40,6 +40,17 @@ namespace anpcx
 	[[nodiscard]] std::vector<DependencyTarget> ParseVcpkgUsage(std::string_view usage);
 
 	/**
+	 * @brief Reads vcpkg's record of what is installed, `vcpkg/status` of an install root.
+	 *
+	 * @param status The file's text.
+	 * @param triplet The target triplet; packages of another one are build tools.
+	 * @param direct The names the manifest asks for.
+	 * @return The graph, its first node the project.
+	 */
+	[[nodiscard]] DependencyGraph
+	ParseVcpkgStatus(std::string_view status, std::string_view triplet, std::span<const std::string> direct);
+
+	/**
 	 * @brief vcpkg in manifest mode. anpcx installs the dependencies of anpcx.toml itself; a project's own vcpkg.json
 	 *        is installed while CMake configures, because the project may choose features and triplets there.
 	 */
@@ -80,6 +91,10 @@ namespace anpcx
 		 * @copydoc ProviderEntry::lock
 		 */
 		[[nodiscard]] static Result<std::optional<LockResult>> Lock(const LockRequest& request);
+		/**
+		 * @copydoc ProviderEntry::graph
+		 */
+		[[nodiscard]] static Result<std::optional<DependencyGraph>> Graph(const SyncRequest& request);
 		/**
 		 * @copydoc ProviderEntry::isAvailable
 		 */

@@ -141,6 +141,23 @@ TEST_P(ProviderContract, GivenNothingToInstallWhenPreparedThenTheEnvironmentIsEm
 	}
 }
 
+TEST_P(ProviderContract, GivenNothingToInstallWhenAskedForItsGraphThenThereIsNone)
+{
+	if (Provider().graph == nullptr)
+	{
+		GTEST_SKIP() << "shows no graph";
+	}
+	// Given
+	const anpcx::PrepareRequest request{ .directory = Root() / "state" };
+
+	// When
+	const auto graph = Provider().graph(request);
+
+	// Then
+	ASSERT_TRUE(graph.has_value()) << graph.error().message;
+	EXPECT_FALSE(graph->has_value());
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
 TEST_P(ProviderContract, GivenAMissingOperationWhenAskedForThenSaysSo)
 {

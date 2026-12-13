@@ -571,6 +571,89 @@ namespace anpcx
 				                                          .definitions = NativeDefinitions(request) } };
 		}
 
+		using PackageKey = std::pair<std::string, std::string>; // name and triplet
+
+		struct StatusPackage
+		{
+			std::string version;
+			std::map<std::string, std::string> depends; // by feature
+		};
+
+		using Fields = std::map<std::string_view, std::string_view>;
+
+		// One paragraph per package or feature; a later one replaces an earlier one.
+		void ApplyParagraph(std::map<PackageKey, StatusPackage>& packages, Fields& fields)
+		{
+			const PackageKey key{ fields["Package"], fields["Architecture"] };
+			const std::string feature{ fields["Feature"] };
+			if (fields["Status"] == "install ok installed")
+			{
+				auto& package = packages[key];
+				package.depends[feature] = fields["Depends"];
+				if (feature.empty())
+				{
+					package.version = fields["Version"];
+					if (!fields["Port-Version"].empty())
+					{
+						package.version += "#" + std::string{ fields["Port-Version"] };
+					}
+				}
+			}
+			else if (!fields["Status"].empty())
+			{
+				if (feature.empty())
+				{
+					packages.erase(key);
+				}
+				else if (const auto found = packages.find(key); found != packages.end())
+				{
+					found->second.depends.erase(feature);
+				}
+			}
+			fields.clear();
+		}
+
+		std::map<PackageKey, StatusPackage> ReadStatus(const std::string_view status)
+		{
+			std::map<PackageKey, StatusPackage> packages;
+			Fields fields;
+			for (const auto line : SplitLines(status))
+			{
+				const auto colon = line.find(": ");
+				if (Trim(line).empty())
+				{
+					ApplyParagraph(packages, fields);
+				}
+				else if (colon != std::string_view::npos)
+				{
+					fields[line.substr(0, colon)] = Trim(line.substr(colon + 2));
+				}
+			}
+			ApplyParagraph(packages, fields);
+			return packages;
+		}
+
+		// "name, other[feature]:triplet (platform)"
+		std::vector<PackageKey> ParseDepends(const std::string_view depends, const std::string_view ownTriplet)
+		{
+			std::vector<PackageKey> found;
+			for (std::size_t start = 0, end = 0; start < depends.size(); start = end + 1)
+			{
+				auto depth = 0;
+				for (end = start; (end < depends.size()) && ((depends[end] != ',') || (depth > 0)); ++end)
+				{
+					depth += (depends[end] == '[') ? 1 : 0;
+					depth -= (depends[end] == ']') ? 1 : 0;
+				}
+				const auto entry = Trim(depends.substr(start, end - start));
+				const auto colon = entry.rfind(':');
+				found.emplace_back(
+				    entry.substr(0, entry.find_first_of("[: (")),
+				    (colon == std::string_view::npos) ? ownTriplet : entry.substr(colon + 1));
+			}
+			return found;
+		}
+
 		bool HasNothingToInstall(const PrepareRequest& request)
 		{
 			const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
@@ -661,6 +744,100 @@ namespace anpcx
 			}
 		}
 		return targets;
+	}
+
+	DependencyGraph
+	ParseVcpkgStatus(const std::string_view status, const std::string_view triplet, const std::span<const std::string> direct)
+	{
+		const auto packages = ReadStatus(status);
+		DependencyGraph graph{ .nodes = { DependencyNode{} } };
+		std::map<PackageKey, std::size_t> indexes;
+		for (const auto& [key, package] : packages)
+		{
+			indexes.emplace(key, graph.nodes.size());
+			graph.nodes.push_back({ .name = key.first, .version = package.version, .isBuildTool = key.second != triplet });
+		}
+		std::vector<bool> isRequired(graph.nodes.size());
+		for (const auto& [key, package] : packages)
+		{
+			std::set<std::size_t> found;
+			for (const auto& [feature, depends] : package.depends)
+			{
+				for (const auto& dependency : ParseDepends(depends, key.second))
+				{
+					const auto index = indexes.find(dependency);
+					// A feature depends on its own port; that is not an edge.
+					if ((index != indexes.end()) && (index->first != key))
+					{
+						found.insert(index->second);
+					}
+				}
+			}
+			auto& node = graph.nodes[indexes.at(key)];
+			node.dependencies.assign(found.begin(), found.end());
+			for (const auto& [feature, depends] : package.depends)
+			{
+				if (!feature.empty())
+				{
+					node.features.push_back(feature);
+				}
+			}
+			for (const auto index : found) { isRequired[index] = true; }
+		}
+		// The manifest's names, and whatever nothing else asked for, such as what a feature of the project added.
+		for (const auto& [key, index] : indexes)
+		{
+			if (!isRequired[index] || ((key.second == triplet) && std::ranges::contains(direct, key.first)))
+			{
+				graph.nodes.front().dependencies.push_back(index);
+			}
+		}
+		return graph;
+	}
+
+	Result<std::optional<DependencyGraph>> VcpkgProvider::Graph(const SyncRequest& request)
+	{
+		if (HasNothingToInstall(request))
+		{
+			return std::optional<DependencyGraph>{};
+		}
+		// vcpkg says what it resolved only by installing it.
+		fs::path installed;
+		std::vector<std::string> direct;
+		ANPCX_TRY(tool, FindTool(request));
+		if (const auto* const native = std::get_if<NativeManifest>(&request.source))
+		{
+			ANPCX_TRY(synced, Sync(request));
+			static_cast<void>(synced);
+			installed = request.buildDirectory / "vcpkg_installed";
+			const auto manifest = Json::parse(ReadFile(native->file).value_or(""), nullptr, false, true);
+			for (const auto& dependency : manifest.is_object() ? manifest.value("dependencies", Json::array()) : Json::array())
+			{
+				if (dependency.is_string())
+				{
+					direct.push_back(dependency.get<std::string>());
+				}
+				else if (dependency.is_object())
+				{
+					direct.push_back(dependency.value("name", ""));
+				}
+			}
+		}
+		else
+		{
+			ANPCX_TRY(environment, InstallDeclared(request, tool));
+			installed = environment.directory;
+			for (const auto& package : std::get<DeclaredRequirements>(request.source).packages)
+			{
+				direct.push_back(package.name);
+			}
+		}
+		const auto status = ReadFile(installed / "vcpkg/status");
+		if (!status)
+		{
+			return Fail("vcpkg left no record of what it installed in " + installed.string());
+		}
+		return std::optional{ ParseVcpkgStatus(*status, tool.triplet, direct) };
 	}
 
 	Result<PackageEnvironment> VcpkgProvider::Prepare(const PrepareRequest& request)

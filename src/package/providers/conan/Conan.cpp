@@ -3,6 +3,7 @@
 #include <artifact/Cache.h>
 #include <core/Hash.h>
 #include <package/providers/conan/Conflict.h>
+#include <package/providers/conan/Graph.h>
 #include <platform/FileSystem.h>
 #include <platform/Host.h>
 #include <platform/Process.h>
@@ -304,6 +305,39 @@ namespace anpcx
 			return stamps;
 		}
 
+		Json ToJson(const DependencyGraph& graph)
+		{
+			auto nodes = Json::array();
+			for (const auto& [name, version, isBuildTool, dependencies, features, source] : graph.nodes)
+			{
+				nodes.push_back({ name, version, isBuildTool, dependencies, features, source });
+			}
+			return nodes;
+		}
+
+		// The graph an environment was installed from; empty when there is no usable one.
+		std::optional<DependencyGraph> LoadGraph(const fs::path& stampFile)
+		try
+		{
+			const auto stamp = Json::parse(ReadFile(stampFile).value_or(""), nullptr, false);
+			DependencyGraph graph;
+			for (const auto& node : stamp.at("graph"))
+			{
+				graph.nodes.push_back(
+				    { .name = node.at(0),
+				      .version = node.at(1),
+				      .isBuildTool = node.at(2),
+				      .dependencies = node.at(3),
+				      .features = node.at(4),
+				      .source = node.at(5) });
+			}
+			return graph.nodes.empty() ? std::nullopt : std::optional{ std::move(graph) };
+		}
+		catch (const Json::exception&) // a damaged record is a cache miss
+		{
+			return std::nullopt;
+		}
+
 		// A finished environment, if all of it is still as it was installed.
 		std::optional<Installed> Load(const fs::path& stampFile)
 		try
@@ -552,7 +586,10 @@ namespace anpcx
 			Json direct = Json::array();
 			for (const auto& target : dependencies.direct) { direct.push_back({ target.findName, target.target }); }
 			Installed installed{ .dependencies = dependencies, .lock = ReadFile(request.output / "conan.lock").value_or("") };
+			// A graph that cannot be read only means `tree` asks Conan again.
+			const auto resolved = ParseConanGraph(output);
 			const Json description{ { "toolchain", dependencies.toolchain.string() },
+				                    { "graph", resolved ? ToJson(*resolved) : Json::array() },
 				                    { "makeDependencies", dependencies.makeDependencies.string() },
 				                    { "folders", folders },
 				                    { "stamps", Stamps(dependencies, folders) },
@@ -710,6 +747,22 @@ namespace anpcx
 			return environment;
 		}
 
+		// Asks Conan for the graph, with what an install would be given. Nothing is downloaded or built.
+		Result<DependencyGraph> QueryGraph(const Job& request, const fs::path& conan)
+		{
+			std::string output;
+			ANPCX_TRY(conanCache, FileLock::Acquire(ConanLock()));
+			static_cast<void>(conanCache); // held to the end of the scope
+			ANPCX_CHECK(ResolveConflicts(request, conan, true, "conan graph info", [&](const bool /*isRetry*/) {
+				std::vector<std::string> arguments{ conan.string(), "graph", "info", request.recipe.string(), "--format=json" };
+				AppendSettings(arguments, request);
+				AppendLockfile(arguments, request, request.lockPolicy == LockPolicy::Update);
+				output.clear();
+				return Run({ .arguments = arguments, .capture = &output });
+			}));
+			return ParseConanGraph(output);
+		}
+
 		// The conanfile to install, written here for declared requirements; empty with nothing to install.
 		Result<Job> MakeJob(const PrepareRequest& request)
 		{
@@ -732,12 +785,15 @@ namespace anpcx
 			return job;
 		}
 
-		Result<PackageEnvironment> Resolve(const Job& request)
+		// What Conan is asked with: the program and the recipe's text.
+		struct Checked
 		{
-			if (request.recipe.empty())
-			{
-				return PackageEnvironment{};
-			}
+			fs::path conan;
+			std::string recipe;
+		};
+
+		Result<Checked> CheckJob(const Job& request)
+		{
 			ANPCX_TRY(conan, FindConan(request));
 			ANPCX_CHECK(CheckLockfile(request.lockfile));
 			if ((request.lockPolicy == LockPolicy::Locked) && !fs::exists(request.lockfile))
@@ -749,14 +805,25 @@ namespace anpcx
 			{
 				return Fail("cannot read " + request.recipe.string());
 			}
-			if (IsShareable(request, *recipe))
+			return Checked{ .conan = conan, .recipe = *recipe };
+		}
+
+		Result<PackageEnvironment> Resolve(const Job& request)
+		{
+			if (request.recipe.empty())
 			{
-				ANPCX_TRY(files, InstallShared(request, *recipe, conan));
+				return PackageEnvironment{};
+			}
+			ANPCX_TRY(checked, CheckJob(request));
+			const auto& [conan, recipe] = checked;
+			if (IsShareable(request, recipe))
+			{
+				ANPCX_TRY(files, InstallShared(request, recipe, conan));
 				return ToEnvironment(request, files);
 			}
 			std::error_code error;
 			fs::create_directories(request.output, error);
-			ANPCX_TRY(installed, Install(request, *recipe, conan, request.output / "anpcx-deps.json"));
+			ANPCX_TRY(installed, Install(request, recipe, conan, request.output / "anpcx-deps.json"));
 			ANPCX_TRY(files, Publish(request, installed));
 			return ToEnvironment(request, files);
 		}
@@ -840,6 +907,27 @@ namespace anpcx
 		}
 		ANPCX_CHECK(LockDependencies(request));
 		return std::optional{ LockResult{ .lockfile = job.lockfile } };
+	}
+
+	Result<std::optional<DependencyGraph>> ConanProvider::Graph(const SyncRequest& request)
+	{
+		ANPCX_TRY(job, MakeJob(request));
+		if (job.recipe.empty())
+		{
+			return std::optional<DependencyGraph>{};
+		}
+		ANPCX_TRY(checked, CheckJob(job));
+		// An environment that would be reused already holds the graph the build uses.
+		if ((job.reuse == ReusePolicy::Reuse) && IsShareable(job, checked.recipe))
+		{
+			const auto stamp = CacheRoot() / "envs" / (InputKey(job, checked.recipe, checked.conan) + ".json");
+			if (auto known = Load(stamp) ? LoadGraph(stamp) : std::nullopt)
+			{
+				return known;
+			}
+		}
+		ANPCX_TRY(graph, QueryGraph(job, checked.conan));
+		return std::optional{ std::move(graph) };
 	}
 
 	bool ConanProvider::IsAvailable()

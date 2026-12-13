@@ -485,3 +485,28 @@ TEST_F(Declared, GivenExactResolutionWhenADependencyLeavesAChoiceThenVcpkgIsNotR
 	ASSERT_FALSE(anpcx::VcpkgProvider::Sync(request).has_value());
 	EXPECT_EQ(CallCount(), 0);
 }
+
+TEST(VcpkgStatus, GivenInstalledPackagesWhenReadThenFeaturesAndHostToolsAreResolved)
+{
+	// Given
+	const auto* const status = "Package: png\nVersion: 1.6\nPort-Version: 1\nDepends: tool:x64-linux, zlib (linux)\n"
+	                           "Architecture: arm64-osx\nStatus: install ok installed\n\n"
+	                           "Package: png\nFeature: apng\nDepends: png[core, extra]:arm64-osx, extra[a,b]\n"
+	                           "Architecture: arm64-osx\nStatus: install ok installed\n\n"
+	                           "Package: zlib\nVersion: 1.3\nArchitecture: arm64-osx\nStatus: install ok installed\n\n"
+	                           "Package: extra\nVersion: 2\nArchitecture: arm64-osx\nStatus: install ok installed\n\n"
+	                           "Package: tool\nVersion: 3\nArchitecture: x64-linux\nStatus: install ok installed\n\n"
+	                           "Package: gone\nVersion: 4\nArchitecture: arm64-osx\nStatus: install ok installed\n\n"
+	                           "Package: gone\nArchitecture: arm64-osx\nStatus: purge ok not-installed\n";
+	const std::vector<std::string> direct{ "png" };
+
+	// When
+	const auto graph = anpcx::ParseVcpkgStatus(status, "arm64-osx", direct);
+
+	// Then
+	ASSERT_EQ(graph.nodes.size(), 5); // the project, extra, png, tool, zlib
+	EXPECT_EQ(graph.nodes[0].dependencies, (std::vector<std::size_t>{ 2 }));
+	EXPECT_EQ(graph.nodes[2].version, "1.6#1");
+	EXPECT_EQ(graph.nodes[2].dependencies, (std::vector<std::size_t>{ 1, 3, 4 }));
+	EXPECT_TRUE(graph.nodes[3].isBuildTool);
+}
