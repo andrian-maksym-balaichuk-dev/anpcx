@@ -128,3 +128,25 @@ TEST_F(FileSystem, GivenTwoLocksWhenOneIsMovedIntoTheOtherThenItStaysHeldOnce)
 	// Then
 	EXPECT_TRUE(first.has_value());
 }
+
+TEST_F(FileSystem, GivenAMarkedFileWhenItGrowsOrIsRewrittenThenOnlyAppendedBytesAreRead)
+{
+	// Given
+	const auto log = File("steps.log", "one\n");
+	const auto mark = anpcx::MarkEnd(log);
+	const auto absent = anpcx::MarkEnd(Root() / "none");
+
+	// When
+	File("steps.log", "one\ntwo\n");
+	const auto grown = anpcx::ReadAppended(log, mark);
+	const auto created = anpcx::ReadAppended(log, absent);
+	File("steps.log", "new\n");
+	const auto rewritten = anpcx::ReadAppended(log, mark);
+
+	// Then
+	EXPECT_EQ(grown, "two\n");
+	EXPECT_EQ(created, "one\ntwo\n");
+	EXPECT_FALSE(rewritten.has_value());
+	EXPECT_EQ(anpcx::ReadAppended(Root() / "none", absent), "");
+	EXPECT_FALSE(anpcx::ReadAppended(Root() / "none", mark).has_value());
+}

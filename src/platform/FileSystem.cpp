@@ -2,6 +2,7 @@
 
 #include <platform/Native.h>
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iterator>
@@ -19,6 +20,47 @@ namespace anpcx
 			return std::nullopt;
 		}
 		return std::string{ std::istreambuf_iterator<char>{ input }, {} };
+	}
+
+	namespace
+	{
+		// Longer than a line of any log anpcx follows.
+		constexpr std::uintmax_t MarkedBytes{ 256 };
+
+		std::string ReadFrom(std::ifstream& input, const std::uintmax_t offset)
+		{
+			input.seekg(static_cast<std::streamoff>(offset));
+			return { std::istreambuf_iterator<char>{ input }, {} };
+		}
+	}
+
+	FileMark MarkEnd(const fs::path& path)
+	{
+		std::error_code error;
+		const auto size = fs::file_size(path, error);
+		std::ifstream input{ path, std::ios::binary };
+		if (error || !input)
+		{
+			return {};
+		}
+		auto tail = ReadFrom(input, size - std::min(size, MarkedBytes));
+		return { .size = size, .tail = std::move(tail) };
+	}
+
+	std::optional<std::string> ReadAppended(const fs::path& path, const FileMark& mark)
+	{
+		std::ifstream input{ path, std::ios::binary };
+		if (!input)
+		{
+			return (mark.size == 0) ? std::optional{ std::string{} } : std::nullopt;
+		}
+		auto rest = ReadFrom(input, mark.size - mark.tail.size());
+		if (!rest.starts_with(mark.tail))
+		{
+			return std::nullopt;
+		}
+		rest.erase(0, mark.tail.size());
+		return rest;
 	}
 
 	Result<> WriteFile(const fs::path& path, const std::string_view content)

@@ -3,6 +3,7 @@
 #include <core/Result.h>
 #include <platform/FileLock.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -17,6 +18,32 @@ namespace anpcx
 	 * @return Its contents; empty when it cannot be read.
 	 */
 	[[nodiscard]] std::optional<std::string> ReadFile(const std::filesystem::path& path);
+
+	/**
+	 * @brief Where a growing file ended.
+	 */
+	struct FileMark
+	{
+		std::uintmax_t size{ 0 };
+		std::string tail; /**< its last bytes */
+	};
+
+	/**
+	 * @brief Notes the end of a file without reading the rest.
+	 *
+	 * @param path The file; an absent one counts as empty.
+	 * @return The mark.
+	 */
+	[[nodiscard]] FileMark MarkEnd(const std::filesystem::path& path);
+
+	/**
+	 * @brief Reads what was appended to a file.
+	 *
+	 * @param path The file.
+	 * @param mark Its earlier end.
+	 * @return The new part; empty optional when the file was rewritten instead.
+	 */
+	[[nodiscard]] std::optional<std::string> ReadAppended(const std::filesystem::path& path, const FileMark& mark);
 
 	/**
 	 * @brief Writes atomically; leaves the file and its time alone when the content already matches.

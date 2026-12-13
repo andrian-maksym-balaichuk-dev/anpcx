@@ -554,7 +554,7 @@ namespace anpcx
 			}
 			const auto isLogged = (generator != nullptr) && (generator->steps != nullptr);
 			const auto stepLog = session.directory / (isLogged ? generator->log : std::string_view{});
-			const auto before = isLogged ? ReadFile(stepLog).value_or("") : std::string{};
+			const auto mark = isLogged ? MarkEnd(stepLog) : FileMark{};
 			const auto start = Clock::now();
 			ANPCX_TRY(
 			    code,
@@ -568,7 +568,11 @@ namespace anpcx
 			}
 			if (isLogged)
 			{
-				report.steps = generator->steps(before, ReadFile(stepLog).value_or(""));
+				// shortcut: the build in which Ninja compacts its log reports no steps; keep the old log to diff if it matters.
+				if (const auto appended = ReadAppended(stepLog, mark))
+				{
+					report.steps = generator->steps("", *appended);
+				}
 			}
 			if (isMeasured)
 			{
