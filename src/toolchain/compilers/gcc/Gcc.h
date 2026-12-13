@@ -26,7 +26,10 @@ namespace anpcx
 		[[nodiscard]] static consteval CompilerEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 2> Executables{ "g++", "c++" };
-			CompilerEntry entry{ .identifies = &Identifies, .compile = &GnuCompile, .link = &GnuLink, .headers = &ParseDependencyFile };
+			static constexpr std::array<std::string_view, 1> CExecutables{ "gcc" };
+			CompilerEntry entry{
+				.cExecutables = CExecutables, .identifies = &Identifies, .compile = &GnuCompile, .link = &GnuLink, .headers = &ParseDependencyFile
+			};
 			entry.descriptor.id = { "gcc" };
 			entry.descriptor.name = "GCC";
 			entry.descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Partial };

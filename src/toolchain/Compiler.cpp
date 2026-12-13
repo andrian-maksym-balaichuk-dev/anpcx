@@ -49,6 +49,15 @@ namespace anpcx
 
 	Result<CompilerAnswer> CompilerMacros(const std::filesystem::path& compiler, const Language language)
 	{
+		// cl warns about every GNU option, so a name that says what it is saves the question.
+		const auto stem = compiler.stem();
+		if ((stem == "cl") || (stem == "clang-cl"))
+		{
+			if (auto macros = AskCl(compiler, language); !macros.empty())
+			{
+				return CompilerAnswer{ .driver = CompilerDriver::Cl, .macros = std::move(macros) };
+			}
+		}
 		CompilerAnswer answer;
 		const auto* const name = (language == Language::C) ? "c" : "c++";
 		ANPCX_TRY(

@@ -38,9 +38,12 @@ namespace anpcx
 		[[nodiscard]] static consteval CompilerEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "cl" };
-			CompilerEntry entry{
-				.driver = CompilerDriver::Cl, .identifies = &Identifies, .compile = &Compile, .link = &ClLink, .headers = &ParseSourceDependencies
-			};
+			CompilerEntry entry{ .cExecutables = Executables,
+				                 .driver = CompilerDriver::Cl,
+				                 .identifies = &Identifies,
+				                 .compile = &Compile,
+				                 .link = &ClLink,
+				                 .headers = &ParseSourceDependencies };
 			entry.descriptor.id = { "msvc" };
 			entry.descriptor.name = "MSVC";
 			entry.descriptor.support = { .windows = SupportLevel::Partial };

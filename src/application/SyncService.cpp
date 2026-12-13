@@ -32,12 +32,6 @@ namespace anpcx
 			const auto isSync = command == DependencyCommand::Sync;
 			if ((isSync && (provider->sync == nullptr)) || (!isSync && (provider->lock == nullptr)))
 			{
-				// A detected one is simply left to the build.
-				if (isSync && options.components.provider.empty())
-				{
-					plan.provider = nullptr;
-					return Resolution{ .plan = std::move(plan) };
-				}
 				const auto* const verb = isSync ? "sync" : "lock";
 				return Fail(
 				    std::string{ provider->descriptor.name } + " installs during `anpcx build`; `" + verb + "` is not implemented for it",

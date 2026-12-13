@@ -38,7 +38,7 @@ namespace anpcx
 			SystemDescriptor descriptor;
 			descriptor.id = { "cmake" };
 			descriptor.name = "CMake";
-			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
+			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
 			descriptor.markers = Markers;
 			descriptor.generators = Generators;

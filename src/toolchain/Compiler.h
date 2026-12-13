@@ -7,6 +7,7 @@
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -52,7 +53,8 @@ namespace anpcx
 	 */
 	struct CompilerEntry
 	{
-		Descriptor<CompilerId> descriptor; /**< `executables` are the names it is looked for under */
+		Descriptor<CompilerId> descriptor;              /**< `executables` are the names it is looked for under */
+		std::span<const std::string_view> cExecutables; /**< the same for C, which some compile only under another name */
 		CompilerDriver driver{ CompilerDriver::Gnu };
 		/**
 		 * @brief Whether a compiler is this one.
@@ -100,7 +102,10 @@ namespace anpcx
 	 */
 	template <Compiler T> [[nodiscard]] consteval CompilerEntry RegisterCompiler()
 	{
-		return T::Entry();
+		constexpr auto Entry = T::Entry();
+		static_assert((Entry.identifies != nullptr) && (Entry.compile != nullptr) && (Entry.link != nullptr) && (Entry.headers != nullptr), "a compiler needs every operation");
+		static_assert(!Entry.descriptor.executables.empty() && !Entry.cExecutables.empty(), "a compiler needs names to be found by");
+		return Entry;
 	}
 
 	/**

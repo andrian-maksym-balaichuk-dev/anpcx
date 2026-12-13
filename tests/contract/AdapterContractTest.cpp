@@ -143,7 +143,7 @@ TEST_P(ProviderContract, GivenNothingToInstallWhenPreparedThenTheEnvironmentIsEm
 
 TEST_P(ProviderContract, GivenAMissingOperationWhenAskedForThenSaysSo)
 {
-	if (Provider().lock != nullptr)
+	if ((Provider().lock != nullptr) && (Provider().sync != nullptr))
 	{
 		GTEST_SKIP() << "supports every operation";
 	}
@@ -154,10 +154,19 @@ TEST_P(ProviderContract, GivenAMissingOperationWhenAskedForThenSaysSo)
 	// When
 	const auto locked = anpcx::LockProject(
 	    All(), project, { .components = { .provider = std::string{ Provider().descriptor.id.value } } }, anpcx::PinPolicy::Keep);
+	const auto synced = anpcx::SynchronizeProject(All(), project, {}); // detected, not named
 
 	// Then
-	ASSERT_FALSE(locked.has_value());
-	EXPECT_EQ(locked.error().kind, anpcx::ErrorKind::NotImplemented);
+	if (Provider().lock == nullptr)
+	{
+		ASSERT_FALSE(locked.has_value());
+		EXPECT_EQ(locked.error().kind, anpcx::ErrorKind::NotImplemented);
+	}
+	if (Provider().sync == nullptr)
+	{
+		ASSERT_FALSE(synced.has_value());
+		EXPECT_EQ(synced.error().kind, anpcx::ErrorKind::NotImplemented);
+	}
 }
 
 TEST_P(ProviderContract, GivenABackendItCannotFeedWhenNamedThenRefuses)

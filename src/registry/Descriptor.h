@@ -1,8 +1,10 @@
 #pragma once
 
 #include <core/EnumSet.h>
+#include <platform/Host.h>
 #include <registry/ComponentId.h>
 
+#include <cassert>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -29,6 +31,24 @@ namespace anpcx
 		SupportLevel macOS{ SupportLevel::Unsupported };
 		SupportLevel windows{ SupportLevel::Unsupported };
 	};
+
+	/**
+	 * @brief Picks the support on one host.
+	 *
+	 * @param host The host.
+	 * @param support The support on every host.
+	 * @return Its level there.
+	 */
+	[[nodiscard]] constexpr SupportLevel SupportOn(const HostOS host, const HostSupport& support)
+	{
+		switch (host)
+		{
+		case HostOS::Linux: return support.linuxHost;
+		case HostOS::MacOS: return support.macOS;
+		case HostOS::Windows: return support.windows;
+		default: assert(false); return SupportLevel::Unsupported;
+		}
+	}
 
 	/**
 	 * @brief What every registered component says about itself.

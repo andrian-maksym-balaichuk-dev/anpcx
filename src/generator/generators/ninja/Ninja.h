@@ -23,7 +23,7 @@ namespace anpcx
 			GeneratorDescriptor descriptor;
 			descriptor.id = { "ninja" };
 			descriptor.name = "Ninja";
-			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
+			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
 			descriptor.traits = { GeneratorTrait::ParallelByDefault };
 			return descriptor;
@@ -54,7 +54,7 @@ namespace anpcx
 			GeneratorDescriptor descriptor;
 			descriptor.id = { "ninja-multi" };
 			descriptor.name = "Ninja Multi-Config";
-			descriptor.support = { .linuxHost = SupportLevel::Delegated, .macOS = SupportLevel::Delegated };
+			descriptor.support = { .linuxHost = SupportLevel::Delegated, .macOS = SupportLevel::Delegated, .windows = SupportLevel::Delegated };
 			descriptor.executables = Executables;
 			descriptor.traits = { GeneratorTrait::ParallelByDefault, GeneratorTrait::MultiConfiguration };
 			return descriptor;

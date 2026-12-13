@@ -24,7 +24,7 @@ namespace anpcx
 			SystemDescriptor descriptor;
 			descriptor.id = { "meson" };
 			descriptor.name = "Meson";
-			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
+			descriptor.support = { .linuxHost = SupportLevel::Partial, .macOS = SupportLevel::Partial, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
 			descriptor.markers = Markers;
 			descriptor.generators = Generators;

@@ -32,7 +32,7 @@ namespace anpcx
 				              .read = &Read };
 			entry.descriptor.id = { "ccache" };
 			entry.descriptor.name = "ccache";
-			entry.descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
+			entry.descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full, .windows = SupportLevel::Partial };
 			entry.descriptor.executables = Executables;
 			return entry;
 		}

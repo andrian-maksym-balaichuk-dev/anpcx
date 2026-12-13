@@ -23,7 +23,8 @@ namespace anpcx
 	 * @param components The registry.
 	 * @param project The project.
 	 * @param options What the user asked for.
-	 * @return What was installed; empty when anpcx manages no dependencies here.
+	 * @return What was installed; empty when the project has no dependencies anpcx manages, and an error when its
+	 *         provider cannot install them without a build.
 	 */
 	[[nodiscard]] Result<std::optional<Synchronized>>
 	SynchronizeProject(const Components& components, const Project& project, const BuildOptions& options);

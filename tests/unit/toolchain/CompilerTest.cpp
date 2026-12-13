@@ -3,6 +3,7 @@
 #include <application/Planner.h>
 #include <application/SupportService.h>
 #include <composition/Registry.h>
+#include <platform/Host.h>
 #include <toolchain/drivers/gnu/GnuDriver.h>
 #include <toolchain/drivers/msvc/MsvcDriver.h>
 
@@ -163,6 +164,35 @@ TEST_F(Compilers, GivenACompilerThatOnlyPreprocessesWhenPlannedThenItIsMsvc)
 	// Then
 	ASSERT_TRUE(plan.has_value()) << plan.error().message;
 	EXPECT_EQ(plan->compiler.entry->descriptor.id.value, "msvc");
+}
+
+TEST_F(Compilers, GivenNoDefaultNameWhenPlannedThenARegisteredCompilerIsFound)
+{
+	// Given
+	SetEnvironment("CC", std::nullopt);
+	SetEnvironment("CXX", std::nullopt);
+	Hide({ "cc", "c++", "gcc", "g++", "clang", "clang++", "cl", "clang-cl" });
+	const auto none = Plan();
+	const auto file = File("main.c", "");
+	const auto isWindows = anpcx::CurrentHost() == anpcx::HostOS::Windows;
+	const auto clangCl = Tool("clang-cl", "echo 'anpcx_msvc 1940'\necho 'anpcx_clang 1'\n");
+	const auto gcc = Tool("gcc", "echo '#define __GNUC__ 14'\n");
+	const auto gxx = Tool("g++", "echo '#define __GNUC__ 14'\n");
+
+	// When
+	const auto found = Plan();
+	const auto foundForC = anpcx::MakeFilePlan(anpcx::DefaultComponents(), { .file = file }, {});
+	SetEnvironment("CXX", "anpcx-no-such-compiler");
+	const auto named = Plan();
+
+	// Then
+	ASSERT_FALSE(none.has_value());
+	EXPECT_TRUE(none.error().message.contains("not found"));
+	ASSERT_TRUE(found.has_value()) << found.error().message;
+	EXPECT_EQ(found->compiler.program, isWindows ? clangCl : gxx) << "clang-cl links on Windows only";
+	ASSERT_TRUE(foundForC.has_value()) << foundForC.error().message;
+	EXPECT_EQ(foundForC->compiler.program, isWindows ? clangCl : gcc);
+	EXPECT_FALSE(named.has_value()) << "a compiler the user named is never replaced";
 }
 
 TEST(ClDriver, GivenGnuSpelledFlagsWhenTheCommandsAreMadeThenTheyAreTranslated)

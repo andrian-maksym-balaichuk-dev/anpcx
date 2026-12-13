@@ -38,7 +38,8 @@ namespace anpcx
 		[[nodiscard]] static consteval CompilerEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "clang-cl" };
-			CompilerEntry entry{ .driver = CompilerDriver::Cl,
+			CompilerEntry entry{ .cExecutables = Executables,
+				                 .driver = CompilerDriver::Cl,
 				                 .identifies = &Identifies,
 				                 .compile = &Compile,
 				                 .link = &ClLink,

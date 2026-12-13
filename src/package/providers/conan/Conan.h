@@ -47,7 +47,7 @@ namespace anpcx
 			ProviderDescriptor descriptor;
 			descriptor.id = { "conan" };
 			descriptor.name = "Conan";
-			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
+			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
 			descriptor.markers = Markers;
 			descriptor.manifestName = "conanfile or anpcx.toml";

@@ -115,23 +115,16 @@ namespace anpcx
 		Result<CompilerSelection> FindCompiler(const Components& components, const fs::path& source)
 		{
 			const auto language = (source.extension() == ".c") ? Language::C : Language::Cxx;
-			auto name = GetEnvironment((language == Language::C) ? "CC" : "CXX");
-			if (name.empty())
+			const auto names = CompilerNames(components, language);
+			for (const auto& name : names)
 			{
-				name = (language == Language::C) ? "cc" : "c++";
+				if (auto program = Which(name))
+				{
+					ANPCX_TRY(entry, IdentifyCompiler(components, *program, language));
+					return CompilerSelection{ .entry = entry, .program = std::move(*program) };
+				}
 			}
-			auto program = Which(name);
-			// A Visual Studio prompt has `cl` and no `c++`.
-			if (!program && (CurrentHost() == HostOS::Windows) && ((name == "cc") || (name == "c++")))
-			{
-				program = Which("cl");
-			}
-			if (!program)
-			{
-				return Fail("compiler not found: " + name);
-			}
-			ANPCX_TRY(entry, IdentifyCompiler(components, *program, language));
-			return CompilerSelection{ .entry = entry, .program = std::move(*program) };
+			return Fail("compiler not found: " + names.front());
 		}
 
 		std::optional<RegisteredGenerator> Installed(const Components& components, const GeneratorBinding& binding)
@@ -490,6 +483,27 @@ namespace anpcx
 		}
 		plan.options.configuration.isTypeInferred = options.configuration.buildType == BuildType::Default;
 		return plan;
+	}
+
+	std::vector<std::string> CompilerNames(const Components& components, const Language language)
+	{
+		const auto isC = language == Language::C;
+		if (const auto chosen = GetEnvironment(isC ? "CC" : "CXX"); !chosen.empty())
+		{
+			return { chosen };
+		}
+		std::vector<std::string> names{ isC ? "cc" : "c++" };
+		for (const auto& compiler : components.compilers)
+		{
+			// LLVM installs a clang-cl everywhere, but it cannot link without Windows.
+			if (SupportOn(CurrentHost(), compiler.descriptor.support) == SupportLevel::Unsupported)
+			{
+				continue;
+			}
+			const auto own = isC ? compiler.cExecutables : compiler.descriptor.executables;
+			names.insert(names.end(), own.begin(), own.end());
+		}
+		return names;
 	}
 
 	Result<BuildPlan> MakePlan(const Components& components, const Project& project, const BuildOptions& options)

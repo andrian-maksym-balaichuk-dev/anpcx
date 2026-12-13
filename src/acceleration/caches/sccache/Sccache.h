@@ -20,7 +20,7 @@ namespace anpcx
 			CacheEntry entry;
 			entry.descriptor.id = { "sccache" };
 			entry.descriptor.name = "sccache";
-			entry.descriptor.support = { .linuxHost = SupportLevel::Partial, .macOS = SupportLevel::Partial };
+			entry.descriptor.support = { .linuxHost = SupportLevel::Partial, .macOS = SupportLevel::Partial, .windows = SupportLevel::Partial };
 			entry.descriptor.executables = Executables;
 			return entry;
 		}

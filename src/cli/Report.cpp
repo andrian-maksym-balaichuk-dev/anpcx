@@ -131,10 +131,9 @@ namespace anpcx
 			std::println("{}:", title);
 			for (const auto& component : components)
 			{
-				const auto host = (CurrentHost() == HostOS::MacOS) ? component.support.macOS : component.support.linuxHost;
 				std::println(
-				    "  {:12} {:13} {:10} {}{}", component.id, ToString(component.availability), ToString(host),
-				    Joined(component.features),
+				    "  {:12} {:13} {:10} {}{}", component.id, ToString(component.availability),
+				    ToString(SupportOn(CurrentHost(), component.support)), Joined(component.features),
 				    component.worksWith.empty() ? std::string{} : "; with " + Joined(component.worksWith));
 			}
 		}

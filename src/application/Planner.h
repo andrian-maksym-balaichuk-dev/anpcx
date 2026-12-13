@@ -103,6 +103,15 @@ namespace anpcx
 	[[nodiscard]] Result<BuildPlan> MakePlan(const Components& components, const Project& project, const BuildOptions& options);
 
 	/**
+	 * @brief The names a compiler is looked for under, the preferred first.
+	 *
+	 * @param components The registry.
+	 * @param language What it compiles.
+	 * @return Only CC or CXX when set; else the system's default name and those of the registered compilers.
+	 */
+	[[nodiscard]] std::vector<std::string> CompilerNames(const Components& components, Language language);
+
+	/**
 	 * @brief The plan for one source file.
 	 *
 	 * @param components The registry.

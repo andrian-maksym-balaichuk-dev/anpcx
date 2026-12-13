@@ -18,7 +18,7 @@ namespace anpcx
 			SystemDescriptor descriptor;
 			descriptor.id = { "direct" };
 			descriptor.name = "direct compilation";
-			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full };
+			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full, .windows = SupportLevel::Partial };
 			descriptor.consumes = IntegrationKind::CompilerFlags;
 			descriptor.traits = { SystemTrait::SingleFile };
 			return descriptor;

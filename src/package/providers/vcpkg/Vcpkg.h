@@ -31,7 +31,7 @@ namespace anpcx
 			ProviderDescriptor descriptor;
 			descriptor.id = { "vcpkg" };
 			descriptor.name = "vcpkg";
-			descriptor.support = { .linuxHost = SupportLevel::Partial, .macOS = SupportLevel::Partial };
+			descriptor.support = { .linuxHost = SupportLevel::Partial, .macOS = SupportLevel::Partial, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
 			descriptor.markers = Markers;
 			descriptor.manifestName = "vcpkg.json";
