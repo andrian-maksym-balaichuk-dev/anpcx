@@ -1,11 +1,14 @@
 #include <cli/Commands.h>
 #include <cli/Report.h>
+#include <cli/ToolCommands.h>
 
 #include <application/BuildService.h>
 #include <application/InspectService.h>
+#include <application/ManagedTools.h>
 #include <application/Planner.h>
 #include <application/SupportService.h>
 #include <application/SyncService.h>
+#include <application/ToolchainService.h>
 #include <artifact/Cache.h>
 #include <composition/Registry.h>
 #include <platform/Environment.h>
@@ -44,13 +47,24 @@ namespace anpcx
 			Test,
 			Profile,
 			Plan,
-			Support
+			Support,
+			Tree,
+			Why,
+			Bench,
+			Optimize,
+			Toolchain,
+			Self
 		};
 
 		namespace fs = std::filesystem;
 		using Json = nlohmann::json;
 
 		constexpr double BytesPerMib{ 1048576.0 };
+#ifdef _WIN32
+		constexpr char PathListSeparator{ ';' };
+#else
+		constexpr char PathListSeparator{ ':' };
+#endif
 
 		constexpr std::string_view Help{ R"(anpcx - fast, zero-migration driver for C and C++ builds
 
@@ -63,11 +77,22 @@ usage: anpcx <command> [options]
   add <pkg[@version]>    add a dependency and install it    (anpcx projects)
   remove <pkg>           remove a dependency                (anpcx projects)
   sync                   install dependencies
+  tree                   show the dependency graph (--depth <n>, --invert, --package <name>)
+  why <pkg>              show what requires a package
+  why --rebuild          why a build would configure or compile; also --provider, --system,
+                         --generator, --compiler, --configuration, --cache
   lock | update          write anpcx.lock, keeping | re-resolving versions
   build                  configure if needed, then build
   run [file.cpp] [-- args]   build and run a target or a single file
   test                   build, then run ctest
   profile build          build and report where the time went
+  bench <what>           time build, sync, run [file] or startup (--runs, --warmup, --save, --baseline)
+                         build: --scenario noop|clean|configure|incremental, --compare <a>,<b>, --touch <file>
+  optimize [--build]     suggest how to build faster (--dependencies, --memory); --apply <id> writes one
+                         suggestion into anpcx.toml
+  toolchain <action>     list, current, info, use, pin compilers (--global); install, remove, update
+                         llvm, ninja and cmake
+  self <action>          version, update (--check, --version <v>), rollback
   clean                  remove Anpcx build directories
   cache stats | clean    show or clear caches
   doctor | env           show tools and environment
@@ -90,7 +115,7 @@ options:
   --no-sync              add, remove: only edit anpcx.toml
   --frozen               --locked and --offline
   --no-cache             do not add a compiler cache
-  --json                 machine-readable output (build, inspect, profile, doctor, plan, support)
+  --json                 machine-readable output (build, inspect, profile, doctor, plan, support, tree, bench, optimize, toolchain list)
 
 exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not implemented
 )" };
@@ -361,6 +386,121 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		// `why --provider`, `--rebuild`, ...: the planner's records, and for a rebuild what the build system says.
+		Result<int> ExplainDecisions(const Options& options)
+		{
+			ANPCX_TRY(project, CurrentProject());
+			const auto& components = DefaultComponents();
+			auto build = options.build;
+			// The compiler too is only known from the build directory.
+			build.isExplainOnly = (options.topic == "rebuild") || (options.topic == "compiler");
+			build.toolOutput = OutputRouting::Stderr;
+			ANPCX_TRY(plan, MakePlan(components, project, build));
+			auto compiler = GetEnvironment("CXX");
+			std::string reason{ "the build system's default" };
+			if (!options.toolchainNote.empty())
+			{
+				reason = options.toolchainNote;
+			}
+			else if (!compiler.empty())
+			{
+				reason = "CXX is set in the environment";
+			}
+			std::vector<std::string> reasons;
+			if (build.isExplainOnly)
+			{
+				ANPCX_TRY(report, Execute(components, plan));
+				reasons = (options.topic == "rebuild") ? report.reasons : std::vector<std::string>{};
+				if (!report.compiler.empty())
+				{
+					compiler = report.compiler;
+					reason += "; the configured build directory records it";
+				}
+			}
+			plan.decisions.push_back(
+			    { .subject = "compiler", .value = compiler.empty() ? "chosen by the build system" : compiler, .reason = reason });
+			constexpr std::array Subjects{
+				std::pair{ "provider", "provider" },        std::pair{ "system", "build system" },
+				std::pair{ "generator", "generator" },      std::pair{ "compiler", "compiler" },
+				std::pair{ "configuration", "build type" }, std::pair{ "cache", "compiler cache" }
+			};
+			const auto* const wanted = std::ranges::find(Subjects, options.topic, [](const auto& entry) {
+				return std::string_view{ entry.first };
+			});
+			auto list = Json::array();
+			for (const auto& [subject, value, why] : plan.decisions)
+			{
+				if ((wanted == Subjects.end()) || (subject == wanted->second))
+				{
+					list.push_back({ { "subject", subject }, { "value", value }, { "reason", why } });
+				}
+			}
+			if (options.format == OutputFormat::Json)
+			{
+				std::println("{}", Json{ { "decisions", list }, { "rebuild", reasons } }.dump(2));
+				return 0;
+			}
+			for (const auto& entry : list)
+			{
+				std::println(
+				    "{}: {}\n    {}", entry.at("subject").get<std::string>(), entry.at("value").get<std::string>(),
+				    entry.at("reason").get<std::string>());
+			}
+			for (const auto& line : reasons) { std::println("{}", line); }
+			return 0;
+		}
+
+		// `tree` and `why`.
+		Result<int> ShowDependencies(const Options& options, const CliCommand command)
+		{
+			const auto operands = Operands(options);
+			auto view = options.tree;
+			if (command == CliCommand::Why)
+			{
+				if (operands.empty() && (!options.topic.empty() || (options.format == OutputFormat::Json)))
+				{
+					return ExplainDecisions(options);
+				}
+				if ((operands.size() != 1) || !options.topic.empty() || view.depth || view.isInverted ||
+				    !view.package.empty() || (options.format == OutputFormat::Json))
+				{
+					return Fail("usage: anpcx why <package> | --provider|--system|--generator|--compiler|--configuration|--cache|--rebuild [--json]", ErrorKind::Usage);
+				}
+				view = { .package = operands.front(), .isInverted = true };
+			}
+			else if (!operands.empty())
+			{
+				return Fail("usage: anpcx tree [--depth <n>] [--invert] [--package <name>] [--json]", ErrorKind::Usage);
+			}
+			else if ((options.format == OutputFormat::Json) && (view.depth || view.isInverted || !view.package.empty()))
+			{
+				return Fail("--json prints the whole graph; leave out --depth, --invert and --package", ErrorKind::Usage);
+			}
+			ANPCX_TRY(project, CurrentProject());
+			ANPCX_TRY(found, GraphDependencies(DefaultComponents(), project, options.build));
+			if (!found)
+			{
+				std::println("no dependencies managed by anpcx");
+				return 0;
+			}
+			auto& graph = found->graph;
+			graph.nodes.front().name = project.root.filename().string();
+			graph.nodes.front().version.clear();
+			if (options.format == OutputFormat::Json)
+			{
+				std::println("{}", ToJson(graph));
+				return 0;
+			}
+			ANPCX_TRY(text, RenderTree(graph, view));
+			std::print("{}", text);
+			if (command == CliCommand::Why)
+			{
+				const auto* const lockfile = fs::exists(project.root / "anpcx.lock") ? " with anpcx.lock" : "";
+				std::println("resolved by {}{}", found->provider, lockfile);
+			}
+			return 0;
+		}
+
 		Result<int> Clean(const Options& options, CliCommand /*command*/)
 		{
 			if (!options.build.buildDirectory.empty())
@@ -497,6 +637,12 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		// A command that needs no other argument than the command line.
+		template <Result<int> (*Command)(const Options&)> Result<int> Forward(const Options& options, CliCommand /*command*/)
+		{
+			return Command(options);
+		}
+
 		struct Entry
 		{
 			std::string_view name;
@@ -504,27 +650,52 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			Result<int> (*handler)(const Options&, CliCommand);
 		};
 
-		constexpr std::array Commands{ Entry{ .name = "init", .command = CliCommand::Init, .handler = Init },
-			                           Entry{ .name = "inspect", .command = CliCommand::Inspect, .handler = Inspect },
-			                           Entry{ .name = "plan", .command = CliCommand::Plan, .handler = ShowPlan },
-			                           Entry{ .name = "support", .command = CliCommand::Support, .handler = Support },
-			                           Entry{ .name = "doctor", .command = CliCommand::Doctor, .handler = Doctor },
-			                           Entry{ .name = "env", .command = CliCommand::Env, .handler = ShowEnvironment },
-			                           Entry{ .name = "cache", .command = CliCommand::Cache, .handler = Cache },
-			                           Entry{ .name = "add", .command = CliCommand::Add, .handler = EditDependencies },
-			                           Entry{ .name = "remove", .command = CliCommand::Remove, .handler = EditDependencies },
-			                           Entry{ .name = "sync", .command = CliCommand::Sync, .handler = Dependency },
-			                           Entry{ .name = "lock", .command = CliCommand::Lock, .handler = Dependency },
-			                           Entry{ .name = "update", .command = CliCommand::Update, .handler = Dependency },
-			                           Entry{ .name = "clean", .command = CliCommand::Clean, .handler = Clean },
-			                           Entry{ .name = "build", .command = CliCommand::Build, .handler = BuildProject },
-			                           Entry{ .name = "run", .command = CliCommand::Run, .handler = BuildProject },
-			                           Entry{ .name = "test", .command = CliCommand::Test, .handler = BuildProject },
-			                           Entry{ .name = "profile", .command = CliCommand::Profile, .handler = BuildProject } };
+		constexpr std::array Commands{
+			Entry{ .name = "init", .command = CliCommand::Init, .handler = Init },
+			Entry{ .name = "inspect", .command = CliCommand::Inspect, .handler = Inspect },
+			Entry{ .name = "plan", .command = CliCommand::Plan, .handler = ShowPlan },
+			Entry{ .name = "support", .command = CliCommand::Support, .handler = Support },
+			Entry{ .name = "doctor", .command = CliCommand::Doctor, .handler = Doctor },
+			Entry{ .name = "env", .command = CliCommand::Env, .handler = ShowEnvironment },
+			Entry{ .name = "cache", .command = CliCommand::Cache, .handler = Cache },
+			Entry{ .name = "add", .command = CliCommand::Add, .handler = EditDependencies },
+			Entry{ .name = "remove", .command = CliCommand::Remove, .handler = EditDependencies },
+			Entry{ .name = "sync", .command = CliCommand::Sync, .handler = Dependency },
+			Entry{ .name = "lock", .command = CliCommand::Lock, .handler = Dependency },
+			Entry{ .name = "update", .command = CliCommand::Update, .handler = Dependency },
+			Entry{ .name = "tree", .command = CliCommand::Tree, .handler = ShowDependencies },
+			Entry{ .name = "why", .command = CliCommand::Why, .handler = ShowDependencies },
+			Entry{ .name = "bench", .command = CliCommand::Bench, .handler = Forward<BenchCommand> },
+			Entry{ .name = "optimize", .command = CliCommand::Optimize, .handler = Forward<OptimizeCommand> },
+			Entry{ .name = "toolchain", .command = CliCommand::Toolchain, .handler = Forward<ToolchainCommand> },
+			Entry{ .name = "self", .command = CliCommand::Self, .handler = Forward<SelfCommand> },
+			Entry{ .name = "clean", .command = CliCommand::Clean, .handler = Clean },
+			Entry{ .name = "build", .command = CliCommand::Build, .handler = BuildProject },
+			Entry{ .name = "run", .command = CliCommand::Run, .handler = BuildProject },
+			Entry{ .name = "test", .command = CliCommand::Test, .handler = BuildProject },
+			Entry{ .name = "profile", .command = CliCommand::Profile, .handler = BuildProject }
+		};
+	}
 
-		constexpr std::array Planned{ std::string_view{ "tree" },      std::string_view{ "why" },
-			                          std::string_view{ "bench" },     std::string_view{ "optimize" },
-			                          std::string_view{ "toolchain" }, std::string_view{ "self" } };
+	namespace
+	{
+		// An option of one command must not be silently ignored by another.
+		Result<> CheckOptionOwners(const Options& options, const std::string& name)
+		{
+			const auto hasTreeOption = options.tree.depth || options.tree.isInverted || !options.tree.package.empty();
+			if (hasTreeOption && (name != "tree") && (name != "why"))
+			{
+				return Fail("--depth, --invert and --package only apply to `anpcx tree`", ErrorKind::Usage);
+			}
+			const auto hasBenchOption = options.runs || options.warmup || !options.scenario.empty() ||
+			    !options.save.empty() || !options.baseline.empty();
+			if ((hasBenchOption && (name != "bench")) || (options.isBuildWanted && (name != "optimize")) ||
+			    (options.isGlobal && (name != "toolchain")))
+			{
+				return Fail("an option of bench, optimize or toolchain does not apply to " + name, ErrorKind::Usage);
+			}
+			return {};
+		}
 	}
 
 	Result<int> RunCommand(Options options)
@@ -545,9 +716,31 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		{
 			return Fail("--with only applies to `anpcx run <file>`", ErrorKind::Usage);
 		}
-		if ((options.format == OutputFormat::Json) || (name == "run"))
+		ANPCX_CHECK(CheckOptionOwners(options, name));
+		// Only the result goes to stdout, not what the package manager says on the way.
+		if ((options.format == OutputFormat::Json) || (name == "run") || (name == "tree") || (name == "why") ||
+		    (name == "bench") || (name == "optimize"))
 		{
 			options.build.toolOutput = OutputRouting::Stderr;
+		}
+		// After the system's own, so that those win.
+		for (const auto& tool : ManagedInstallations())
+		{
+			if (!tool.name.starts_with("llvm-"))
+			{
+				SetEnvironment("PATH", GetEnvironment("PATH") + PathListSeparator + ProgramDirectory(tool).string());
+			}
+		}
+		constexpr std::array Compiling{ "add",    "bench", "build", "lock", "optimize", "plan",   "profile",
+			                            "remove", "run",   "sync",  "test", "tree",     "update", "why" };
+		if (std::ranges::contains(Compiling, name))
+		{
+			ANPCX_TRY(selected, ApplySelectedToolchain(DefaultComponents(), fs::current_path()));
+			if (!selected.empty())
+			{
+				std::println(stderr, "anpcx: {}", selected);
+				options.toolchainNote = selected;
+			}
 		}
 		if (isRunningFile)
 		{
@@ -559,10 +752,6 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return entry.handler(options, entry.command);
 			}
-		}
-		if (std::ranges::contains(Planned, name))
-		{
-			return Fail("`anpcx " + name + "` is not implemented yet", ErrorKind::NotImplemented);
 		}
 		return Fail("unknown command " + name + " (see `anpcx --help`)", ErrorKind::Usage);
 	}

@@ -284,7 +284,7 @@ TEST_F(Commands, GivenMisuseWhenRunThenTheErrorKindMatches)
 	fs::current_path(Root() / "demo");
 
 	// When
-	const auto planned = Execute({ "tree" });
+	const auto planned = Execute({ "test" });
 
 	// Then
 	EXPECT_EQ(planned.result.error().kind, anpcx::ErrorKind::NotImplemented);
@@ -447,4 +447,124 @@ TEST_F(Commands, GivenAFailedInstallWhenAddingThenTheManifestIsRestored)
 	EXPECT_EQ(after, before);
 	EXPECT_EQ(anpcx::ReadFile("anpcx.lock"), lock);
 	EXPECT_TRUE(anpcx::ReadFile("anpcx.toml").value_or("").contains("broken"));
+}
+
+TEST_F(Commands, GivenADependencyWhenTreeAndWhyRunThenTheResolvedGraphIsShown)
+{
+	// Given
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "demo");
+	Succeeds({ "add", "demo@1.0", "--no-sync" });
+
+	// When: first from Conan, then from the environment `sync` installed
+	const auto queried = Succeeds({ "tree" });
+	Succeeds({ "sync" });
+	const auto calls = CallCount();
+	const auto cached = Succeeds({ "tree" });
+	const auto json = Succeeds({ "tree", "--json" });
+	const auto why = Succeeds({ "why", "deep" });
+
+	// Then
+	EXPECT_EQ(queried, "demo\n`-- demo 1.0\n");
+	EXPECT_EQ(cached, queried);
+	EXPECT_EQ(CallCount(), calls);
+	EXPECT_TRUE(json.contains("\"nodes\"")) << json;
+	EXPECT_EQ(why, "deep 1.0\nresolved by Conan with anpcx.lock\n");
+}
+
+TEST_F(Commands, GivenMisusedTreeOptionsWhenRunThenIsAUsageError)
+{
+	// Given
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "demo");
+
+	// When
+	const auto empty = Succeeds({ "tree" });
+
+	// Then
+	EXPECT_TRUE(empty.contains("no dependencies managed by anpcx"));
+	Fails({ "tree", "fmt" }, anpcx::ErrorKind::Usage);
+	Fails({ "tree", "--json", "--invert" }, anpcx::ErrorKind::Usage);
+	Fails({ "why" }, anpcx::ErrorKind::Usage);
+	Fails({ "why", "fmt", "--invert" }, anpcx::ErrorKind::Usage);
+	Fails({ "build", "--depth", "1" }, anpcx::ErrorKind::Usage);
+}
+
+TEST_F(Commands, GivenAProjectWhenBenchOptimizeAndToolchainRunThenTheyReport)
+{
+	// Given
+	CMakeApp();
+	SetEnvironment("XDG_CONFIG_HOME", (Root() / "config").string());
+	SetEnvironment("CC", std::nullopt);
+	SetEnvironment("CXX", std::nullopt);
+
+	// When
+	const auto listed = Succeeds({ "toolchain", "list", "--json" });
+	const auto saved = Succeeds({ "bench", "build", "--runs", "2", "--warmup", "0", "--save", "base" });
+	const auto clean = Succeeds({ "bench", "build", "--scenario", "clean", "--runs", "1", "--json" });
+	const auto compared = Succeeds({ "bench", "build", "--runs", "1", "--baseline", "base" });
+	const auto advice = Succeeds({ "optimize", "--build" });
+
+	// Then
+	EXPECT_TRUE(listed.contains("\"compiler\"")) << listed;
+	EXPECT_TRUE(saved.contains("2 of 2 runs succeeded")) << saved;
+	EXPECT_TRUE(clean.contains("\"build clean\"")) << clean;
+	EXPECT_TRUE(compared.contains("against base")) << compared;
+	EXPECT_FALSE(advice.empty());
+	Succeeds({ "self", "version" });
+	Fails({ "bench", "nothing" }, anpcx::ErrorKind::Usage);
+	Fails({ "bench", "build", "--baseline", "missing" }, anpcx::ErrorKind::Usage);
+	Fails({ "toolchain", "install", "rustc" }, anpcx::ErrorKind::Usage);
+	Fails({ "toolchain", "remove", "ninja@0.0" }, anpcx::ErrorKind::Usage);
+	Fails({ "build", "--runs", "2" }, anpcx::ErrorKind::Usage);
+}
+
+TEST_F(Commands, GivenAProjectWhenAskedWhyThenEachDecisionAndRebuildReasonIsNamed)
+{
+	// Given
+	CMakeApp();
+	SetEnvironment("CC", std::nullopt);
+	SetEnvironment("CXX", std::nullopt);
+
+	// When
+	const auto before = Succeeds({ "why", "--rebuild" });
+	Succeeds({ "build" });
+	SetEnvironment("CXXFLAGS", "-DCHANGED");
+	const auto after = Succeeds({ "why", "--rebuild" });
+	const auto provider = Succeeds({ "why", "--provider" });
+	const auto all = Succeeds({ "why", "--configuration", "--release", "--json" });
+
+	// Then
+	EXPECT_TRUE(before.contains("has not been configured")) << before;
+	EXPECT_TRUE(after.contains("configure: CXXFLAGS changed")) << after;
+	EXPECT_TRUE(provider.contains("provider: none")) << provider;
+	EXPECT_TRUE(all.contains("named on the command line")) << all;
+	Fails({ "why", "--rebuild", "demo" }, anpcx::ErrorKind::Usage);
+}
+
+TEST_F(Commands, GivenAGeneratedProjectWhenBenchedAndOptimizedThenScenariosAndSettingsWork)
+{
+	// Given
+	Succeeds({ "init", "demo" });
+	fs::current_path(Root() / "demo");
+	const auto manifest = anpcx::ReadFile("anpcx.toml").value_or("") + "[build]\ncache = false\n";
+	File("demo/anpcx.toml", manifest);
+	Tool("ccache", "exec \"$@\"\n");
+	const auto time = fs::last_write_time("src/main.cpp");
+
+	// When
+	const auto incremental = Succeeds({ "bench", "build", "--scenario", "incremental", "--runs", "1" });
+	const auto configure = Succeeds({ "bench", "build", "--scenario", "configure", "--runs", "1" });
+	const auto compared = Succeeds({ "bench", "build", "--compare", "ninja,makefiles", "--runs", "1" });
+	const auto advice = Succeeds({ "optimize" });
+	const auto applied = Succeeds({ "optimize", "--apply", "cache-off" });
+
+	// Then
+	EXPECT_TRUE(incremental.contains("build incremental")) << incremental;
+	EXPECT_EQ(fs::last_write_time("src/main.cpp"), time);
+	EXPECT_TRUE(configure.contains("build configure")) << configure;
+	EXPECT_TRUE(compared.contains("against build noop ninja")) << compared;
+	EXPECT_TRUE(advice.contains("cache-off")) << advice;
+	EXPECT_TRUE(anpcx::ReadFile("anpcx.toml").value_or("").contains("cache = true")) << applied;
+	Fails({ "optimize", "--apply", "nothing" }, anpcx::ErrorKind::Usage);
 }

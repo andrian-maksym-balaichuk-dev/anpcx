@@ -1,7 +1,13 @@
 # The CLI is a library so tests can call it; Main.cpp only converts argv and reports errors.
-add_library(anpcx_cli Options.cpp Commands.cpp Report.cpp)
+add_library(anpcx_cli Options.cpp Commands.cpp Report.cpp Tree.cpp ToolCommands.cpp BenchCommand.cpp)
 target_include_directories(anpcx_cli PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_compile_definitions(anpcx_cli PRIVATE ANPCX_VERSION="${PROJECT_VERSION}")
+# The public half of the key releases are signed with; `self update` trusts nothing without it.
+set(ANPCX_RELEASE_KEY "$ENV{ANPCX_RELEASE_KEY}" CACHE STRING "ssh public key that release checksums are signed with")
+string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" anpcx_platform_name)
+target_compile_definitions(anpcx_cli PRIVATE
+    ANPCX_VERSION="${PROJECT_VERSION}"
+    ANPCX_PACKAGE_PLATFORM="${anpcx_platform_name}"
+    ANPCX_RELEASE_KEY="${ANPCX_RELEASE_KEY}")
 target_link_libraries(anpcx_cli
     PUBLIC anpcx::application
     PRIVATE anpcx::composition anpcx::artifact nlohmann_json::nlohmann_json)

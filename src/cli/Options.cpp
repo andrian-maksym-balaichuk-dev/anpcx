@@ -1,11 +1,26 @@
 #include <cli/Options.h>
 
+#include <algorithm>
+#include <array>
 #include <charconv>
 
 namespace anpcx
 {
 	namespace
 	{
+		// These spell other options elsewhere, so they are topics only after `why`.
+		bool ApplyTopic(Options& options, const std::string_view argument)
+		{
+			constexpr std::array Topics{ "--provider",      "--compiler", "--generator", "--system",
+				                         "--configuration", "--cache",    "--rebuild" };
+			if (options.words.empty() || (options.words.front() != "why") || !std::ranges::contains(Topics, argument))
+			{
+				return false;
+			}
+			options.topic = argument.substr(2);
+			return true;
+		}
+
 		bool ApplySwitch(Options& options, const std::string_view argument)
 		{
 			auto& build = options.build;
@@ -33,6 +48,26 @@ namespace anpcx
 			{
 				build.policies.network = NetworkPolicy::Offline;
 			}
+			else if (argument == "--invert")
+			{
+				options.tree.isInverted = true;
+			}
+			else if ((argument == "--dependencies") || (argument == "--memory"))
+			{
+				options.focus = argument.substr(2);
+			}
+			else if (argument == "--check")
+			{
+				options.isCheckOnly = true;
+			}
+			else if (argument == "--build")
+			{
+				options.isBuildWanted = true;
+			}
+			else if (argument == "--global")
+			{
+				options.isGlobal = true;
+			}
 			else if (argument == "--refresh")
 			{
 				build.policies.reuse = ReusePolicy::Refresh;
@@ -45,7 +80,7 @@ namespace anpcx
 			{
 				options.words.insert(options.words.begin(), "help");
 			}
-			else if (argument == "--version")
+			else if ((argument == "--version") && (options.words != std::vector<std::string>{ "self", "update" }))
 			{
 				options.words.insert(options.words.begin(), "version");
 			}
@@ -60,8 +95,20 @@ namespace anpcx
 		{
 			return (argument == "--preset") || (argument == "--target") || (argument == "--build-dir") ||
 			    (argument == "--with") || (argument == "--provider") || (argument == "--system") ||
-			    (argument == "--generator") || (argument == "--resolution") || (argument == "-j");
+			    (argument == "--generator") || (argument == "--depth") || (argument == "--package") ||
+			    (argument == "--runs") || (argument == "--warmup") || (argument == "--scenario") ||
+			    (argument == "--compare") || (argument == "--touch") || (argument == "--apply") || (argument == "--version") ||
+			    (argument == "--save") || (argument == "--baseline") || (argument == "--resolution") || (argument == "-j");
 		}
+
+		// The options that only keep their text.
+		using TextValue = std::pair<std::string_view, std::string Options::*>;
+		constexpr std::array TextValues{
+			TextValue{ "--scenario", &Options::scenario },     TextValue{ "--compare", &Options::compare },
+			TextValue{ "--touch", &Options::touch },           TextValue{ "--apply", &Options::apply },
+			TextValue{ "--version", &Options::wantedVersion }, TextValue{ "--save", &Options::save },
+			TextValue{ "--baseline", &Options::baseline }
+		};
 
 		Result<> ApplyValue(Options& options, const std::string_view argument, const std::string& value)
 		{
@@ -103,17 +150,41 @@ namespace anpcx
 			{
 				options.packages.push_back(value);
 			}
+			else if (argument == "--package")
+			{
+				options.tree.package = value;
+			}
+			else if (const auto* const text = std::ranges::find(TextValues, argument, &TextValue::first);
+			         text != TextValues.end())
+			{
+				options.*(text->second) = value;
+			}
 			else
 			{
-				auto jobs = 0;
+				auto number = 0;
 				// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): from_chars takes a pointer range
-				const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), jobs);
+				const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
 				// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the end of the same range
-				if ((error != std::errc{}) || (end != value.data() + value.size()) || (jobs <= 0))
+				if ((error != std::errc{}) || (end != value.data() + value.size()) || (number < ((argument == "--warmup") ? 0 : 1)))
 				{
-					return Fail("-j needs a positive number", ErrorKind::Usage);
+					return Fail(std::string{ argument } + " needs a positive number", ErrorKind::Usage);
 				}
-				build.configuration.jobs = static_cast<Jobs>(jobs);
+				if (argument == "--depth")
+				{
+					options.tree.depth = static_cast<std::size_t>(number);
+				}
+				else if (argument == "--runs")
+				{
+					options.runs = static_cast<std::size_t>(number);
+				}
+				else if (argument == "--warmup")
+				{
+					options.warmup = static_cast<std::size_t>(number);
+				}
+				else
+				{
+					build.configuration.jobs = static_cast<Jobs>(number);
+				}
 			}
 			return {};
 		}
@@ -131,7 +202,7 @@ namespace anpcx
 				options.passthrough.assign(rest.begin(), rest.end());
 				break;
 			}
-			if (ApplySwitch(options, argument))
+			if (ApplyTopic(options, argument) || ApplySwitch(options, argument))
 			{
 				continue;
 			}

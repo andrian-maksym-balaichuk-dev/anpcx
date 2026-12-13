@@ -46,6 +46,8 @@ def test_dependencies_are_installed_once_and_shared(ok, environment, tmp_path):
     assert "configure skipped" in again and RAN_CONAN not in again
 
     ok("sync", "--locked", "--offline", cwd=app)
+    assert "-- fmt " in ok("tree", "--locked", "--offline", cwd=app)
+    assert "resolved by Conan" in ok("why", "fmt", cwd=app)
     ok("add", "zlib", "--no-sync", cwd=app)
     refused = ok("sync", "--locked", cwd=app, code=1)  # --locked must not accept a new dependency
     assert "conan" in refused.lower()

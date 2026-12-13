@@ -12,7 +12,10 @@ int main(int argc, char** argv) // NOLINT(bugprone-exception-escape)
 	{
 		// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the C entry point
 		const std::vector<std::string> arguments{ argv + 1, argv + argc };
-		auto result = ParseOptions(arguments).and_then(RunCommand);
+		auto result = ParseOptions(arguments).and_then([&](Options options) {
+			options.program = *argv; // to measure its own start
+			return RunCommand(std::move(options));
+		});
 		if (result)
 		{
 			return *result;

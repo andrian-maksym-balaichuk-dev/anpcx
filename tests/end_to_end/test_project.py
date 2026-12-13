@@ -86,6 +86,6 @@ def test_failures_have_their_own_exit_codes(ok, project, tmp_path):
     (project / "main.cpp").write_text("int main() { return oops; }\n")
     ok("build", code=1, cwd=project)
     ok("build", "--nope", code=2, cwd=project)
-    ok("tree", code=4, cwd=project)
+    ok("self", "rollback", code=3, cwd=project)
     (tmp_path / "empty").mkdir()
     ok("build", code=3, cwd=tmp_path / "empty")
