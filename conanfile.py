@@ -1,5 +1,8 @@
+import os
+
 from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
+from conan.tools.files import copy
 
 
 class AnpcxConan(ConanFile):
@@ -13,7 +16,7 @@ class AnpcxConan(ConanFile):
 
     settings = "os", "arch", "compiler", "build_type"
 
-    exports_sources = ("CMakeLists.txt", "CMakePresets.json", "cmake/*", "src/*")
+    exports_sources = ("LICENSE", "THIRD_PARTY_NOTICES.txt", "CMakeLists.txt", "CMakePresets.json", "cmake/*", "src/*")
 
     def layout(self):
         cmake_layout(self)
@@ -38,3 +41,6 @@ class AnpcxConan(ConanFile):
     def package(self):
         cmake = CMake(self)
         cmake.install()
+        # Where Conan looks for them.
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
+            copy(self, name, self.source_folder, os.path.join(self.package_folder, "licenses"))

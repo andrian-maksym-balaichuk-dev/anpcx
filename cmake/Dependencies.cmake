@@ -12,4 +12,5 @@ if(NOT nlohmann_json_FOUND)
         SYSTEM
     )
     FetchContent_MakeAvailable(nlohmann_json)
+    set(nlohmann_json_VERSION 3.12.0)
 endif()

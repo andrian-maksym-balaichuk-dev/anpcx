@@ -26,6 +26,9 @@ include(ProjectOptions)
 include(Dependencies)
 
 add_subdirectory(src)
+if(PROJECT_IS_TOP_LEVEL)
+    include(Packaging)
+endif()
 
 if(ANPCX_BUILD_TESTS AND BUILD_TESTING)
     enable_testing()

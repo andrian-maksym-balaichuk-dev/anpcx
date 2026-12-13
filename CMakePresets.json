@@ -27,6 +27,38 @@
       }
     },
     {
+      "name": "dist-linux",
+      "inherits": "base",
+      "description": "A static binary that runs on any distribution",
+      "binaryDir": "${sourceDir}/out/dist",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXE_LINKER_FLAGS": "-static -s",
+        "ANPCX_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "dist-windows",
+      "inherits": "base",
+      "description": "A binary that needs no Visual C++ runtime; run in a developer prompt",
+      "binaryDir": "${sourceDir}/out/dist",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded",
+        "ANPCX_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "base",
       "hidden": true,
       "cacheVariables": {
@@ -87,6 +119,14 @@
     {
       "name": "dist-macos",
       "configurePreset": "dist-macos"
+    },
+    {
+      "name": "dist-windows",
+      "configurePreset": "dist-windows"
+    },
+    {
+      "name": "dist-linux",
+      "configurePreset": "dist-linux"
     },
     {
       "name": "debug",
@@ -154,6 +194,32 @@
         {
           "type": "build",
           "name": "dist-macos"
+        }
+      ]
+    },
+    {
+      "name": "dist-windows",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "dist-windows"
+        },
+        {
+          "type": "build",
+          "name": "dist-windows"
+        }
+      ]
+    },
+    {
+      "name": "dist-linux",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "dist-linux"
+        },
+        {
+          "type": "build",
+          "name": "dist-linux"
         }
       ]
     },
