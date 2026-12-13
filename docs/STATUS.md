@@ -38,6 +38,10 @@
 - `lock` and `update` in a `vcpkg.json` project let vcpkg write that file, which also reformats it.
 - toml++ has not been compiled on Linux or Windows yet, nor has the vcpkg provider.
 - Conan's skip check reads the default profile file, not profiles it includes. `anpcx sync --refresh` forces a run.
+- On Windows a self-update renames the running program aside first; killed between the two renames, the program is only
+  in `anpcx.exe.previous`.
+- In the one build in which Ninja compacts its log, the steps of that build are not reported.
+- The `INCLUDE`, `CL` and `_CL_` directories that single files now watch on Windows have not been tried there.
 - A Conan default profile that names a different compiler than `CXX` is not detected.
 - With Conan dependencies, a preset that sets its own toolchain is rejected; pass the file as `-DCMAKE_TOOLCHAIN_FILE` so both apply.
 - `anpcx cache clean` waits until programs started by `anpcx run` from the cache exit.
