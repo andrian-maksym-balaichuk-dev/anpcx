@@ -102,9 +102,12 @@ jobs:
       - if: runner.os != 'Windows'
         run: cmake --workflow --preset ${{ matrix.preset }}
         env:
+          ANPCX_RELEASE_KEY: ${{ vars.ANPCX_RELEASE_KEY }}
           CXX: ${{ runner.os == 'Linux' && 'g++-14' || 'clang++' }}
       - if: runner.os == 'Windows'
         uses: ./.github/actions/windows-build
+        env:
+          ANPCX_RELEASE_KEY: ${{ vars.ANPCX_RELEASE_KEY }}
         with:
           compiler: cl
           arch: ${{ matrix.arch }}
@@ -112,6 +115,17 @@ jobs:
       - shell: bash
         # Chocolatey has another cpack on the Windows runners' PATH.
         run: cd out/dist && "$(dirname "$(command -v cmake)")/cpack" -B ../package
+      # `anpcx self update` trusts only what this key signed. Without the secret nothing is signed.
+      - name: Sign the checksum
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.ANPCX_SIGNING_KEY }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::warning::ANPCX_SIGNING_KEY is not set; self update cannot use this release"; exit 0; }
+          key="$RUNNER_TEMP/release-key"
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
+          for file in out/package/*.sha256; do ssh-keygen -Y sign -f "$key" -n anpcx "$file"; done
+          rm -f "$key"
       - if: runner.os == 'Linux'
         name: Try it where nothing is installed
         run: docker run --rm -v "$PWD/out/dist/bin:/app:ro" busybox /app/anpcx --version
