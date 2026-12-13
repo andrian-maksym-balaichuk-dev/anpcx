@@ -1,3 +1,4 @@
+# One job per concern; the shared steps are in .github/actions.
 name: CI
 
 on:
@@ -9,56 +10,75 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  linux:
+    name: Linux ${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, cxx: g++-14, preset: debug }
-          - { os: ubuntu-24.04, cxx: clang++-19, preset: asan }
-          - { os: ubuntu-24.04, cxx: clang++-19, preset: tidy }
-          - { os: ubuntu-24.04-arm, cxx: g++-14, preset: debug }
-          - { os: macos-15, cxx: clang++, preset: debug }
-          - { os: macos-15-intel, cxx: clang++, preset: debug }
+          - { os: ubuntu-24.04, arch: x64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
     runs-on: ${{ matrix.os }}
     env:
-      CXX: ${{ matrix.cxx }}
+      CXX: g++-14
     steps:
       - uses: actions/checkout@v5
-      - run: ${{ runner.os == 'Linux' && 'sudo apt-get update && sudo apt-get install -y ninja-build ccache clang-19 clang-tidy-19 libclang-rt-19-dev && sudo ln -sf /usr/bin/clang-tidy-19 /usr/local/bin/clang-tidy' || 'brew install ninja ccache' }}
-      - uses: actions/setup-python@v6
+      - uses: ./.github/actions/setup
+      - run: cmake --workflow --preset debug
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - run: cmake --workflow --preset debug
+
+  windows:
+    name: Windows ${{ matrix.arch }} ${{ matrix.compiler }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x64, compiler: cl }
+          - { os: windows-2025, arch: x64, compiler: clang-cl }
+          - { os: windows-11-arm, arch: arm64, compiler: cl }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/windows-build
         with:
-          python-version: '3.13'
-      - run: python3 -m pip install pytest==9.1.1 meson
+          compiler: ${{ matrix.compiler }}
+          arch: ${{ matrix.arch }}
+
+  analysis:
+    name: Analysis ${{ matrix.preset }}
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [asan, tidy]
+    runs-on: ubuntu-24.04
+    env:
+      CXX: clang++-19
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
       - run: cmake --workflow --preset ${{ matrix.preset }}
 
   distributions:
+    name: Linux distributions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - run: tools/validation/test_matrix.py
       - if: failure()
         run: tail -n 60 out/test-results/*.log
-
-  # The platform layer is POSIX only so far: these jobs list what is left to port.
-  windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-2025, arch: x64, cxx: cl }
-          - { os: windows-2025, arch: x64, cxx: clang-cl }
-          - { os: windows-11-arm, arch: arm64, cxx: cl }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-      - run: python -m pip install pytest==9.1.1 meson ninja
-      - shell: cmd
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }}
-          cmake -S . -B out/ci -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=${{ matrix.cxx }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DANPCX_BUILD_TESTS=ON || exit /b 1
-          cmake --build out/ci -- -k 0 || exit /b 1
-          ctest --test-dir out/ci --output-on-failure

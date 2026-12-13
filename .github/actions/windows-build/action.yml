@@ -1,0 +1,22 @@
+name: Build and test on Windows
+description: Runs the debug preset inside a developer environment, building past the first error.
+inputs:
+  compiler:
+    description: cl or clang-cl
+    required: true
+  arch:
+    description: Target for vcvarsall, x64 or arm64
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: cmd
+      env:
+        CC: ${{ inputs.compiler }}
+        CXX: ${{ inputs.compiler }}
+        CMAKE_GENERATOR: Ninja
+      run: |
+        for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ inputs.arch }}
+        cmake --preset debug || exit /b 1
+        cmake --build --preset debug -- -k 0 || exit /b 1
+        ctest --preset debug
