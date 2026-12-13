@@ -88,8 +88,8 @@ namespace anpcx
 		// Asking runs the compiler, so the answer is kept for as long as the compiler stays the same.
 		Result<const CompilerEntry*> IdentifyCompiler(const Components& components, const fs::path& program, const Language language)
 		{
-			const auto record =
-			    CacheRoot() / "compilers" / Sha256(CompilerStamp(program) + ((language == Language::C) ? "c" : "c++"));
+			const auto record = CacheRoot() / "compilers" /
+			    Sha256("anpcx compiler 1" + CompilerStamp(program) + ((language == Language::C) ? "c" : "c++"));
 			if (const auto id = ReadFile(record))
 			{
 				if (const auto* const known = FindById(components.compilers, *id))

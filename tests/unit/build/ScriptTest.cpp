@@ -357,3 +357,189 @@ TEST_F(Script, GivenCodeOnlyCpp23AcceptsWhenBuiltThenItCompiles)
 	// Then
 	EXPECT_TRUE(script.has_value()) << script.error().message;
 }
+
+namespace
+{
+	// What a second and third build of one file do.
+	class ScriptReuse : public Script
+	{
+	protected:
+		static anpcx::Result<anpcx::BuildResult> Build(const fs::path& source)
+		{
+			return anpcx::BuildFile(anpcx::DefaultComponents(), source, {}, {});
+		}
+
+		static anpcx::CompileStatus StatusOf(const anpcx::Result<anpcx::BuildResult>& script)
+		{
+			EXPECT_TRUE(script.has_value()) << (script ? "" : script.error().message);
+			return script ? script->compile : anpcx::CompileStatus::Reused;
+		}
+	};
+}
+
+TEST_F(ScriptReuse, GivenAHeaderReplacedWithItsOldSizeAndTimeWhenBuiltAgainThenItIsRebuilt)
+{
+	// Given
+	const auto header = File("value.h", "#define VALUE 1\n");
+	const auto source = Program("printf(\"%d\", VALUE);");
+	ASSERT_EQ(StatusOf(Build(source)), anpcx::CompileStatus::Compiled);
+	const auto time = fs::last_write_time(header);
+
+	// When
+	File("value.h", "#define VALUE 2\n");
+	fs::last_write_time(header, time);
+	const auto changed = Build(source);
+
+	// Then
+	EXPECT_EQ(StatusOf(changed), anpcx::CompileStatus::Compiled);
+	EXPECT_EQ(OutputOf(changed), "2");
+}
+
+TEST_F(ScriptReuse, GivenAHeaderAddedEarlierOnTheIncludePathWhenBuiltAgainThenItIsRebuilt)
+{
+	// Given
+	File("second/sub/value.h", "#define VALUE 1\n");
+	fs::create_directories(Root() / "first/sub");
+	const auto source = File("main.cpp", "#include <stdio.h>\n#include <sub/value.h>\nint main() { printf(\"%d\", VALUE); }\n");
+	SetEnvironment("CPPFLAGS", "-Ifirst -I second");
+	ASSERT_EQ(StatusOf(Build(source)), anpcx::CompileStatus::Compiled);
+	ASSERT_EQ(StatusOf(Build(source)), anpcx::CompileStatus::Reused);
+
+	// When
+	File("first/sub/unrelated.h", "");
+	const auto unrelated = Build(source);
+	File("first/sub/value.h", "#define VALUE 2\n");
+	const auto shadowed = Build(source);
+
+	// Then
+	EXPECT_EQ(StatusOf(unrelated), anpcx::CompileStatus::Reused);
+	EXPECT_EQ(StatusOf(shadowed), anpcx::CompileStatus::Compiled);
+	EXPECT_EQ(OutputOf(shadowed), "2");
+}
+
+TEST_F(ScriptReuse, GivenADamagedOrMissingRecordWhenBuiltAgainThenItIsRebuilt)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("return 0;");
+	const auto first = Build(source);
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+	const auto record = fs::path{ first->executable }.replace_extension(".json");
+	ASSERT_TRUE(fs::exists(record));
+
+	for (const auto* const content : { "", "{}", "null", "[1]", "{\"files\":{", "{\"files\":{},\"candidates\":1}" })
+	{
+		// When
+		File(record.string(), content);
+		const auto again = Build(source);
+
+		// Then
+		EXPECT_EQ(StatusOf(again), anpcx::CompileStatus::Compiled) << content;
+	}
+}
+
+TEST_F(ScriptReuse, GivenLeftoversOfAKilledRunWhenBuiltThenTheyAreRemoved)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("return 0;");
+	const auto first = Build(source);
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+	const auto leftover = fs::path{ first->executable.string() + ".tmp1-2" };
+	File((leftover / "headers.d").string(), "");
+	File("value.h", "// changed\n");
+
+	// When
+	const auto again = Build(source);
+
+	// Then
+	EXPECT_EQ(StatusOf(again), anpcx::CompileStatus::Compiled);
+	EXPECT_FALSE(fs::exists(leftover));
+}
+
+TEST_F(ScriptReuse, GivenAFailedCompilationWhenItEndsThenNoTemporaryFilesAreLeft)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("return 0;");
+	const auto first = Build(source);
+	ASSERT_TRUE(first.has_value()) << first.error().message;
+	File("value.h", "#error broken\n");
+
+	// When
+	const auto broken = Build(source);
+	File("value.h", "extern int missing;\n#define return return missing +\n");
+	const auto unlinked = Build(source);
+
+	// Then
+	ASSERT_FALSE(broken.has_value());
+	EXPECT_EQ(broken.error().kind, anpcx::ErrorKind::Failed);
+	ASSERT_FALSE(unlinked.has_value());
+	EXPECT_TRUE(unlinked.error().message.contains("linking")) << unlinked.error().message;
+	for (const auto& entry : fs::directory_iterator{ first->executable.parent_path() })
+	{
+		EXPECT_FALSE(entry.path().filename().string().contains(".tmp")) << entry.path();
+	}
+}
+
+// These wrap the compiler in a shell script and use a GNU command line.
+#ifndef _WIN32
+
+TEST_F(ScriptReuse, GivenACompilerThatNamesNoHeadersWhenBuiltAgainThenNothingIsReused)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("return 0;");
+	auto compiler = anpcx::GetEnvironment("CXX");
+	compiler = compiler.empty() ? "c++" : compiler;
+	const auto wrapper =
+	    Tool("silent-c++", "for a; do shift; case $a in -MD|-MF|*headers.d) ;; *) set -- \"$@\" \"$a\" ;; esac; done\nexec " + compiler + " \"$@\"\n");
+	SetEnvironment("CXX", wrapper.string());
+	ASSERT_EQ(StatusOf(Build(source)), anpcx::CompileStatus::Compiled);
+
+	// When
+	const auto again = Build(source);
+
+	// Then
+	EXPECT_EQ(StatusOf(again), anpcx::CompileStatus::Compiled);
+}
+
+TEST_F(ScriptReuse, GivenALauncherThatCannotStartWhenBuiltThenNoTemporaryFilesAreLeft)
+{
+	// Given
+	File("value.h", "");
+	const auto source = Program("return 0;");
+	Tool("ccache", "");
+	fs::permissions(File("tools/ccache", "#!/anpcx-no-such-interpreter\n"), fs::perms::owner_all);
+
+	// When
+	const auto script = Build(source);
+
+	// Then
+	EXPECT_FALSE(script.has_value());
+	for (const auto& entry : fs::recursive_directory_iterator{ Root() / "cache/scripts" })
+	{
+		EXPECT_FALSE(entry.path().filename().string().contains(".tmp")) << entry.path();
+	}
+}
+
+TEST_F(ScriptReuse, GivenALibraryOnlyTheLinkerFindsWhenItChangesThenTheScriptIsRebuilt)
+{
+	// Given
+	Library("1");
+	const auto source = ProgramUsingLibrary();
+	// anpcx does not read this spelling, so only the linker's own list names the file.
+	SetEnvironment("LDFLAGS", "-Wl,-L,. -Wl,-lvalue");
+	ASSERT_EQ(StatusOf(Build(source)), anpcx::CompileStatus::Compiled);
+	ASSERT_EQ(StatusOf(Build(source)), anpcx::CompileStatus::Reused);
+
+	// When
+	Library("22");
+	const auto changed = Build(source);
+
+	// Then
+	EXPECT_EQ(StatusOf(changed), anpcx::CompileStatus::Compiled);
+	EXPECT_EQ(OutputOf(changed), "22");
+}
+
+#endif

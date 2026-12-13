@@ -2,19 +2,16 @@
 
 #include <acceleration/CompilerCache.h>
 #include <artifact/Cache.h>
+#include <build/systems/direct/Inputs.h>
 #include <config/Manifest.h>
 #include <core/Hash.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Host.h>
+#include <platform/Native.h>
 #include <platform/Process.h>
 #include <toolchain/Compiler.h>
-#include <toolchain/Makefile.h>
 
-#include <nlohmann/json.hpp>
-
-#include <algorithm>
-#include <array>
 #include <sstream>
 #include <utility>
 
@@ -23,7 +20,6 @@ namespace anpcx
 	namespace
 	{
 		namespace fs = std::filesystem;
-		using Json = nlohmann::json;
 		using Arguments = std::vector<std::string>;
 
 		constexpr std::size_t IdentityLength{ 16 };
@@ -95,73 +91,6 @@ namespace anpcx
 			return flags;
 		}
 
-		// The files `-l name` may stand for in the given directories.
-		void AppendLibraries(std::vector<fs::path>& files, const std::vector<fs::path>& directories, const std::string& name)
-		{
-			std::error_code error;
-			for (const auto& directory : directories)
-			{
-				for (const auto& file : { "lib" + name + ".dylib", "lib" + name + ".tbd", "lib" + name + ".so",
-				                          "lib" + name + ".a", name + ".lib" })
-				{
-					if (fs::exists(directory / file, error))
-					{
-						files.push_back(fs::absolute(directory / file, error));
-					}
-				}
-			}
-		}
-
-		// The libraries and objects the link arguments name, so that replacing one relinks the script.
-		// shortcut: libraries found only on the linker's default path (or LIBRARY_PATH) are not tracked;
-		// ask the linker for a dependency file if that matters.
-		std::vector<fs::path> LinkedFiles(const Arguments& link)
-		{
-			std::vector<fs::path> directories;
-			std::vector<std::string> names;
-			std::vector<fs::path> files;
-			std::error_code error;
-			for (std::size_t i{ 0 }; i < link.size(); ++i)
-			{
-				const std::string_view argument{ link[i] };
-				if (argument.starts_with("-L") || argument.starts_with("-l"))
-				{
-					auto value = std::string{ argument.substr(2) };
-					if (value.empty() && (i + 1 < link.size()))
-					{
-						value = link[++i];
-					}
-					if (argument.starts_with("-L"))
-					{
-						directories.emplace_back(value);
-					}
-					else
-					{
-						names.push_back(value);
-					}
-				}
-				else if (fs::is_regular_file(argument, error))
-				{
-					files.emplace_back(fs::absolute(argument, error));
-				}
-			}
-			for (const auto& name : names) { AppendLibraries(files, directories, name); }
-			return files;
-		}
-
-		// True when every header and library recorded by the last compilation is unchanged.
-		bool IsUpToDate(const fs::path& binary, const fs::path& stampFile)
-		{
-			const auto stamp = Json::parse(ReadFile(stampFile).value_or(""), nullptr, false);
-			if (stamp.is_discarded() || !fs::exists(binary))
-			{
-				return false;
-			}
-			return std::ranges::all_of(stamp.items(), [](const auto& input) {
-				return input.value() == Json(FileStamp(input.key()));
-			});
-		}
-
 		// Publishes what the compiler left in `staging`: the binary and, from Apple's -g, its debug bundle.
 		Result<> Publish(const fs::path& staging, const fs::path& binary)
 		{
@@ -178,7 +107,7 @@ namespace anpcx
 			{
 				fs::rename(staging / database.filename(), database, error);
 			}
-			fs::rename(staging / binary.filename(), binary, error);
+			error = MoveOver(staging / binary.filename(), binary);
 			if (error)
 			{
 				return Fail("cannot write " + binary.string() + ": " + error.message());
@@ -186,25 +115,23 @@ namespace anpcx
 			return {};
 		}
 
-		// The object stays beside the binary: on macOS the binary's debug information points at it.
-		Result<> Compile(
+		// Compiles and links in `staging`, then publishes. The object stays beside the binary: on macOS the binary's
+		// debug information points at it.
+		Result<> CompileIn(
+		    const fs::path& staging,
 		    const CompilerEntry& compiler,
 		    CompileRequest request,
 		    const CacheSelection& cache,
 		    const fs::path& binary,
-		    const fs::path& stampFile,
+		    const fs::path& record,
 		    BuildResult& report)
 		{
-			// Link in a private directory, then publish: a concurrent run never sees a partial binary.
-			const auto staging = TemporarySibling(binary);
-			std::error_code error;
-			fs::create_directories(staging, error);
-			if (error)
-			{
-				return Fail("cannot create " + staging.string() + ": " + error.message());
-			}
+			const auto startedAt = fs::file_time_type::clock::now();
 			auto object = binary;
 			object += ObjectSuffix;
+			BinaryInputs inputs{
+				.source = request.source, .compileFlags = request.compileFlags, .linkFlags = request.linkFlags, .startedAt = startedAt
+			};
 			request.output = object;
 			request.dependencyFile = staging / "headers.d";
 			auto command = compiler.compile(request);
@@ -221,7 +148,7 @@ namespace anpcx
 			}
 			std::string printed;
 			ANPCX_TRY(
-			    code,
+			    compiled,
 			    Run({ .arguments = command,
 			          .environment = environment,
 			          .capture = compiler.areHeadersOnStdout ? &printed : nullptr,
@@ -233,32 +160,66 @@ namespace anpcx
 					report.statistics = cache.entry->read(*log);
 				}
 			}
-			Json headers = Json::object();
-			const auto read =
+			if (compiled != 0)
+			{
+				return Fail("compilation failed", ErrorKind::Failed);
+			}
+			inputs.headers =
 			    compiler.headers(compiler.areHeadersOnStdout ? printed : ReadFile(request.dependencyFile).value_or(""));
-			for (const auto& header : read) { headers[header] = FileStamp(header); }
-			for (const auto& library : LinkedFiles(request.linkFlags))
+
+			request.source = object;
+			request.output = staging / binary.filename();
+			// cl's linker prints its errors to stdout, so only the others are captured.
+			const auto isTraced = compiler.driver == CompilerDriver::Gnu;
+			ANPCX_TRY(linked, Run({ .arguments = compiler.link(request), .capture = isTraced ? &inputs.linkTrace : nullptr, .output = OutputRouting::Stderr }));
+			if (linked != 0)
 			{
-				headers[library.string()] = FileStamp(library);
+				return Fail("linking failed", ErrorKind::Failed);
 			}
-			if (code == 0)
+			// The old record must never stand beside the new binary.
+			std::error_code error;
+			fs::remove(record, error);
+			ANPCX_CHECK(Publish(staging, binary));
+			// Without a record the binary runs now and is built again next time.
+			const auto recorded = RecordInputs(inputs);
+			return recorded ? WriteFile(record, *recorded) : Result<>{};
+		}
+
+		// The caller holds the directory's lock, so a temporary file there was left by a process that was killed.
+		void RemoveLeftovers(const fs::path& directory)
+		{
+			std::error_code error;
+			std::vector<fs::path> leftovers;
+			for (fs::directory_iterator it{ directory, error }, end; !error && (it != end); it.increment(error))
 			{
-				request.source = object;
-				request.output = staging / binary.filename();
-				ANPCX_TRY(linked, Run({ .arguments = compiler.link(request), .output = OutputRouting::Stderr }));
-				code = linked;
+				if (it->path().filename().string().contains(".tmp"))
+				{
+					leftovers.push_back(it->path());
+				}
 			}
-			const auto published = (code == 0) ? Publish(staging, binary) : Fail("compilation failed", ErrorKind::Failed);
+			for (const auto& leftover : leftovers) { fs::remove_all(leftover, error); }
+		}
+
+		Result<> Compile(
+		    const CompilerEntry& compiler,
+		    const CompileRequest& request,
+		    const CacheSelection& cache,
+		    const fs::path& binary,
+		    const fs::path& record,
+		    BuildResult& report)
+		{
+			RemoveLeftovers(binary.parent_path());
+			// Link in a private directory, then publish: a concurrent run never sees a partial binary.
+			const auto staging = TemporarySibling(binary);
+			std::error_code error;
+			fs::create_directories(staging, error);
+			if (error)
+			{
+				return Fail("cannot create " + staging.string() + ": " + error.message());
+			}
+			auto result = CompileIn(staging, compiler, request, cache, binary, record, report);
 			fs::remove_all(staging, error);
-			ANPCX_CHECK(published);
-			// With the headers unknown, nothing says when to rebuild: leave no stamp, so it is never reused.
-			// A printed list does not name the source, so there empty means that it includes nothing.
-			if (read.empty() && !compiler.areHeadersOnStdout)
-			{
-				fs::remove(stampFile, error);
-				return {};
-			}
-			return WriteFile(stampFile, headers.dump());
+			return result;
 		}
 	}
 
@@ -299,7 +260,9 @@ namespace anpcx
 			                          .compileFlags = flags.compile,
 			                          .linkFlags = flags.link };
 
-		auto identity = std::string{ HostName() } + '\0' + CompilerStamp(compile.compiler) + '\0' + source.content;
+		// Bump the number when what a binary or its record holds changes.
+		auto identity =
+		    "anpcx script 1" + std::string{ HostName() } + '\0' + CompilerStamp(compile.compiler) + '\0' + source.content;
 		// The cache is not part of it: turning it off builds the same binary.
 		auto arguments = compiler.compile(compile);
 		const auto link = compiler.link(compile);
@@ -313,12 +276,12 @@ namespace anpcx
 		BuildResult report{ .buildDirectory = directory,
 			                .executable = directory / ("app-" + key + std::string{ ExecutableSuffix }),
 			                .lease = std::move(inUse) };
-		const auto stampFile = directory / ("app-" + key + ".json");
-		if (IsUpToDate(report.executable, stampFile))
+		const auto record = directory / ("app-" + key + ".json");
+		if (fs::is_regular_file(report.executable, error) && AreInputsUnchanged(ReadFile(record).value_or("")))
 		{
 			return report;
 		}
-		ANPCX_CHECK(Compile(compiler, compile, request.cache, report.executable, stampFile, report));
+		ANPCX_CHECK(Compile(compiler, compile, request.cache, report.executable, record, report));
 		report.compile = CompileStatus::Compiled;
 		return report;
 	}

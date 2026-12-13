@@ -1,4 +1,4 @@
-anpcx_add_module(direct Script.cpp)
+anpcx_add_module(direct Script.cpp Inputs.cpp)
 target_link_libraries(anpcx_direct
     PUBLIC anpcx::build
     PRIVATE anpcx::artifact anpcx::toolchain nlohmann_json::nlohmann_json)

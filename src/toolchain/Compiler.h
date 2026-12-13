@@ -19,9 +19,9 @@ namespace anpcx
 	struct CompileRequest
 	{
 		std::filesystem::path compiler;
-		std::filesystem::path source;         /**< the source file, or for a link the object */
-		std::filesystem::path output;         /**< empty when only the arguments are wanted */
-		std::filesystem::path dependencyFile; /**< receives the headers read; empty to skip */
+		std::filesystem::path source; /**< the source file, or for a link the object */
+		std::filesystem::path output; /**< empty when only the arguments are wanted */
+		std::filesystem::path dependencyFile; /**< receives the headers read, and makes a GNU link print the files it read; empty to skip */
 		Language language{ Language::Cxx };
 		CppStandard standard{ CppStandard::Cpp23 }; /**< of C++; C is always C17 */
 		BuildType buildType{ BuildType::Default };

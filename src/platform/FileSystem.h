@@ -44,6 +44,15 @@ namespace anpcx
 	[[nodiscard]] std::string FileStamp(const std::filesystem::path& path);
 
 	/**
+	 * @brief As FileStamp, and also changes when the content is replaced and the old modification time restored.
+	 *        Copying or unpacking a file changes it too, so it suits only records of this machine's files.
+	 *
+	 * @param path The file.
+	 * @return The stamp.
+	 */
+	[[nodiscard]] std::string ChangeStamp(const std::filesystem::path& path);
+
+	/**
 	 * @brief Where this system keeps a user's caches, e.g. ~/.cache.
 	 *
 	 * @return The directory.

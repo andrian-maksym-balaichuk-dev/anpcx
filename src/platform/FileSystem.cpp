@@ -39,6 +39,7 @@ namespace anpcx
 			output.close();
 			if (!output)
 			{
+				fs::remove(temporary, error);
 				return Fail("cannot write " + path.string());
 			}
 		}

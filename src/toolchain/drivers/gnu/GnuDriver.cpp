@@ -64,6 +64,10 @@ namespace anpcx
 		command.push_back(request.source.string());
 		command.insert(command.end(), request.linkFlags.begin(), request.linkFlags.end());
 		AppendOutput(command, request.output);
+		if (!request.dependencyFile.empty())
+		{
+			command.emplace_back("-Wl,-t"); // GNU ld, gold, lld, mold and Apple's ld all know it
+		}
 		return command;
 	}
 }

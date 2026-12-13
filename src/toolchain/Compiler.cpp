@@ -74,6 +74,8 @@ namespace anpcx
 	{
 		auto stamp = FileStamp(compiler) + HostToolchainStamp();
 		for (const auto* const variable : { "SDKROOT", "MACOSX_DEPLOYMENT_TARGET",
+		                                    // GCC and Clang read these.
+		                                    "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH", "COMPILER_PATH", "GCC_EXEC_PREFIX",
 		                                    // cl and link read these.
 		                                    "INCLUDE", "LIB", "LIBPATH", "CL", "_CL_", "LINK", "_LINK_" })
 		{

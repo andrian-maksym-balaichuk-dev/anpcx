@@ -1,0 +1,231 @@
+#include <build/systems/direct/Inputs.h>
+
+#include <core/Text.h>
+#include <platform/Environment.h>
+#include <platform/FileSystem.h>
+#include <platform/Host.h>
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <set>
+#include <span>
+
+namespace anpcx
+{
+	namespace
+	{
+		namespace fs = std::filesystem;
+		using Json = nlohmann::json;
+		using Words = std::vector<std::string>;
+
+		void AppendPathList(Words& directories, const std::string& variable)
+		{
+			const auto list = GetEnvironment(variable);
+			const auto separator = (CurrentHost() == HostOS::Windows) ? ';' : ':';
+			for (std::size_t start{ 0 }; start < list.size();)
+			{
+				const auto end = std::min(list.find(separator, start), list.size());
+				if (end > start)
+				{
+					directories.push_back(list.substr(start, end - start));
+				}
+				start = end + 1;
+			}
+		}
+
+		// The values of options that take one, joined to the option or as the next word.
+		Words ValuesOf(const Words& arguments, const std::span<const std::string_view> options)
+		{
+			Words values;
+			for (std::size_t i{ 0 }; i < arguments.size(); ++i)
+			{
+				for (const auto option : options)
+				{
+					if (!arguments[i].starts_with(option))
+					{
+						continue;
+					}
+					if (arguments[i].size() > option.size())
+					{
+						values.push_back(arguments[i].substr(option.size()));
+					}
+					else if (i + 1 < arguments.size())
+					{
+						values.push_back(arguments[++i]);
+					}
+					break;
+				}
+			}
+			return values;
+		}
+
+		// Where an include may be looked up before the place it was found in.
+		// shortcut: of the compiler's own directories only /usr/local/include is known; ask the compiler if others matter.
+		Words IncludeDirectories(const BinaryInputs& inputs)
+		{
+			constexpr std::array<std::string_view, 4> Options{ "-isystem", "-iquote", "-idirafter", "-I" };
+			auto directories = ValuesOf(inputs.compileFlags, Options);
+			directories.push_back(inputs.source.parent_path().string());
+			for (const auto* const variable : { "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH" })
+			{
+				AppendPathList(directories, variable);
+			}
+			// A header looks beside itself first.
+			const auto given = directories;
+			for (const auto& header : inputs.headers)
+			{
+				if (std::ranges::any_of(given, [&](const auto& directory) { return header.starts_with(directory); }))
+				{
+					directories.push_back(fs::path{ header }.parent_path().string());
+				}
+			}
+			if (CurrentHost() != HostOS::Windows)
+			{
+				directories.emplace_back("/usr/local/include");
+			}
+			std::ranges::sort(directories);
+			directories.erase(std::ranges::unique(directories).begin(), directories.end());
+			return directories;
+		}
+
+		// cl reports names in lower case.
+		std::string Folded(const std::string_view name)
+		{
+			std::string folded{ name };
+			if (CurrentHost() == HostOS::Windows)
+			{
+				std::ranges::transform(folded, folded.begin(), [](const unsigned char c) {
+					return static_cast<char>(std::tolower(c));
+				});
+			}
+			return folded;
+		}
+
+		// The files in `directories` that an include of one of `headers` could mean. Any tail of a header's path may be
+		// what the source wrote.
+		Json Candidates(const Words& directories, const Words& headers)
+		{
+			std::set<std::string> found;
+			for (const auto& directory : directories)
+			{
+				std::set<std::string, std::less<>> names;
+				std::error_code error;
+				for (fs::directory_iterator it{ directory, error }, end; !error && (it != end); it.increment(error))
+				{
+					names.insert(Folded(it->path().filename().string()));
+				}
+				for (const auto& header : headers)
+				{
+					for (std::string_view tail{ header }; !names.empty() && !tail.empty();)
+					{
+						const auto slash = tail.find_first_of("/\\");
+						if (names.contains(Folded(tail.substr(0, slash))) && fs::is_regular_file(fs::path{ directory } / tail, error))
+						{
+							found.insert((fs::path{ directory } / tail).string());
+						}
+						tail = (slash == std::string_view::npos) ? std::string_view{} : tail.substr(slash + 1);
+					}
+				}
+			}
+			return found;
+		}
+
+		// Every file `-l` may stand for, there or not: one that appears earlier on the path wins.
+		void RecordLibraries(Json& files, const Words& linkFlags)
+		{
+			constexpr std::array<std::string_view, 1> DirectoryOption{ "-L" };
+			constexpr std::array<std::string_view, 1> NameOption{ "-l" };
+			auto directories = ValuesOf(linkFlags, DirectoryOption);
+			AppendPathList(directories, "LIBRARY_PATH");
+			AppendPathList(directories, "LIB");
+			for (const auto& name : ValuesOf(linkFlags, NameOption))
+			{
+				for (const auto& directory : directories)
+				{
+					for (const auto& file : { "lib" + name + ".dylib", "lib" + name + ".tbd", "lib" + name + ".so",
+					                          "lib" + name + ".a", name + ".lib" })
+					{
+						const auto path = fs::absolute(fs::path{ directory } / file).string();
+						files[path] = ChangeStamp(path);
+					}
+				}
+			}
+			std::error_code error;
+			for (const auto& argument : linkFlags)
+			{
+				if (fs::is_regular_file(argument, error))
+				{
+					const auto path = fs::absolute(argument).string();
+					files[path] = ChangeStamp(path);
+				}
+			}
+		}
+
+		// Linkers print "file", "archive(member)" or "(archive)member".
+		void RecordTrace(Json& files, const std::string_view trace)
+		{
+			for (const auto raw : SplitLines(trace))
+			{
+				const auto line = Trim(raw);
+				const auto open = line.find('(');
+				const auto inner = (open == std::string_view::npos) ? std::string_view{} : line.substr(open + 1);
+				for (const auto name : { line, line.substr(0, line.rfind('(')), inner.substr(0, inner.find(')')) })
+				{
+					std::error_code error;
+					if (!name.empty() && fs::is_regular_file(name, error))
+					{
+						const auto path = fs::absolute(name).string();
+						if (!files.contains(path)) // an archive is named once for each member
+						{
+							files[path] = ChangeStamp(path);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	std::optional<std::string> RecordInputs(const BinaryInputs& inputs)
+	{
+		if (inputs.headers.empty())
+		{
+			return std::nullopt;
+		}
+		auto headers = inputs.headers;
+		headers.push_back(inputs.source.string()); // clang-cl does not name it
+		Json files = Json::object();
+		for (const auto& header : headers)
+		{
+			// A file that is gone, or was written while the compiler may have been reading it, says nothing.
+			std::error_code error;
+			const auto written = fs::last_write_time(header, error);
+			if (error || (written >= inputs.startedAt))
+			{
+				return std::nullopt;
+			}
+			files[header] = ChangeStamp(header);
+		}
+		RecordLibraries(files, inputs.linkFlags);
+		RecordTrace(files, inputs.linkTrace);
+		const auto directories = IncludeDirectories(inputs);
+		return Json{
+			{ "files", files }, { "headers", headers }, { "directories", directories }, { "candidates", Candidates(directories, headers) }
+		}.dump(-1, ' ', false, Json::error_handler_t::replace);
+	}
+
+	bool AreInputsUnchanged(const std::string_view record)
+	try
+	{
+		const auto parsed = Json::parse(record);
+		const auto isUnchanged = [](const auto& file) { return file.value() == Json(ChangeStamp(file.key())); };
+		return std::ranges::all_of(parsed.at("files").items(), isUnchanged) &&
+		    (parsed.at("candidates") == Candidates(parsed.at("directories").get<Words>(), parsed.at("headers").get<Words>()));
+	}
+	catch (const Json::exception&) // a damaged record is a cache miss
+	{
+		return false;
+	}
+}
