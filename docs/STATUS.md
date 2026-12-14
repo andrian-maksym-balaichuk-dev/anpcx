@@ -21,7 +21,7 @@
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
 | Xmake, Make, Bazel | NOT STARTED | detected only |
 | `config`, `vcpkg.json` with Meson, managing Conan profiles | NOT STARTED | |
-| `tree`, `why` | PARTIAL | tried on macOS arm64 only. `why --rebuild` is CMake only, and names files only with Ninja |
+| `tree`, `why` | PARTIAL | tried on macOS arm64 only. `why --rebuild` names files only with Ninja |
 | `bench`, `optimize` | PARTIAL | tried on macOS arm64 only |
 | `toolchain` | PARTIAL | a real Ninja install on macOS arm64; an LLVM or CMake download has not been tried, nor Linux or Windows |
 | `self update`, `rollback` | UNVERIFIED | only against a signed local fixture; there is no release, no signing key, and Windows replacement has not run |

@@ -154,6 +154,32 @@ namespace anpcx
 		}
 	}
 
+	namespace
+	{
+		// What a setup and a build would redo. Writes nothing into the build directory.
+		Result<> Explain(
+		    const fs::path& meson, const BuildOptions& options, const MachineFile& native, const fs::path& ninja, BuildResult& report)
+		{
+			const auto& directory = report.buildDirectory;
+			if (!fs::exists(directory / "build.ninja"))
+			{
+				report.reasons.emplace_back("configure: the build directory has not been configured");
+				return {};
+			}
+			const auto stamp = SetupStamp(meson, SetupArguments(options, native, report), native.path);
+			if (!report.isUserConfigured && (ReadFile(directory / "anpcx-configure.stamp") != stamp))
+			{
+				report.reasons.emplace_back("configure: what anpcx passes to Meson changed");
+				return {};
+			}
+			report.reasons.emplace_back("configure: nothing anpcx controls changed; Ninja's own reasons follow");
+			// Ninja prints them on stderr.
+			ANPCX_TRY(code, Run({ .arguments = { ninja.string(), "-C", directory.string(), "-n", "-d", "explain" }, .output = OutputRouting::Stderr }));
+			static_cast<void>(code);
+			return {};
+		}
+	}
+
 	PackageNeeds MesonSystem::DescribePackages(const Project& project, const BuildOptions& options)
 	{
 		PackageNeeds needs{ .directory = EnvironmentState(project.state, options.environment),
@@ -179,10 +205,6 @@ namespace anpcx
 
 	Result<BuildResult> MesonSystem::Build(const BuildRequest& request)
 	{
-		if (request.options.isExplainOnly)
-		{
-			return Fail("`why --rebuild` is implemented for CMake only", ErrorKind::NotImplemented);
-		}
 		const auto* const source = ProjectOf(request.source);
 		if (source == nullptr)
 		{
@@ -203,7 +225,7 @@ namespace anpcx
 
 		report.isUserConfigured = !options.buildDirectory.empty() && fs::exists(report.buildDirectory / "build.ninja") &&
 		    !fs::exists(report.buildDirectory / "anpcx-configure.stamp");
-		if (options.buildDirectory.empty())
+		if (options.buildDirectory.empty() && !options.isExplainOnly)
 		{
 			ANPCX_CHECK(WriteFile(report.buildDirectory / EnvironmentRecord, options.identity));
 		}
@@ -217,7 +239,13 @@ namespace anpcx
 			ANPCX_TRY(generated, GenerateMesonBuild(project, "meson-source" + options.environment));
 			sources = std::move(generated);
 		}
-		ANPCX_CHECK(Setup(sources, options, *meson, (integration != nullptr) ? *integration : MachineFile{}, report));
+		const auto machine = (integration != nullptr) ? *integration : MachineFile{};
+		if (options.isExplainOnly)
+		{
+			ANPCX_CHECK(Explain(*meson, options, machine, planned->program, report));
+			return report;
+		}
+		ANPCX_CHECK(Setup(sources, options, *meson, machine, report));
 
 		// Meson picks up the compiler cache by itself.
 		Environment environment;

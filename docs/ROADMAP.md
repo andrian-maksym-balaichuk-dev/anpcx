@@ -348,10 +348,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64 (`-m network`): tests/end_to_end/test_matrix.py takes the provider and build system pairs from `support --json` and builds each in C and C++, Debug, Release and Ninja Multi-Config (CMake), with a compiled and a header-only dependency; a `conanfile.txt`, `conanfile.py` and `vcpkg.json` build too. Static, shared, object and interface targets: tests/end_to_end/test_combinations.py and test_vcpkg_consumers.py. Pairs that do not exist write nothing: test_combinations.py.
   - Not run: Linux and Windows. No Conan `shared=True` case.
 
-- [ ] **INT-02** (P1) — Inspect, tree, why, bench and optimize.
+- [x] **INT-02** (P1) — Inspect, tree, why, bench and optimize.
   - Work: Validate each on every supported backend where evidence exists; distinguish inspect from install, scope rebuild explanation and optimization changes.
   - Accept: Real graph, error, profile and benchmark fixtures; explicit approval for configuration mutation.
-  - Open: not started as a task.
+  - Evidence, verified on macOS arm64: tests/end_to_end/test_reports.py: `inspect` writes and starts nothing, `why --rebuild` names what changed and builds nothing, `bench` measures a real build, on CMake and Meson; `optimize` changes `anpcx.toml` only with `--apply`; `tree` and `why <package>` show the real Conan and vcpkg graph (`-m network`).
+  - Not run: Linux and Windows. `why --rebuild` still needs Ninja for file-level reasons.
 
 - [ ] **INT-03** (P0) — Close implementation gaps.
   - Work: Audit STATUS and support matrix against all KL/SM tasks; regenerate support tables from descriptors and link verification evidence.
