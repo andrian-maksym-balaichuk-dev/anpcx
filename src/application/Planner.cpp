@@ -156,6 +156,14 @@ namespace anpcx
 				return Fail("no such file: " + source.file.string());
 			}
 			source.file = path;
+			for (auto& other : source.others)
+			{
+				other = fs::canonical(other, error);
+				if (error)
+				{
+					return Fail("no such file among the other sources of " + source.file.string());
+				}
+			}
 			source.content = std::move(*content);
 			ANPCX_TRY(metadata, ParseScriptMetadata(source.content));
 			source.dependencies = metadata.dependencies;
@@ -1047,7 +1055,11 @@ namespace anpcx
 				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
 			}
 		}
-		ANPCX_TRY(compiler, FindCompiler(components, source.file));
+		// One C++ source makes it a C++ program, linked by the C++ driver.
+		const auto isCxx = [](const fs::path& file) { return file.extension() != ".c"; };
+		const auto other = std::ranges::find_if(source.others, isCxx);
+		const auto representative = (!isCxx(source.file) && (other != source.others.end())) ? *other : source.file;
+		ANPCX_TRY(compiler, FindCompiler(components, representative));
 		auto merged = options;
 		if (merged.policies.resolution == ResolutionMode::Unspecified)
 		{

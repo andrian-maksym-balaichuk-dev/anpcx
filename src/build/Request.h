@@ -56,6 +56,7 @@ namespace anpcx
 		BuildPolicies policies;
 		std::string preset;
 		std::string target;
+		std::string triple; /**< --target-triple: what a single file is compiled for */
 		std::filesystem::path buildDirectory; /**< a directory the user owns; anpcx never wipes it */
 		std::vector<std::string> definitions;
 		std::vector<std::string> systemArguments;           /**< `args` of the build system's table, for configuring */
@@ -87,6 +88,7 @@ namespace anpcx
 	{
 		std::filesystem::path file;
 		std::vector<std::string> packages; /**< from `--with` */
+		std::vector<std::filesystem::path> others{}; /**< the other sources of the same program */
 		// The rest is filled when the build is planned, so that the plan and the build see one and the same source.
 		std::string content;
 		std::filesystem::file_time_type readAt;

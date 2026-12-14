@@ -92,7 +92,7 @@ usage: anpcx <command> [options]
                          --generator, --compiler, --configuration, --cache
   lock | update          write anpcx.lock, keeping | re-resolving versions
   build                  configure if needed, then build
-  run [file.cpp] [-- args]   build and run a target or a single file
+  run [files] [-- args]      build and run a target, or a program of one or more source files
   test                   build, then run ctest
   install                build, then install below --prefix <dir>
   profile build          build and report where the time went
@@ -734,7 +734,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("--preset, --target, --build-dir, --system and --generator do not apply to a single file", ErrorKind::Usage);
 			}
-			ANPCX_TRY(report, BuildFile(DefaultComponents(), Operands(options).front(), options.packages, build));
+			const auto operands = Operands(options);
+			const std::vector<fs::path> others{ operands.begin() + 1, operands.end() };
+			ANPCX_TRY(report, BuildFile(DefaultComponents(), operands.front(), options.packages, build, others));
 			PrintNotes(report.notes);
 			return RunProgram(report.executable, options.passthrough);
 		}
@@ -1105,6 +1107,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("--mode applies to commands on a project", ErrorKind::Usage);
 			}
 			ANPCX_CHECK(CheckOutputOptions(options, name));
+			if (!options.build.triple.empty() && ((name != "run") || (options.words.size() < 2)))
+			{
+				return Fail("--target-triple applies to `anpcx run <file>`", ErrorKind::Usage);
+			}
 			if (!options.prefix.empty() && (name != "install"))
 			{
 				return Fail("--prefix only applies to `anpcx install`", ErrorKind::Usage);

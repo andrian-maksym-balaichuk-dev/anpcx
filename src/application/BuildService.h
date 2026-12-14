@@ -33,5 +33,6 @@ namespace anpcx
 	 * @return The result with the executable, or why it failed.
 	 */
 	[[nodiscard]] Result<BuildResult>
-	BuildFile(const Components& components, const std::filesystem::path& file, const std::vector<std::string>& packages, const BuildOptions& options);
+	BuildFile(const Components& components, const std::filesystem::path& file, const std::vector<std::string>& packages,
+	          const BuildOptions& options, const std::vector<std::filesystem::path>& others = {});
 }

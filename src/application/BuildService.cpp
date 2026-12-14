@@ -112,9 +112,10 @@ namespace anpcx
 	}
 
 	Result<BuildResult>
-	BuildFile(const Components& components, const std::filesystem::path& file, const std::vector<std::string>& packages, const BuildOptions& options)
+	BuildFile(const Components& components, const std::filesystem::path& file, const std::vector<std::string>& packages,
+	          const BuildOptions& options, const std::vector<std::filesystem::path>& others)
 	{
-		ANPCX_TRY(plan, MakeFilePlan(components, { .file = file, .packages = packages }, options));
+		ANPCX_TRY(plan, MakeFilePlan(components, { .file = file, .packages = packages, .others = others }, options));
 		return Execute(components, plan);
 	}
 }

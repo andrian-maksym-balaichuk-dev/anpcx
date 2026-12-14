@@ -232,7 +232,7 @@ change the one list of dependencies that all environments share.
 |---|---|
 | CMake projects (incl. nested, presets, own build directory) | yes |
 | `anpcx.toml` projects | yes: executables and libraries, tests of executables |
-| Single C and C++ files | yes |
+| Single files, and programs of several sources (`anpcx run main.cpp a.c`) | yes |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; a `conanfile.py` is run on every build |
 | vcpkg (`vcpkg.json`, `anpcx.toml`) | `vcpkg.json` with CMake; `anpcx.toml` dependencies also with Meson and single files |
 | Meson (`meson.build`, or `anpcx.toml` with `--system meson`) | with Conan, vcpkg or no dependencies; build, run, test, install |

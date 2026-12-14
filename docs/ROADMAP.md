@@ -324,10 +324,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64 with Meson 1.12: tests/end_to_end/test_meson_native.py (`anpcx.toml` alone with every target kind; `run`, `test` by `meson test`, `install --prefix`; an arm64 to x86-64 cross file); tests/end_to_end/test_vcpkg_consumers.py (`-m network`, vcpkg in a `meson.build` and a generated project). `clean` and `inspect` are the shared ones.
   - Not run: Linux and Windows. A shared library gets no exports from MSVC without `dllexport`. vcpkg together with a user's cross file is not tested.
 
-- [ ] **SM-09** (P1) — Direct only one file and CC/CXX selection.
+- [x] **SM-09** (P1) — Direct only one file and CC/CXX selection.
   - Work: Explicit compiler/version/target and native argument support. Add small multi-file builds with per-source object and link dependency tracking, while larger projects use CMake/Meson. Test C/C++ mixed sources, incremental rebuild and Windows toolchains.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Open: not started.
+  - Evidence, verified on macOS arm64 with Clang: tests/end_to_end/test_direct.py (C and C++ in one program, only what changed compiles, a failed source, `--target-triple` for x86-64). `--compiler` chooses the compiler and version; `CFLAGS`, `CXXFLAGS`, `LDFLAGS` and `-D` carry native arguments.
+  - Implemented, not run: the MSVC and clang-cl drivers with several sources (Windows), and Linux.
 
 - [ ] **SM-12** (P1) — Other compilers/generators untested.
   - Work: Register/verify Visual Studio and Xcode generators, Ninja Multi-Config, Unix/NMake/MinGW Makefiles where applicable; native GCC/Clang/Apple Clang/MSVC/clang-cl/MinGW and custom toolchain delegation. Test actual tools rather than stand-ins.

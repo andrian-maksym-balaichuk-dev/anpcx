@@ -99,7 +99,7 @@ namespace anpcx
 			    (argument == "--generator") || (argument == "--depth") || (argument == "--package") ||
 			    (argument == "--runs") || (argument == "--warmup") || (argument == "--scenario") ||
 			    (argument == "--compare") || (argument == "--touch") || (argument == "--apply") ||
-			    (argument == "--version") || (argument == "--save") || (argument == "--baseline") || (argument == "--prefix") ||
+			    (argument == "--version") || (argument == "--save") || (argument == "--baseline") || (argument == "--prefix") || (argument == "--target-triple") ||
 			    (argument == "--resolution") || (argument == "--env") || (argument == "--compiler") || (argument == "-j");
 		}
 
@@ -168,6 +168,10 @@ namespace anpcx
 			if (argument == "--preset")
 			{
 				build.preset = value;
+			}
+			else if (argument == "--target-triple")
+			{
+				build.triple = value;
 			}
 			else if (argument == "--target")
 			{

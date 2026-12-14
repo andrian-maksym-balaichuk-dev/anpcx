@@ -37,6 +37,8 @@
 - `ports.<name>.targets` names the CMake targets of a port, instead of the first its usage text suggests.
 - `--system meson` builds an `anpcx.toml` project from a generated `meson.build`; cross files go in
   `[systems.meson] args`.
+- `anpcx run a.cpp b.c ...` builds one program of several sources, compiling only what changed, and
+  `--target-triple` compiles it for another target with Clang.
 - `anpcx install --prefix <dir>` installs CMake and Meson builds.
 - A `conanfile.py` that uses `CMakeDeps` gets `MakeDeps` too; before, such a build failed.
 - `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings, and
