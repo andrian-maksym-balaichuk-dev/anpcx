@@ -111,6 +111,14 @@ Ninja 1.13.2, ccache 4.14.4. 2026-12-12, one machine.
 Not measured: dependency install times, memory, disk use, other projects, other tools
 (Xmake, vcpkg, sccache).
 
+## Header checks of single files (2026-12-14)
+
+Against `e3b4c80`, macOS arm64, 60 interleaved runs
+([samples](../../benchmarks/results/macos/2026-12-14T192944+0000.json)). Following the compiler's own directories
+and `__has_include` costs +0.27 ms on a cached single file (significant) and +0.12 ms with fmt (not significant).
+The other scenarios show no significant difference. A first version that searched those directories by name cost
++0.9 and +3.8 ms and was replaced before this measurement.
+
 ## Reproduce
 
 ```bash
