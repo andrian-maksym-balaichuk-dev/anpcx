@@ -119,6 +119,12 @@ and `__has_include` costs +0.27 ms on a cached single file (significant) and +0.
 The other scenarios show no significant difference. A first version that searched those directories by name cost
 +0.9 and +3.8 ms and was replaced before this measurement.
 
+## Error codes and JSON documents (2026-12-14)
+
+Against `7544da0`, macOS arm64, 200 interleaved runs: startup +0.13 ms, unchanged `sync` +0.11 ms, cached single
+file with fmt +0.30 ms, all significant. The binary grew by 83 KB (5%); the cause is not isolated. A 60-run pass of
+every scenario is in [samples](../../benchmarks/results/macos/2026-12-14T224153+0000.json).
+
 ## Reproduce
 
 ```bash

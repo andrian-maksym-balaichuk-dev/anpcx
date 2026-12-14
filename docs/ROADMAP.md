@@ -310,18 +310,22 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **SM-01** (P0) — vcpkg CMake only.
   - Work: Provider integration outputs for pkg-config, includes, libraries, runtime paths and typed dependency bindings. Meson and Direct consume these; add native MSBuild integration when backend exists. Test header-only stb, fmt and transitive linked dependencies with native build tools. Do not assume every vcpkg port exposes a portable interface; support explicit bindings or native delegation.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Open: not started. vcpkg serves CMake only.
 
 - [ ] **SM-05** (P1) — vcpkg binding limited to CMake targets or include variables.
   - Work: Keep the stb fix. Extend smart bindings to pkg-config, header-only, explicit static/shared libraries and native target metadata; resolve runtime/transitive link requirements. Test ambiguous targets and explicit override. Never guess arbitrary usage syntax.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Open: not started.
 
 - [ ] **SM-08** (P1) — Meson only Conan/none; limited operations.
   - Work: Extend with vcpkg/pkg-config/local libraries, native TOML emitter and supported configure/install/clean/introspection operations. Native test runner remains authoritative. Verify real builds and cross files.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Open: not started.
 
 - [ ] **SM-09** (P1) — Direct only one file and CC/CXX selection.
   - Work: Explicit compiler/version/target and native argument support. Add small multi-file builds with per-source object and link dependency tracking, while larger projects use CMake/Meson. Test C/C++ mixed sources, incremental rebuild and Windows toolchains.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Open: not started.
 
 - [ ] **SM-12** (P1) — Other compilers/generators untested.
   - Work: Register/verify Visual Studio and Xcode generators, Ninja Multi-Config, Unix/NMake/MinGW Makefiles where applicable; native GCC/Clang/Apple Clang/MSVC/clang-cl/MinGW and custom toolchain delegation. Test actual tools rather than stand-ins.
@@ -341,10 +345,12 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **INT-02** (P1) — Inspect, tree, why, bench and optimize.
   - Work: Validate each on every supported backend where evidence exists; distinguish inspect from install, scope rebuild explanation and optimization changes.
   - Accept: Real graph, error, profile and benchmark fixtures; explicit approval for configuration mutation.
+  - Open: not started as a task.
 
 - [ ] **INT-03** (P0) — Close implementation gaps.
   - Work: Audit STATUS and support matrix against all KL/SM tasks; regenerate support tables from descriptors and link verification evidence.
   - Accept: Every documented gap is closed or accurately reclassified as upstream/scope constraint with evidence; no blanket unsupported claims.
+  - Open: depends on the other M04 tasks.
 
 ## M05 — Modern console and automation foundation
 
@@ -356,41 +362,47 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **UI-01** (P0) — Compact visual language.
   - Work: Extend CLI Report/Error; consistent headings, colors, alignment, paths, units, minimal success and help. No logo on normal commands.
   - Accept: No-op is one concise line; readable build, run, sync, support, test and help on Linux/macOS/Windows.
+  - Open: not started.
 
 - [ ] **UI-02** (P0) — Terminal capabilities and streams.
   - Work: Respect TTY, NO_COLOR, width, Unicode/ASCII, CI and redirected output. Compact/rich/plain, quiet/verbose, native diagnostic preservation. Separate child stdout/stderr/exit from orchestration; machine events use separate destination when required.
   - Accept: Snapshots across modes; redirected logs no cursor control; run output and exit unchanged.
+  - Open: not started. anpcx writes no escape codes of its own.
 
-- [ ] **UI-03** (P0) — Structured diagnostics.
+- [x] **UI-03** (P0) — Structured diagnostics.
   - Work: Stable error codes/categories, source locations, typed context, actionable suggested argv; preserve original external failure and stderr.
   - Accept: Success/failure tests, invalid flags, incompatible targets, missing tools and native compiler failures.
-  - Open: every `--json` failure has a stable code, its exit code and a suggested command; unknown options and commands, a missing project or tool and a failed build have their own codes (tests/end_to_end/test_console.py, macOS arm64). Not done: source locations and typed context as fields, codes for the remaining failures, the support of incompatible pairs as a code.
+  - Evidence: tests/end_to_end/test_console.py (invalid flags and commands, an incompatible pair, a missing project and tool, a compiler failure whose own message stays on stderr, the line of an `anpcx.toml` error); codes, suggested argv and `location` in the error document. Failures without a code of their own carry their kind. macOS arm64.
 
-- [ ] **UI-04** (P0) — JSON and noninteractive contract.
+- [x] **UI-04** (P0) — JSON and noninteractive contract.
   - Work: Versioned final JSON for applicable commands including errors, consistent exit codes, dry-run, no implicit prompts; explicit approval for side effects; honest dry-run unavailable when native evaluation would execute code.
   - Accept: Schema tests and CI examples; no ANSI/no extra stdout; preview never deletes or changes authored files.
-  - Open: one versioned document for the commands that list it in `anpcx help`, errors included; `--json` elsewhere is refused; `--dry-run` for `clean` and `cache clean` (tests/end_to_end/test_console.py). Not done: `add`, `remove`, `init` and the `toolchain` and `self` actions have no document or preview.
+  - Evidence: tests/end_to_end/test_console.py (the keys and types of each command's document, nothing but the document on stdout, `--json` refused elsewhere, `plan` and `--dry-run` change nothing); CI example in README. anpcx never prompts. `--dry-run` covers `clean` and `cache clean`; `toolchain` and `self` actions have no document. macOS arm64.
 
 - [ ] **UI-05** (P1) — Progress and JSONL events.
   - Work: Typed lazy event stream, delayed progress for longer operations, throttled updates, no background animation for short commands; cancellation and unknown progress.
   - Accept: Real build/migration progress, interruption, JSONL ordering; no renderer work on unused path.
+  - Open: not started.
 
 - [ ] **AI-01** (P0) — Machine-readable project context.
   - Work: Context overview, target/file ownership, dependencies, selected environment, errors and changed targets; bounded compact output and provenance.
   - Accept: Agent gets target and flags without scanning repo; no unrelated filesystem reads or secrets.
+  - Open: not started.
 
 - [ ] **AI-02** (P0) — Schemas and capability discovery.
   - Work: Generate command/config schema, native options documentation links, plan --show-native and support JSON; include support/availability/verification and policy.
   - Accept: Agent can discover valid options, validate proposed TOML and plan without executing changes.
+  - Open: not started. `support --json` lists components; there is no command or configuration schema.
 
 - [ ] **UI-06** (P1) — Completions and configuration tools.
   - Work: Bash/Zsh/Fish/PowerShell completion, config get/set/validate with transactional edits; discover provider settings and versions.
   - Accept: Shell tests, invalid setting suggestions, unchanged comments/keys retained where practical.
-  - Open: `anpcx completions` for bash and zsh, loaded in the real shells; the fish and PowerShell scripts are untested (neither shell is installed). `config get/set/validate` is not started.
+  - Open: `anpcx completions` for bash and zsh, loaded in the real shells; the fish and PowerShell scripts are only checked for their words. `config get/set/validate` is not started.
 
 - [ ] **AI-03** (P1) — Agent onboarding and integration.
   - Work: Generate optional AGENTS.md/skill instructions with compact command recipes, capabilities and trust policy; CI examples.
   - Accept: Claude Code/Codex-compatible documented workflow; deterministic CLI alone works offline.
+  - Open: not started.
 
 ## M06 — Full native project model and universal migration v1
 
