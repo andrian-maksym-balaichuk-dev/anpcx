@@ -12,6 +12,7 @@ A precompiled native C++23 tool with uv-like simplicity, independent providers/b
 - Stable IDs (`KL-xx`, `SM-xx`, `MIG-xx`, etc.) map to one issue or small reviewable group. Use ID in commit/PR, e.g. `fix(vcpkg): resolve effective features [SM-02]`. Add owner, issue, commit, test run and benchmark links below the item as evidence. Keep checkbox open when blocked; record reason and next action.
 - `P0` = core or release/correctness blocker; `P1` = high-value completion; `P2` = advanced scope; `P3` = optional extension requiring explicit scope decision before 1.0. No automatic date promises. A milestone closes only when its required tasks and gate pass; a P3 deferral must be recorded explicitly, not checked as implemented. Progress is unweighted completed tasks, not estimated effort.
 - Optional companion `roadmap_progress.py` reads these checkboxes directly, prints per-milestone and overall progress, and lists open tasks. No dependency is added to the ANPCX executable. Run `python3 tools/roadmap_progress.py docs/ROADMAP.md` or add `--next` for remaining tasks in the earliest open milestone. `--milestone M06` focuses one milestone.
+- A task without an `Owner:` line is unassigned.
 - Evidence template (place on an indented line below a completed task): `Evidence: PR/commit ...; tests ...; platform/tool versions ...; benchmark ...; remaining upstream scope ...`. For a blocked task: `Blocked: ...; owner: ...; next action: ...`.
 
 ## Baseline delivered — do not redo
@@ -32,7 +33,7 @@ version added):
 - Compiler selection, and installing LLVM, Ninja and CMake.
 - macOS, Linux and Windows.
 
-- [x] Named environments (uncommitted on `feat/named-environments`): `[environments.<name>]` with compiler, provider, system, generator and configuration; `--env`, `--compiler`; `clean --env` removes only that environment. Tests are written but were not run when this was recorded. Part of ENV-01.
+- [x] `1fff7ef`: named environments: `[environments.<name>]` with compiler, provider, system, generator and configuration; `--env`, `--compiler`; `clean --env` removes only that environment. Its tests passed in the macOS `debug` preset on 2026-12-14. Part of ENV-01.
 
 These baseline bullets are not counted as new roadmap tasks.
 
@@ -88,21 +89,25 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 **Outcome:** Freeze the baseline and make future work measurable.  
 **Exit gate:** Pinned clean binaries, issue ledger, and reproducible test and performance commands exist.
 
-- [ ] **BASE-01** (P0) — Pin exact build baseline.
+- [x] **BASE-01** (P0) — Pin exact build baseline.
   - Work: Archive f7a35dd source, clean release binary, compiler/options/tool versions, OS/CPU and checksums; keep 4dac2cd and original historical measurements.
   - Accept: Every report identifies source SHA, dirty flag, binary hash, toolchain and fixture.
+  - Evidence: `benchmarks/baseline.py`; `f7a35dd` and `4dac2cd` built on macOS arm64 into `out/baselines/` (kept locally, not in git); every `run.py` report carries commit, dirty flag, binary hash, tools and fixture hash. The older result files are unchanged.
 
-- [ ] **BASE-02** (P0) — Performance regression harness.
+- [x] **BASE-02** (P0) — Performance regression harness.
   - Work: Interleave candidate and baseline on same hardware, separate warm/cold/incremental scenarios, measure median/p95/RSS/process counts and variability.
   - Accept: Controlled no-op and sync regression reproduced; no average masks a slower scenario.
+  - Evidence: `run.py --baseline`, test `anpcx.BenchmarkReport`; both regressions reproduced, see [BENCHMARKS.md](performance/BENCHMARKS.md). macOS arm64 only.
 
 - [ ] **BASE-03** (P0) — CI and evidence inventory.
   - Work: Define supported host/compiler matrix, require primary native checks in PRs and full release matrix; distinguish unavailable runners.
   - Accept: CI jobs compile and run real tests or report blocked, never falsely verified.
+  - Blocked: the matrix is in [CONTRIBUTING.md](CONTRIBUTING.md) and an empty test selection now fails, but no CI run has been made (nothing pushed). Pull requests run only the Linux jobs by an earlier decision. Next action: decide whether macOS and Windows become required, push, run the whole workflow.
 
-- [ ] **BASE-04** (P0) — Roadmap tracking.
+- [x] **BASE-04** (P0) — Roadmap tracking.
   - Work: Store this file as docs/ROADMAP.md, add task ID to issues and commits, link test/benchmark evidence. Keep one task status source.
   - Accept: Every open item has a stable ID and owner or unassigned status; progress script can read the roadmap.
+  - Evidence: this file; `tools/roadmap_progress.py` runs as the `anpcx.Roadmap` test.
 
 ## M01 — Dependency correctness and complete configuration
 
@@ -114,46 +119,57 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **CFG-01** (P0) — Type-preserving provider and tool settings.
   - Work: Replace flattened string maps with typed nested values; each component validates its own schema. Support native args, env, files and references; resolve precedence once and protect offline/locked/frozen policies.
   - Accept: Conan/vcpkg native data round-trips; typed booleans/arrays/maps preserved; unsafe conflicting args fail before mutation.
+  - Open: typed provider tables, `args`/`env` and refusal of unsafe arguments are done and tested, and every component has a table. Not done: files and references as setting values; `args` for generators, caches and compilers; tool tables for single files. Next action: decide whether those belong to this task.
 
 - [ ] **KL-08** (P0) — Conan default profile compiler mismatch with CXX undetected.
   - Work: Resolve actual toolchain identity and effective host/build profiles; compare compiler family/version, target, standard library, runtime and configuration. Respect explicit profile choice or fail with actionable mismatch.
   - Accept: GCC vs Clang, Apple Clang vs LLVM Clang, MSVC toolset/runtime, host vs cross target cases; no wrong-ABI cache hits.
+  - Blocked: only the compiler family and major version are compared, on macOS. Target, standard library, runtime, MSVC and cross builds cannot be tried on this machine. Next action: run on Linux and Windows.
 
 - [ ] **KL-09** (P1) — Conan + preset-owned CMake toolchain rejected.
   - Work: Resolve selected preset's effective toolchain, inherit/includes/macros and precedence; use supported native chainload/composition, detect conflicting toolchain ownership, preserve both. Do not blindly include arbitrary toolchain files in unknown order.
   - Accept: Real preset + Conan + custom toolchain builds; incompatible combination rejected before mutation; test Debug/Release and cross builds.
+  - Blocked: a preset's toolchain composes with Conan's in Debug and Release on macOS; no cross toolchain was tried. Next action: add a cross build on a host that has one.
 
-- [ ] **KL-01** (P1) — Conan conflict resolution stops after seven attempts.
+- [x] **KL-01** (P1) — Conan conflict resolution stops after seven attempts.
   - Work: Remove the arbitrary fixed retry ceiling as a policy: use deterministic, deduplicated candidate search, configurable time/attempt budget, cancellation, native Conan diagnostics, and explicit exhausted vs unsatisfiable states. Respect exact versions, locked/frozen and newest policies. Never silently relax explicitly requested constraints. Do not replace Conan's solver.
   - Accept: A fixture requiring more than seven attempts resolves within budget; impossible constraints fail clearly; exact/locked constraints remain unchanged; termination on repeated candidates.
+  - Evidence: tests/end_to_end/test_provider_settings.py (more than seven attempts, budget), `ConanTest.cpp` (unsatisfiable, exact and ranged constraints, a repeated request). The budget counts attempts, not time. macOS arm64, Conan 2.26.2.
 
 - [ ] **KL-02** (P1) — Native vcpkg lock/update reformats manifest.
   - Work: Run native baseline resolution on staged equivalent inputs with correct relative paths; validate result and apply minimal semantic edits to the authored JSON/config preserving unrelated content/format when possible. Transactionally publish only changed pins.
   - Accept: Snapshot diff contains only intended changes; custom registries, relative overlays, failed update, no-op update and interruption cases.
+  - Open: only baselines change, with real custom registries, a failed and a no-op update tested. Not tested: interruption, and `vcpkg.json` with its configuration is written one file after the other. Next action: publish both or neither, and test it.
 
-- [ ] **SM-02** (P0) — vcpkg sync differs from CMake configuration.
+- [x] **SM-02** (P0) — vcpkg sync differs from CMake configuration.
   - Work: One effective dependency plan with features, triplets, overlays, registries and native preset values. For legacy dynamic CMake, obtain actual effective configuration using supported configure/introspection integration; report unavailable guarantees. Verify sync/build use same resolved installation and feature set.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Evidence: tests/end_to_end/test_provider_settings.py (configured features survive `sync`), `VcpkgTest.cpp` (triplets, overlays, cache values, presets without a cache refused). Features with real vcpkg; the rest with a stand-in. macOS arm64.
 
-- [ ] **SM-03** (P0) — Native vcpkg offline/refresh refused.
+- [x] **SM-03** (P0) — Native vcpkg offline/refresh refused.
   - Work: Separate reuse refresh from version/baseline update. Manage staged install and native cache-only/offline semantics with verifiable network policy; if arbitrary recipe code cannot be constrained, fail closed. Native frozen/locked must never change authored pins. Test disconnected network, missing cached inputs, warm cache, features and custom registries.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Evidence: tests/end_to_end/test_provider_settings.py (warm and empty binary cache, `--frozen` leaves pins, features, a git registry). Offline builds no port. One offline build also ran with outbound network denied by the macOS sandbox. macOS arm64, vcpkg 2026-11-30.
 
-- [ ] **SM-04** (P0) — vcpkg features/registries absent from TOML.
+- [x] **SM-04** (P0) — vcpkg features/registries absent from TOML.
   - Work: Replace flattened string settings with type-preserving tables, arrays and scalars. Provider owns native manifest/config emission, validates conflicts and includes effective settings in fingerprints. Test round-trip features/default-features, host dependencies, versions, overrides, registries, overlays and triplets.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Evidence: tests/end_to_end/test_provider_settings.py (features, overrides, a git registry, overlay port, triplet), `VcpkgTest.cpp` (default-features, host, platform). macOS arm64.
 
-- [ ] **SM-07** (P1) — Conan remotes managed manually.
+- [x] **SM-07** (P1) — Conan remotes managed manually.
   - Work: Native remote list/add/update/remove and login/logout delegation. Profiles and typed host/build settings/options/conf. Explicit side-effect scope, no plaintext secrets in TOML/logs/JSON. Test a private/local test remote, failure and noninteractive CI credentials.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Evidence: tests/end_to_end/test_provider_settings.py (remote add, list, update, remove; a failing and a successful login on a private `conan_server`, credentials from the environment; no password printed or written). That test needs `conan_server` and is skipped where it is absent, CI included. macOS arm64.
 
-- [ ] **KL-04** (P1) — Conan included/templated profiles never reused.
+- [x] **KL-04** (P1) — Conan included/templated profiles never reused.
   - Work: Track transitive includes, resolved effective profiles, profile inputs, environment and toolchain dependencies. Resolve declarative includes without a process where safe; capture or explicitly declare dynamic template inputs. Use native reevaluation if arbitrary inputs cannot be bounded.
   - Accept: Warm known-input include/template workflow performs zero Conan calls; change nested include, environment or template input and observe correct invalidation; unknown dynamic input does not falsely hit.
+  - Evidence: tests/end_to_end/test_provider_settings.py (no Conan run when warm; nested include and environment changes noticed), `ConanTest.cpp` (undeclared template never reused). macOS arm64.
 
-- [ ] **CFG-02** (P0) — Independent ownership and lock semantics.
+- [x] **CFG-02** (P0) — Independent ownership and lock semantics.
   - Work: Preserve both legacy/native build and native/managed dependency ownership combinations, provider-specific pins, multi-environment resolution and read-only external dirs. Do not invent universal provider lock semantics.
   - Accept: All four ownership combinations work where compatible; provider switching preserves unrelated resolutions; frozen is nonmutating.
+  - Evidence: tests/end_to_end/test_provider_settings.py (four ownership combinations, another provider's lock beside Conan's, `--frozen` writes nothing). macOS arm64.
 
 ## M02 — Cache correctness and faster runtime
 

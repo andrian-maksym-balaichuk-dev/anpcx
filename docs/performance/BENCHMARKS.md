@@ -1,5 +1,36 @@
 # Benchmarks
 
+## Comparing with a baseline
+
+```bash
+benchmarks/baseline.py f7a35dd                 # builds that commit into out/baselines/<sha>/
+cmake --workflow --preset dist-macos
+benchmarks/run.py out/dist/bin/anpcx --baseline out/baselines/f7a35dd79e/anpcx --runs 300 --only no-op --only sync
+```
+
+Both binaries run on their own fixtures in one random order. A difference counts when p < 0.01 (Mann-Whitney U),
+per scenario; scenarios are never averaged. The report records each binary's commit, dirty flag and SHA-256, the
+tool versions, the machine and a hash of the fixtures. The process count is what anpcx itself started.
+
+## The environment regression, reproduced
+
+2026-12-14, Apple M4, 300 interleaved runs, `dist-macos`, `f7a35dd` against `4dac2cd`: a no-op build is 0.11 ms
+slower (p = 6e-6) and an unchanged `sync` 0.09 ms slower (p = 7e-12).
+[Raw samples](../../benchmarks/results/macos/2026-12-14T124254+0000.json).
+
+`main` at `eb00f19` with the process counter, against `f7a35dd`, 100 runs: `sync` is a further 0.14 ms slower
+(p = 2e-4) and a new project's `sync` 0.26 ms (p = 3e-7).
+[Raw samples](../../benchmarks/results/macos/2026-12-14T124631+0000.json).
+
+## Component settings, against `f7a35dd`
+
+2026-12-14, Apple M4, 100 interleaved runs, `dist-macos`, the uncommitted M00/M01 tree against `f7a35dd`: `sync` is
+0.16 ms slower (3.27 to 3.43 ms) and a new project's `sync` too; a no-op build is 0.16 ms slower, and the
+`anpcx.toml` no-op build shows no clear difference. The same `sync` cost was already there before M01.
+Against `eb00f19`, 200 runs, the no-op builds show no clear difference (+0.11 ms, p = 0.015; +0.05 ms, p = 0.08).
+[Raw samples](../../benchmarks/results/macos/2026-12-14T173038+0000.json),
+[against `eb00f19`](../../benchmarks/results/macos/2026-12-14T174857+0000.json).
+
 ## Targets and environments, against `4dac2cd`
 
 2026-12-13, Apple M4, macOS 27, `dist-macos` binaries, the new one at `15b62b6`, 30 runs per scenario
