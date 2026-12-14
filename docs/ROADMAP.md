@@ -233,10 +233,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Accept: Interleaved no-op below prior 3.91 ms comparator under matched conditions; sync nonregressing; process and filesystem counts explain gains.
   - Open: not started. Next action: profile the no-op against the pinned baseline.
 
-- [ ] **PERF-02** (P0) — Native TOML no-op path.
+- [x] **PERF-02** (P0) — Native TOML no-op path.
   - Work: Profile 12.20 ms recorded no-op; compare equivalent native and legacy projects, avoid rewriting generated files and invoking configure or extra processes unnecessarily.
   - Accept: Equivalent native no-op approaches legacy latency; unchanged output and dependency validation remain correct.
-  - Open: not started.
+  - Evidence, verified on macOS arm64 (`e30a30b`, 200 interleaved runs): the `anpcx.toml` no-op is 5.53 ms against 13.36 ms at `4dac2cd` and 5.47 ms for a plain CMake project, with one process (Ninja). Output and dependency checks are covered by the CTest suite. [BENCHMARKS.md](performance/BENCHMARKS.md).
+  - Not measured: Linux and Windows.
 
 - [x] **PERF-03** (P1) — Cache storage and fingerprint efficiency.
   - Work: Separate resolved environment, package, configuration and artifact identities; stream hashing and avoid needless serialization; benchmark binary record changes before adoption.

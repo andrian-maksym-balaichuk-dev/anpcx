@@ -132,3 +132,24 @@ git clone --depth 1 --branch 12.1.0 https://github.com/fmtlib/fmt.git /tmp/fmt
 cmake --workflow --preset release
 out/release/benchmarks/anpcx_benchmarks out/release/bin/anpcx /tmp/fmt 9
 ```
+
+## 2026-12-15: the no-op paths against `4dac2cd`
+
+Apple M4, 200 interleaved runs, `dist-macos`, `e30a30b` against `4dac2cd`, a loaded desktop (raw samples:
+`benchmarks/results/macos/2026-12-14T234758+0000.json`).
+
+| Scenario | `4dac2cd` ms | `e30a30b` ms | verdict |
+|---|---:|---:|---|
+| `anpcx.toml` no-op | 13.36 | 5.53 | faster |
+| Plain CMake no-op | 5.18 | 5.47 | slower |
+| Conan project no-op | 6.75 | 6.76 | same |
+| Unchanged `sync` | 3.33 | 3.25 | same |
+| `--version` | 2.48 | 2.56 | slower |
+
+- The `anpcx.toml` no-op starts one process (Ninja) and is level with a plain CMake project.
+- A plain CMake no-op makes 9 more `stat` calls than at `4dac2cd`, out of about 200: the compiler lookup and the
+  environment record. That is microseconds, so the counts do not explain the difference.
+- A copy of the `4dac2cd` binary measured against itself differed by up to 0.17 ms (p = 0.18), so differences of
+  that size are not reliable here. A `-Os` build smaller than the old binary still started 0.08 ms slower, so the
+  size of the binary is not the cause either.
+
