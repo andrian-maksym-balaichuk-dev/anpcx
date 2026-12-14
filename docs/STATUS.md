@@ -53,7 +53,8 @@
 - A single file is not rebuilt when a header appears that `__has_include` asked for through a macro with another
   name. With `cl`, the compiler's own directories are those in `INCLUDE`.
 - Single-file sccache use requires explicit selection and refreshes the cache on a recompile.
-- Windows: batch files are not run as tools, so a `.bat` or `.cmd` wrapper of a compiler or of Conan is refused.
+- Windows: a `.bat` or `.cmd` tool runs through `cmd.exe`, and an argument with `%`, `"` or a line break, or a line
+  over 8191 characters, is refused. Not yet run on Windows.
 - Windows: arguments and file names outside the system's code page need Windows 10 1903 or later and a build with cl or
   clang-cl, which get the UTF-8 manifest; a MinGW build does not.
 - The macOS and Windows binaries are not signed.

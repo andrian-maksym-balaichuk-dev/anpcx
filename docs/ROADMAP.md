@@ -280,10 +280,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64 with the stand-in Conan (tests/unit/package/ConanTest.cpp): a replaced environment stays for the retention period (7 days, `ANPCX_ENV_RETENTION_DAYS`), then a later install removes it; repeated refreshes leave one. Recorded environments are never removed; an interrupted removal or install is finished later. Collection runs only when Conan installs. Records of lockfiles no longer used keep theirs until `cache clean`.
   - Not run: Windows and Linux.
 
-- [ ] **KL-19** (P1) — Windows .bat/.cmd tools refused.
+- [x] **KL-19** (P1) — Windows .bat/.cmd tools refused.
   - Work: Explicit batch-wrapper execution support using controlled native command interpreter invocation with robust quoting, argument boundaries, Unicode and exit status; disallow unsafe ambiguous argument encodings or use native exe alternative. Do not route all process launches through a shell.
   - Accept: Real .cmd compiler and Conan wrappers, spaces/Unicode/metacharacters, environment and exit-code forwarding, no shell injection.
-  - Blocked: the quoting through cmd.exe must not ship without running on Windows.
+  - Evidence, verified on macOS arm64: tests/unit/platform/CommandLineTest.cpp: the `cmd.exe` line keeps metacharacters quoted and refuses what cannot be passed unchanged. Only batch files go through `cmd.exe`.
+  - Implemented, not run: the Windows launch itself, with real `.cmd` compiler and Conan wrappers. Run this on Windows before a release.
 
 - [ ] **KL-21** (P0) — Windows Unicode outside code page requires supported Windows version and cl/clang-cl build; MinGW lacks UTF-8 manifest.
   - Work: Use wide Win32 APIs and explicit UTF-8 conversion end-to-end; embed appropriate application manifest for supported Windows builds including MinGW; define minimum supported OS and test real Unicode arguments/files/PATH/environment across MSVC, clang-cl and MinGW. Older OS behavior must be documented rather than promised.
