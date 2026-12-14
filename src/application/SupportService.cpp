@@ -69,6 +69,7 @@ namespace anpcx
 			auto support = Component(entry.descriptor);
 			AddIf(support.features, entry.command != nullptr, "direct-execution");
 			AddIf(support.features, entry.steps != nullptr, "step-timings");
+			AddIf(support.features, !entry.descriptor.dependencyLog.empty(), "strict-headers");
 			AddIf(support.features, entry.descriptor.traits.Has(GeneratorTrait::MultiConfiguration), "multi-configuration");
 			return support;
 		}
@@ -77,6 +78,7 @@ namespace anpcx
 		{
 			auto support = Component(entry.descriptor);
 			AddIf(support.features, entry.read != nullptr, "statistics");
+			AddIf(support.features, !entry.jsonArguments.empty(), "cache-stats");
 			return support;
 		}
 	}

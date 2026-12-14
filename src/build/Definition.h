@@ -18,6 +18,10 @@ namespace anpcx
 	 */
 	[[nodiscard]] std::optional<std::string> DefinedValue(const BuildOptions& options, std::string_view name);
 
+	/** @brief In strict mode, make the generator rediscover dependencies and caches preprocess again. */
+	[[nodiscard]] Result<>
+	CheckHeaders(const BuildRequest& request, const GeneratorEntry* generator, const std::filesystem::path& directory, Environment& environment);
+
 	/** @brief In every managed build directory: the identity of the environment it was made in. */
 	inline constexpr std::string_view EnvironmentRecord{ "anpcx-environment" };
 

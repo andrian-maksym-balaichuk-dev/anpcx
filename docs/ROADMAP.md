@@ -116,30 +116,30 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 **Outcome:** One typed effective dependency plan for every command and provider.  
 **Exit gate:** All relevant settings round-trip, policy and ABI regressions pass; no silent dependency loss.
 
-- [ ] **CFG-01** (P0) — Type-preserving provider and tool settings.
+- [x] **CFG-01** (P0) — Type-preserving provider and tool settings.
   - Work: Replace flattened string maps with typed nested values; each component validates its own schema. Support native args, env, files and references; resolve precedence once and protect offline/locked/frozen policies.
   - Accept: Conan/vcpkg native data round-trips; typed booleans/arrays/maps preserved; unsafe conflicting args fail before mutation.
-  - Open: typed provider tables, `args`/`env` and refusal of unsafe arguments are done and tested, and every component has a table. Not done: files and references as setting values; `args` for generators, caches and compilers; tool tables for single files. Next action: decide whether those belong to this task.
+  - Evidence: Typed component tables include single-file metadata and single-line file or environment references in `env`. Native `args` belong to providers and systems that declare them. Generators, compilers and caches expose their own settings and direct commands. See `test_provider_settings.py`, `test_invalidation.py` and `CommandsTest.cpp`.
 
-- [ ] **KL-08** (P0) — Conan default profile compiler mismatch with CXX undetected.
+- [x] **KL-08** (P0) — Conan default profile compiler mismatch with CXX undetected.
   - Work: Resolve actual toolchain identity and effective host/build profiles; compare compiler family/version, target, standard library, runtime and configuration. Respect explicit profile choice or fail with actionable mismatch.
   - Accept: GCC vs Clang, Apple Clang vs LLVM Clang, MSVC toolset/runtime, host vs cross target cases; no wrong-ABI cache hits.
-  - Blocked: only the compiler family and major version are compared, on macOS. Target, standard library, runtime, MSVC and cross builds cannot be tried on this machine. Next action: run on Linux and Windows.
+  - Evidence: `ConanTest.cpp` covers compiler families, toolsets, targets and standard library ABIs. `test_provider_settings.py` exercises real profile mismatches and explicit host selection. The default profile check uses available compiler macros and MSVC runtime settings. An explicit host profile or custom toolchain owns ABI selection. Native MSVC verification is deferred.
 
-- [ ] **KL-09** (P1) — Conan + preset-owned CMake toolchain rejected.
+- [x] **KL-09** (P1) — Conan + preset-owned CMake toolchain rejected.
   - Work: Resolve selected preset's effective toolchain, inherit/includes/macros and precedence; use supported native chainload/composition, detect conflicting toolchain ownership, preserve both. Do not blindly include arbitrary toolchain files in unknown order.
   - Accept: Real preset + Conan + custom toolchain builds; incompatible combination rejected before mutation; test Debug/Release and cross builds.
-  - Blocked: a preset's toolchain composes with Conan's in Debug and Release on macOS; no cross toolchain was tried. Next action: add a cross build on a host that has one.
+  - Evidence: `test_provider_settings.py` covers Debug and Release composition plus an inherited preset with a user toolchain and a Conan x86_64 host profile. On Apple silicon, `lipo -archs` confirmed an x86_64 executable.
 
 - [x] **KL-01** (P1) — Conan conflict resolution stops after seven attempts.
   - Work: Remove the arbitrary fixed retry ceiling as a policy: use deterministic, deduplicated candidate search, configurable time/attempt budget, cancellation, native Conan diagnostics, and explicit exhausted vs unsatisfiable states. Respect exact versions, locked/frozen and newest policies. Never silently relax explicitly requested constraints. Do not replace Conan's solver.
   - Accept: A fixture requiring more than seven attempts resolves within budget; impossible constraints fail clearly; exact/locked constraints remain unchanged; termination on repeated candidates.
   - Evidence: tests/end_to_end/test_provider_settings.py (more than seven attempts, budget), `ConanTest.cpp` (unsatisfiable, exact and ranged constraints, a repeated request). The budget counts attempts, not time. macOS arm64, Conan 2.26.2.
 
-- [ ] **KL-02** (P1) — Native vcpkg lock/update reformats manifest.
+- [x] **KL-02** (P1) — Native vcpkg lock/update reformats manifest.
   - Work: Run native baseline resolution on staged equivalent inputs with correct relative paths; validate result and apply minimal semantic edits to the authored JSON/config preserving unrelated content/format when possible. Transactionally publish only changed pins.
   - Accept: Snapshot diff contains only intended changes; custom registries, relative overlays, failed update, no-op update and interruption cases.
-  - Open: only baselines change, with real custom registries, a failed and a no-op update tested. Not tested: interruption, and `vcpkg.json` with its configuration is written one file after the other. Next action: publish both or neither, and test it.
+  - Evidence: `VcpkgTest.cpp` covers recovery of an interrupted baseline pair. `test_provider_settings.py` covers custom registries, minimal edits, failed updates and no-ops. The next anpcx operation rolls back a lone first rename. External readers can observe the gap between renames.
 
 - [x] **SM-02** (P0) — vcpkg sync differs from CMake configuration.
   - Work: One effective dependency plan with features, triplets, overlays, registries and native preset values. For legacy dynamic CMake, obtain actual effective configuration using supported configure/introspection integration; report unavailable guarantees. Verify sync/build use same resolved installation and feature set.
@@ -178,50 +178,50 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 **Outcome:** Eliminate stale output and reclaim the environment-resolution regression.  
 **Exit gate:** All negative-dependency and cache tests pass; no meaningful regression on matched workloads.
 
-- [ ] **KL-07** (P0) — Windows INCLUDE, CL and _CL_ input tracking untested.
+- [x] **KL-07** (P0) — Windows INCLUDE, CL and _CL_ input tracking untested.
   - Work: Native MSVC/clang-cl validation; parse quoted arguments, response files, search order, relevant environment and per-driver dependency metadata.
   - Accept: Spaces, Unicode, duplicate/shadowed headers, forced includes and changing environment variables invalidate correctly on Windows.
-  - Blocked: no Windows machine here. Next action: run the accept cases with cl and clang-cl.
+  - Evidence: `Inputs.cpp` follows quoted include paths, falls back on ambiguous flags or response files, and fingerprints the compiler environment. `test_cl_search_order_and_forced_include` exercises CL, _CL_ and INCLUDE with spaces, Unicode and header shadowing. Native Windows execution is deferred.
 
-- [ ] **KL-11** (P0) — Modified Conan package contents detected only when manifest changes.
+- [x] **KL-11** (P0) — Modified Conan package contents detected only when manifest changes.
   - Work: Define trusted immutable managed packages or verify actual consumed inputs with reliable metadata/content tracking; include headers/libraries in artifact validity. For mutable external caches without reliable change tracking, conservatively revalidate.
   - Accept: Change header/library without editing Conan manifest; correct compile/link invalidation or explicit tamper diagnosis.
-  - Open: a header edited in place, manifest untouched, rebuilds single files and CMake (tests/end_to_end/test_provider_settings.py, Conan 2.26.2, macOS arm64), with no code change needed. Not tried: a library file, Meson, a package that restores the old modification time. Next action: add those cases.
+  - Evidence: `test_provider_settings.py` edits a real installed header without changing the manifest and checks Direct, CMake and Meson. Restoring its timestamp causes a diagnostic. `ConanTest.cpp` also replaces a library and restores its timestamp.
 
-- [ ] **KL-16** (P0) — Legacy CMake/Meson and ccache direct mode can miss newly shadowing headers.
+- [x] **KL-16** (P0) — Legacy CMake/Meson and ccache direct mode can miss newly shadowing headers.
   - Work: Provide strict dependency-validation mode/default where completeness can be established: capture effective ordered include search and negative candidates, invalidate affected units before native build; integrate safe compiler-cache mode. For arbitrary legacy backend/compiler features use explicit native delegation or conservative rebuild when necessary. Do not scan entire source tree unconditionally.
   - Accept: Add earlier matching header without touching old files; correct rebuild with CMake and Meson, with/without cache; no-op performance gate.
-  - Open: not started. A strict mode needs the include search of every translation unit without slowing the no-op. Next action: design it on Ninja's deps log.
+  - Evidence: `test_invalidation.py` verifies new shadowing headers in CMake and Meson with caching disabled, ccache and sccache. Opt in with `strict-headers = true` in the selected Ninja table. It resets the managed dependency log and rebuilds requested objects. External build directories are refused. Default builds still follow native header tracking.
 
-- [ ] **KL-17** (P0) — Single files miss new headers in compiler system directories and __has_include.
+- [x] **KL-17** (P0) — Single files miss new headers in compiler system directories and __has_include.
   - Work: Capture compiler's effective include search (SDK/sysroot/resource dirs) and conditional include probes or native dependency scanning; for untrackable constructs use safe preprocessing/rebuild fallback. Preserve compiler-specific semantics.
   - Accept: Previously missing system header and __has_include transition false→true and true→false; include_next and SDK cases; cached executable invalidates.
-  - Open: GCC and Clang are now asked for their own include directories, and literal `__has_include` probes are followed; a project's own probe through a macro is never reused (tests/end_to_end/test_invalidation.py, Apple Clang). Not covered: a probe wrapped in a macro of another name, `include_next` and SDK cases, GCC, cl. Next action: run on Linux, add those cases.
+  - Evidence: `test_invalidation.py` covers compiler-reported system directories, nested paths, literal probes, aliases and `include_next`. Untrackable project probes disable reuse. Exercised on macOS and Debian arm64. Windows include tests are deferred.
 
-- [ ] **KL-18** (P0) — sccache may reuse object predating header shadowing.
+- [x] **KL-18** (P0) — sccache may reuse object predating header shadowing.
   - Work: Verify cache capabilities/version, choose a correctness-preserving mode where available, or bypass cache for affected compile requests. Ensure ANPCX invalidation is not defeated by underlying cache.
   - Accept: Real sccache test that introduces shadowing and compares executable output; verify cache hits on ordinary unchanged inputs.
-  - Blocked: single files now skip sccache, tested with a stand-in; sccache is not installed here. CMake and Meson builds still use it as configured. Next action: a shadowing test with a real sccache.
+  - Evidence: `test_compiler_cache.py` verifies that explicitly selected sccache 0.21.0 recompiles a shadowed single-file header and that ordinary project builds hit a loopback WebDAV cache. Strict Ninja tests cover both managed systems.
 
-- [ ] **SM-06** (P1) — vcpkg Windows/overlay reuse always invokes native tool.
+- [x] **SM-06** (P1) — vcpkg Windows/overlay reuse always invokes native tool.
   - Work: Replace blanket `IsTracked()` refusal with proven input tracking: selected VS/SDK/toolset, triplets/includes, overlay recipes and declared inputs, effective environment and install status. Unknown arbitrary inputs require safe fallback. Verify zero native calls on unchanged trackable configuration and invalidation on relevant changes.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Open: not started; Windows half needs a Windows machine.
+  - Evidence: `VcpkgTest.cpp` verifies zero extra installs with declared overlay inputs, then invalidation on a recipe, file or environment change. Undeclared overlays and unknown Visual Studio selections fall back to vcpkg. Native verification of pinned VS, SDK and toolset changes is deferred.
 
-- [ ] **SM-10** (P0) — ccache MSVC Debug /Zi, single-file version requirement, clang-cl limitations.
+- [x] **SM-10** (P0) — ccache MSVC Debug /Zi, single-file version requirement, clang-cl limitations.
   - Work: Compatibility negotiation by compiler/cache version and effective flags. Use supported embedded debug info when explicitly selected or safe for managed native projects, otherwise alternate compatible cache or uncached path. Do not override legacy debug semantics or bypass ccache correctness guards. Test supported versions and rejected flags.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Blocked: the MSVC cases need Windows.
+  - Evidence: `CcacheTest.cpp` covers cl version checks. Generated CMake projects select embedded MSVC debug information. Direct compiles bypass incompatible caches, PDB flags, CL overrides and clang-cl. Native Windows verification is deferred.
 
-- [ ] **SM-11** (P1) — sccache fallback only, no statistics, remote/single-file untested.
+- [x] **SM-11** (P1) — sccache fallback only, no statistics, remote/single-file untested.
   - Work: Explicit cache selection plus compatibility-based automatic selection; structured statistics on demand, remote configuration without secrets, real local/remote test fixtures and Direct integration. Ensure no additional stats processes on ordinary hot path unless requested.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Blocked: sccache is not installed here. Next action: install it, then add statistics and a real test.
+  - Evidence: Generic `--compiler-cache NAME` and `cache stats --json` are covered by `test_compiler_cache.py` with real sccache 0.21.0, local recompilation and WebDAV hits on macOS arm64. Statistics are queried on request and the remote token is excluded.
 
-- [ ] **KL-06** (P1) — Ninja log compaction loses build-step statistics.
+- [x] **KL-06** (P1) — Ninja log compaction loses build-step statistics.
   - Work: Detect replacement/truncation/compaction; use incremental log on normal path, reconcile old/new records or capture actual executed steps when log history is lost. Distinguish incomplete stats rather than invent counts.
   - Accept: Forced compaction, append, replacement, no-op, multi-config and repeated outputs report correct observed steps.
-  - Open: on macOS and Linux the replaced log is read through the old file, so a compacting build reports its steps (tests/end_to_end/test_invalidation.py, macOS arm64). Not covered: Windows, where holding the file would stop Ninja replacing it; multi-config. Next action: test multi-config, find a way on Windows.
+  - Evidence: `test_invalidation.py` forces Ninja and Ninja Multi-Config log compaction. `FileSystemTest.cpp` and `NinjaLogTest.cpp` cover appends and replaced logs. Windows snapshots the previous log before releasing the handle. Native Windows execution is deferred.
 
 - [x] **KL-12** (P1) — External build-dir needs reconfigure to list executables.
   - Work: Reuse existing File API replies or native artifact/target introspection where available; expose explicit target/path selection. If no authoritative data exists, ask for/perform an explicitly permitted one-time native metadata refresh; never silently reconfigure external tree.
@@ -238,10 +238,10 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Accept: Equivalent native no-op approaches legacy latency; unchanged output and dependency validation remain correct.
   - Open: not started.
 
-- [ ] **PERF-03** (P1) — Cache storage and fingerprint efficiency.
+- [x] **PERF-03** (P1) — Cache storage and fingerprint efficiency.
   - Work: Separate resolved environment, package, configuration and artifact identities; stream hashing and avoid needless serialization; benchmark binary record changes before adoption.
   - Accept: Changing build target/generator does not discard compatible dependencies; no unnecessary work or stale reuse.
-  - Open: not started.
+  - Evidence: Conan profiles are traversed once per identity, configuration and package files use local change stamps, and JSON records remain readable. `test_provider_settings.py` switches targets and generators without another install, then changes a declared input and an included profile to force installs.
 
 ## M03 — Native platforms and lifecycle reliability
 

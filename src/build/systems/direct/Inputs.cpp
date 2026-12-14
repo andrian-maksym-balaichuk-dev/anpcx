@@ -12,7 +12,7 @@
 #include <cctype>
 #include <set>
 #include <span>
-#include <sstream>
+
 
 namespace anpcx
 {
@@ -67,6 +67,17 @@ namespace anpcx
 		// False when one of the project's own probes takes its name from a macro, so it cannot be followed.
 		bool AppendProbes(Words& probes, const std::string_view text, const bool isOwn)
 		{
+			// Aliases and line splices can hide the name of a probe from a textual scan.
+			if (isOwn)
+			{
+				for (const auto line : SplitLines(text))
+				{
+					if (line.contains("__has_include") && (line.contains("define") || line.ends_with('\\')))
+					{
+						return false;
+					}
+				}
+			}
 			for (std::size_t at{ 0 }; (at = text.find('(', at)) != std::string_view::npos; ++at)
 			{
 				auto before = text.substr(0, at);
@@ -140,7 +151,7 @@ namespace anpcx
 		}
 
 		// Where an include may be looked up before the place it was found in.
-		Words IncludeDirectories(const BinaryInputs& inputs)
+		std::optional<Words> IncludeDirectories(const BinaryInputs& inputs)
 		{
 			// The last three are cl's and clang-cl's spellings.
 			constexpr std::array<std::string_view, 7> Options{ "-isystem",    "-iquote",     "-idirafter", "-I",
@@ -148,15 +159,48 @@ namespace anpcx
 			auto flags = inputs.compileFlags;
 			if (CurrentHost() == HostOS::Windows)
 			{
-				// shortcut: cl reads options from these too; a quoted path with spaces in them is not understood.
 				for (const auto* const variable : { "CL", "_CL_" })
 				{
-					std::istringstream words{ GetEnvironment(variable) };
-					for (std::string word; words >> word;) { flags.push_back(word); }
+					std::string word;
+					auto quoted = false;
+					for (const auto c : GetEnvironment(variable))
+					{
+						if (c == '"')
+						{
+							if (word.ends_with('\\'))
+							{
+								return std::nullopt;
+							}
+							quoted = !quoted;
+						}
+						else if (!quoted && ((c == ' ') || (c == '\t')))
+						{
+							if (!word.empty())
+							{
+								flags.push_back(word);
+								word.clear();
+							}
+						}
+						else
+						{
+							word += c;
+						}
+					}
+					if (quoted)
+					{
+						return std::nullopt;
+					}
+					flags.push_back(std::move(word));
 				}
 				Words included;
 				AppendPathList(included, "INCLUDE");
 				for (const auto& directory : included) { flags.push_back("-I" + directory); }
+			}
+			// Response files may introduce further search paths or forced includes.
+			const auto response = [](const std::string& flag) { return flag.starts_with('@'); };
+			if (std::ranges::any_of(flags, response) || std::ranges::any_of(inputs.linkFlags, response))
+			{
+				return std::nullopt;
 			}
 			auto directories = ValuesOf(flags, Options);
 			directories.push_back(inputs.source.parent_path().string());
@@ -317,16 +361,23 @@ namespace anpcx
 		}
 		RecordLibraries(files, inputs.linkFlags);
 		RecordTrace(files, inputs.linkTrace);
-		auto directories = IncludeDirectories(inputs);
+		auto search = IncludeDirectories(inputs);
+		if (!search)
+		{
+			return std::nullopt;
+		}
+		auto& directories = *search;
 		// What was only asked about is looked for like a header: appearing or vanishing changes what is found.
 		const auto own = inputs.source.parent_path().string();
 		auto wanted = headers;
 		for (const auto& header : headers)
 		{
-			const auto isSystem = std::ranges::any_of(
-			    inputs.systemDirectories, [&](const auto& directory) { return header.starts_with(directory); });
+			const auto isSystem = std::ranges::any_of(inputs.systemDirectories, [&](const auto& directory) {
+				return header.starts_with(directory);
+			});
 			const auto probed = wanted.size();
-			if (!AppendProbes(wanted, ReadFile(header).value_or(""), !isSystem && header.starts_with(own)))
+			const auto text = ReadFile(header);
+			if (!text || !AppendProbes(wanted, *text, header.starts_with(own)))
 			{
 				return std::nullopt;
 			}

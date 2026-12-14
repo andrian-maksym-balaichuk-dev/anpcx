@@ -2,6 +2,7 @@
 
 #include <artifact/Cache.h>
 #include <core/Hash.h>
+#include <platform/Environment.h>
 #include <platform/FileSystem.h>
 
 namespace anpcx
@@ -55,6 +56,70 @@ namespace anpcx
 			const auto isHere = [&](const std::string_view file) { return fs::exists(from / file); };
 			return std::ranges::any_of(buildFiles, isHere) ? from : fs::path{};
 		}
+		std::optional<std::string> ReferencedValue(const ProviderSettings& value, const fs::path& root)
+		{
+			if (!value.is_object() || (value.size() != 1) || !value.begin()->is_string())
+			{
+				return std::nullopt;
+			}
+			const auto source = value.begin()->get<std::string>();
+			if (value.contains("from-env") && !source.empty() && !source.contains('='))
+			{
+				return GetEnvironment(source);
+			}
+			std::error_code error;
+			if (!value.contains("file") || !fs::is_regular_file(root / source, error))
+			{
+				return std::nullopt;
+			}
+			auto text = ReadFile(root / source);
+			if (text && text->ends_with('\n'))
+			{
+				text->resize(text->size() - (text->ends_with("\r\n") ? 2 : 1));
+			}
+			if (!text || text->contains('\0') || text->contains('\r') || text->contains('\n'))
+			{
+				return std::nullopt;
+			}
+			return text;
+		}
+	}
+
+	Result<> ResolveSettings(Manifest& manifest, const fs::path& root)
+	{
+		for (auto* const tables : { &manifest.providers, &manifest.tools })
+		{
+			for (auto& [section, settings] : *tables)
+			{
+				if (!settings.contains("env"))
+				{
+					continue;
+				}
+				auto& variables = settings.at("env");
+				if (!variables.is_object())
+				{
+					return Fail(section + ".env must be a table");
+				}
+				for (auto& [name, value] : variables.items())
+				{
+					if (name.empty() || name.contains('='))
+					{
+						return Fail(section + ".env has an invalid variable name");
+					}
+					if (value.is_string())
+					{
+						continue;
+					}
+					auto resolved = ReferencedValue(value, root);
+					if (!resolved)
+					{
+						return Fail(section + ".env." + name + " needs a string, a readable single-line file or a from-env reference");
+					}
+					value = std::move(*resolved);
+				}
+			}
+		}
+		return {};
 	}
 
 	Result<> PrepareState(const Project& project)
@@ -73,14 +138,17 @@ namespace anpcx
 		Project project{ .root = FindRoot(from, buildFiles) };
 		if (project.root.empty())
 		{
-			return Fail({ .message = "no project here: expected anpcx.toml or CMakeLists.txt. See `anpcx inspect`, or `anpcx init`",
-			              .code = "no-project",
-			              .suggestion = { "anpcx", "init" } });
+			return Fail(
+			    { .message =
+			          "no project here: expected anpcx.toml or CMakeLists.txt. See `anpcx inspect`, or `anpcx init`",
+			      .code = "no-project",
+			      .suggestion = { "anpcx", "init" } });
 		}
 		if (const auto text = ReadFile(project.root / "anpcx.toml"))
 		{
 			ANPCX_TRY(manifest, ParseManifest(*text));
-			project.manifest = manifest;
+			ANPCX_CHECK(ResolveSettings(manifest, project.root));
+			project.manifest = std::move(manifest);
 		}
 		for (const auto file : buildFiles)
 		{

@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import platform
 import secrets
 import shutil
 import socket
@@ -71,6 +72,9 @@ def test_included_and_templated_profiles_are_reused_until_an_input_changes(ok, c
     ok("sync", cwd=app, NOTE="one")
 
     assert RAN_CONAN not in ok("sync", cwd=app, NOTE="one")
+    if os.name == "posix" and shutil.which("ninja") and shutil.which("make"):
+        assert RAN_CONAN not in ok("build", "--generator", "Ninja", "--target", "app", cwd=app, NOTE="one")
+        assert RAN_CONAN not in ok("build", "--generator", "Unix Makefiles", "--target", "all", cwd=app, NOTE="one")
     assert RAN_CONAN in ok("sync", cwd=app, NOTE="two")
     with (profiles / "detected").open("a") as nested:
         nested.write("\n[conf]\nuser.anpcx:other=1\n")
@@ -313,6 +317,7 @@ def test_a_custom_registry_an_overlay_and_a_triplet_reach_vcpkg(ok, tmp_path):
     triplet = json.loads(host.stdout)["host-triplet"]
     app = project(tmp_path / "app", '[package]\nprovider = "vcpkg"\n[dependencies]\nhello = ">=1.0"\nlocal = "*"\n'
                                     f'[providers.vcpkg]\ntriplet = "{triplet}"\noverlay-ports = ["overlay"]\n'
+                                    'overlay-inputs = ["env:PORT_SETTING"]\n'
                                     '[[providers.vcpkg.registries]]\nkind = "git"\n'
                                     f'repository = "{registry.path}"\nbaseline = "{baseline}"\npackages = ["hello"]\n')
     overlay = app / "overlay/local"
@@ -327,6 +332,12 @@ def test_a_custom_registry_an_overlay_and_a_triplet_reach_vcpkg(ok, tmp_path):
     status = next((app / ".anpcx").rglob("vcpkg/status")).read_text()
     assert "Package: hello\n" in status and "Package: local\n" in status
     ok("sync", "--frozen", cwd=app)
+    if os.name == "posix":
+        calls = tmp_path / "processes"
+        ok("sync", cwd=app, ANPCX_SPAWN_LOG=str(calls))
+        assert not calls.exists() or "vcpkg" not in calls.read_text()
+        ok("sync", cwd=app, ANPCX_SPAWN_LOG=str(calls), PORT_SETTING="changed")
+        assert "vcpkg" in calls.read_text()
 
 
 @needs_vcpkg
@@ -364,11 +375,50 @@ def test_a_package_header_edited_in_place_reaches_single_files_and_cmake(anpcx, 
     app = project(tmp_path / "app", '[dependencies]\nvalue = "1.0"\n[providers.conan]\nremotes = []\n')
     (app / "src/main.cpp").write_text(source)
 
-    def values():
-        return [anpcx("run", "one.cpp", "--with", "value@1.0").stdout, anpcx("run", cwd=app).stdout]
+    consumers = [lambda: anpcx("run", "one.cpp", "--with", "value@1.0"), lambda: anpcx("run", cwd=app)]
+    if shutil.which("meson") and shutil.which("pkg-config"):
+        meson = tmp_path / "meson"
+        meson.mkdir()
+        (meson / "main.cpp").write_text(source)
+        (meson / "conanfile.txt").write_text("[requires]\nvalue/1.0\n")
+        (meson / "meson.build").write_text(
+            "project('app', 'cpp')\nexecutable('app', 'main.cpp', dependencies: dependency('value'))\n")
+        consumers.append(lambda: anpcx("run", cwd=meson))
 
-    assert values() == ["1\n", "1\n"]
+    def check(expected):
+        for run in consumers:
+            result = run()
+            assert result.returncode == 0 and result.stdout == expected, result.stderr
+
+    check("1\n")
     header = next((tmp_path / "conan/p").rglob("p/include/value.h"))
     header.write_text("#define VALUE 2\n")  # the manifest still describes the old content
 
-    assert values() == ["2\n", "2\n"]
+    check("2\n")
+    previous = header.stat()
+    header.write_text("#define VALUE 3\n")
+    os.utime(header, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+    result = anpcx("run", "one.cpp", "--with", "value@1.0")
+    assert result.returncode == 1 and "value.h" in result.stderr, result.stderr
+
+
+@needs_conan
+@pytest.mark.skipif(platform.system() != "Darwin" or platform.machine() != "arm64", reason="Apple silicon")
+def test_preset_cross_compiles_with_a_conan_host_profile(ok, conan, tmp_path):
+    if not shutil.which("lipo"):
+        pytest.skip("requires a macOS SDK")
+    profiles = tmp_path / "conan/profiles"
+    (profiles / "intel").write_text((profiles / "default").read_text().replace("arch=armv8", "arch=x86_64"))
+    (tmp_path / "anpcx.toml").write_text('[project]\nname = "app"\n[providers.conan]\nprofile-host = "intel"\n')
+    (tmp_path / "conanfile.txt").write_text("[requires]\n")
+    (tmp_path / "mine.cmake").write_text('set(CMAKE_OSX_ARCHITECTURES "x86_64")\nadd_compile_definitions(MINE=42)\n')
+    (tmp_path / "main.cpp").write_text("static_assert(MINE == 42);\nint main() {}\n")
+    (tmp_path / "CMakeLists.txt").write_text(
+        'cmake_minimum_required(VERSION 3.25)\nproject(cross CXX)\nif(NOT CMAKE_TOOLCHAIN_FILE MATCHES "conan_toolchain")\n'
+        'message(FATAL_ERROR "missing Conan toolchain")\nendif()\nadd_executable(cross main.cpp)\n')
+    (tmp_path / "CMakePresets.json").write_text(json.dumps({"version": 6, "configurePresets": [
+        {"name": "base", "hidden": True, "toolchainFile": "${sourceDir}/mine.cmake"},
+        {"name": "intel", "inherits": "base", "generator": "Ninja", "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}}]}))
+    ok("build", "--preset", "intel")
+    binary = next(p for p in (tmp_path / ".anpcx/build").rglob("cross") if p.is_file())
+    assert subprocess.check_output(["lipo", "-archs", binary], text=True).strip() == "x86_64"

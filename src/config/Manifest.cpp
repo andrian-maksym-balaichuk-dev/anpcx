@@ -50,10 +50,7 @@ namespace anpcx
 
 		std::unexpected<Error> FailAtLine(const std::size_t line, const std::string_view message)
 		{
-			return Fail({ .message = std::format("anpcx.toml:{}: {}", line, message),
-			              .code = "invalid-manifest",
-			              .file = "anpcx.toml",
-			              .line = line });
+			return Fail({ .message = std::format("anpcx.toml:{}: {}", line, message), .code = "invalid-manifest", .file = "anpcx.toml", .line = line });
 		}
 
 		std::unexpected<Error> FailAt(const toml::node& node, const std::string_view message)
@@ -71,7 +68,7 @@ namespace anpcx
 			return node.value_exact<std::string>();
 		}
 
-		// Relative and inside the project; no glob characters, because directories are searched with a glob.
+		// Project paths are relative and literal.
 		bool IsProjectPath(const std::string_view text)
 		{
 			const std::filesystem::path path{ text };
@@ -521,15 +518,11 @@ namespace anpcx
 
 		// Without requiring a name, which a single file does not need.
 		Result<Manifest> ReadManifest(const std::string_view text)
+		try
 		{
 			const auto parsed = toml::parse(text);
-			if (!parsed)
-			{
-				const auto& error = parsed.error();
-				return FailAtLine(error.source().begin.line, error.description());
-			}
 			Manifest manifest;
-			for (const auto& [name, node] : parsed.table())
+			for (const auto& [name, node] : parsed)
 			{
 				const auto* const section = std::ranges::find(Sections, name.str(), &Section::name);
 				const auto* const table = node.as_table();
@@ -541,6 +534,10 @@ namespace anpcx
 			}
 			ANPCX_CHECK(CheckTargets(manifest));
 			return manifest;
+		}
+		catch (const toml::parse_error& error)
+		{
+			return FailAtLine(error.source().begin.line, error.description());
 		}
 
 		std::string JoinLines(const std::vector<std::string>& lines)
@@ -633,10 +630,10 @@ namespace anpcx
 			{
 				ANPCX_TRY(manifest, ReadManifest(block));
 				if (!manifest.targets.empty() || !manifest.sources.empty() || !manifest.include.empty() ||
-				    !manifest.environments.empty() || !manifest.tools.empty() || (manifest.buildOwner != BuildOwner::Unspecified) ||
+				    !manifest.environments.empty() || (manifest.buildOwner != BuildOwner::Unspecified) ||
 				    (manifest.dependencyOwner != DependencyOwner::Unspecified))
 				{
-					return Fail("script metadata: targets, sources, environments, tool tables and ownership belong to anpcx.toml projects");
+					return Fail("script metadata: targets, sources, environments and ownership belong to anpcx.toml projects");
 				}
 				return std::move(manifest);
 			}

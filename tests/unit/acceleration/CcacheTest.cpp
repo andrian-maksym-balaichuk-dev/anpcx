@@ -27,3 +27,11 @@ TEST(Ccache, GivenAStatsLogWithWindowsLineEndsWhenReadThenCountsTheSame)
 	EXPECT_EQ(statistics.hits, 1);
 	EXPECT_EQ(statistics.misses, 1);
 }
+
+TEST(Ccache, GivenClWhenDependencyOutputIsRequiredThenOnlyKnownCompatibleVersionsAreUsed)
+{
+	EXPECT_FALSE(anpcx::Ccache::SupportsCl("ccache version 4.12.1"));
+	EXPECT_FALSE(anpcx::Ccache::SupportsCl("unknown"));
+	EXPECT_TRUE(anpcx::Ccache::SupportsCl("ccache version 4.13\n"));
+	EXPECT_TRUE(anpcx::Ccache::SupportsCl("ccache version 4.14.4"));
+}

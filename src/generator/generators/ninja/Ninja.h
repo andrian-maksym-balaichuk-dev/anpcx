@@ -25,6 +25,9 @@ namespace anpcx
 			descriptor.name = "Ninja";
 			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
+			static constexpr std::array<std::string_view, 1> Settings{ "strict-headers" };
+			descriptor.settings = Settings;
+			descriptor.dependencyLog = ".ninja_deps";
 			descriptor.traits = { GeneratorTrait::ParallelByDefault };
 			return descriptor;
 		}
@@ -56,6 +59,9 @@ namespace anpcx
 			descriptor.name = "Ninja Multi-Config";
 			descriptor.support = { .linuxHost = SupportLevel::Delegated, .macOS = SupportLevel::Delegated, .windows = SupportLevel::Delegated };
 			descriptor.executables = Executables;
+			static constexpr std::array<std::string_view, 1> Settings{ "strict-headers" };
+			descriptor.settings = Settings;
+			descriptor.dependencyLog = ".ninja_deps";
 			descriptor.traits = { GeneratorTrait::ParallelByDefault, GeneratorTrait::MultiConfiguration };
 			return descriptor;
 		}

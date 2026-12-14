@@ -27,6 +27,7 @@ namespace anpcx
 		std::string provider;
 		std::string system;
 		std::string generator;
+		std::string cache;
 	};
 
 	/**
@@ -191,6 +192,7 @@ namespace anpcx
 	 */
 	struct CacheSelection
 	{
+		bool isExplicit{ false };
 		CachePolicy policy{ CachePolicy::Use }; /**< after the manifest had its say */
 		const CacheEntry* entry{ nullptr };     /**< null when none is to be added */
 		std::filesystem::path program;

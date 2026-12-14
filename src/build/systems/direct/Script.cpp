@@ -85,7 +85,7 @@ namespace anpcx
 			command.emplace_back(NullDevice);
 			std::string printed;
 			Arguments directories;
-			if (!Run({ .arguments = command, .capture = &printed, .areErrorsCaptured = true }))
+			if (Run({ .arguments = command, .capture = &printed, .areErrorsCaptured = true }) != 0)
 			{
 				return directories;
 			}
@@ -130,6 +130,31 @@ namespace anpcx
 			return {};
 		}
 
+		// Older ccache cannot preserve cl's dependency output. clang-cl and PDB flags stay native.
+		bool CanCacheCl(const CacheSelection& cache, const CompilerEntry& compiler, const Arguments& flags)
+		{
+			const auto pdb = [](const std::string& flag) {
+				return (flag == "-Zi") || (flag == "/Zi") || (flag == "/ZI") || (flag == "-ZI");
+			};
+			if (!cache.entry->supportsCl || compiler.areHeadersOnStdout || std::ranges::any_of(flags, pdb))
+			{
+				return false;
+			}
+			for (const auto* const variable : { "CL", "_CL_" })
+			{
+				if (!GetEnvironment(variable).empty())
+				{
+					return false;
+				}
+			}
+			std::string version;
+			if (Run({ .arguments = { cache.program.string(), "--version" }, .capture = &version }) != 0)
+			{
+				return false;
+			}
+			return cache.entry->supportsCl(version);
+		}
+
 		// Runs one compile command, through the cache where that is safe.
 		Result<> RunCompiler(
 		    const CompilerEntry& compiler,
@@ -144,13 +169,24 @@ namespace anpcx
 			const auto statisticsLog = staging / "cache.log";
 			// Its direct mode misses a new header that is found before the one used last time, so a cache that cannot
 			// turn it off is left out.
-			if ((cache.entry != nullptr) && cache.entry->noDirectVariable.empty())
+			if ((cache.entry != nullptr) && cache.entry->noDirectVariable.empty() &&
+			    (!cache.isExplicit || cache.entry->refreshVariable.empty()))
 			{
 				const auto note = std::string{ cache.entry->descriptor.name } +
 				    " is not used for single files: it may return an object made before a header was shadowed";
 				if (!std::ranges::contains(report.notes, note))
 				{
 					report.notes.push_back(note);
+				}
+			}
+			else if (
+			    (cache.entry != nullptr) && (compiler.driver == CompilerDriver::Cl) &&
+			    !CanCacheCl(cache, compiler, request.compileFlags))
+			{
+				constexpr std::string_view Note{ "using the compiler directly to preserve Windows debug and dependency information" };
+				if (!std::ranges::contains(report.notes, Note))
+				{
+					report.notes.emplace_back(Note);
 				}
 			}
 			else if (cache.entry != nullptr)
@@ -161,7 +197,8 @@ namespace anpcx
 				{
 					environment[std::string{ cache.entry->statisticsVariable }] = statisticsLog.string();
 				}
-				environment[std::string{ cache.entry->noDirectVariable }] = "1";
+				const auto guard = cache.entry->noDirectVariable.empty() ? cache.entry->refreshVariable : cache.entry->noDirectVariable;
+				environment[std::string{ guard }] = "1";
 			}
 			ANPCX_TRY(
 			    compiled,
@@ -210,6 +247,10 @@ namespace anpcx
 			if (compiler.driver == CompilerDriver::Gnu)
 			{
 				inputs.systemDirectories = SystemDirectories(request);
+				if (inputs.systemDirectories.empty())
+				{
+					inputs.headers.clear();
+				}
 			}
 
 			request.source = object;
@@ -294,6 +335,10 @@ namespace anpcx
 			if (compiler.driver == CompilerDriver::Gnu)
 			{
 				inputs.systemDirectories = SystemDirectories(compile);
+				if (inputs.systemDirectories.empty())
+				{
+					inputs.headers.clear();
+				}
 			}
 			report.compile = CompileStatus::Compiled;
 			if (const auto recorded = RecordInputs(inputs))
@@ -464,7 +509,7 @@ namespace anpcx
 			                          .linkFlags = flags.link };
 
 		// Bump the number when what a binary or its record holds changes.
-		auto identity = "anpcx script 2" + std::string{ HostName() } + '\0' + request.compiler.stamp + '\0' + single->content;
+		auto identity = "anpcx script 3" + std::string{ HostName() } + '\0' + request.compiler.stamp + '\0' + single->content;
 		// The cache is not part of it: turning it off builds the same binary.
 		auto arguments = compiler.compile(compile);
 		const auto link = compiler.link(compile);

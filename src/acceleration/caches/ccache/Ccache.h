@@ -12,6 +12,9 @@ namespace anpcx
 	 */
 	struct Ccache
 	{
+		/** @brief Whether this version preserves cl's dependency output. */
+		[[nodiscard]] static bool SupportsCl(std::string_view version);
+
 		/**
 		 * @brief Counts the hits and misses of one build.
 		 *
@@ -26,10 +29,13 @@ namespace anpcx
 		[[nodiscard]] static consteval CacheEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "ccache" };
+			static constexpr std::array<std::string_view, 2> JsonArguments{ "--print-stats", "--format=json" };
 			CacheEntry entry{ .statisticsVariable = "CCACHE_STATSLOG",
 				              .disableVariable = "CCACHE_DISABLE",
 				              .noDirectVariable = "CCACHE_NODIRECT",
 				              .reportArgument = "--show-stats",
+				              .jsonArguments = JsonArguments,
+				              .supportsCl = &SupportsCl,
 				              .read = &Read };
 			entry.descriptor.id = { "ccache" };
 			entry.descriptor.name = "ccache";

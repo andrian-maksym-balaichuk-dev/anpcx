@@ -4,8 +4,8 @@
 #include <platform/FileLock.h>
 
 #include <cstdint>
-#include <iosfwd>
 #include <filesystem>
+#include <iosfwd>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,10 +30,11 @@ namespace anpcx
 		std::string tail; /**< its last bytes */
 		/** The file itself, still readable after another replaces it; empty on Windows, where holding it would stop that. */
 		std::shared_ptr<std::ifstream> held;
+		std::optional<std::string> snapshot; /**< on Windows the log must be closed before Ninja replaces it */
 	};
 
 	/**
-	 * @brief Notes the end of a file without reading the rest.
+	 * @brief Notes the end of a file before a possible replacement.
 	 *
 	 * @param path The file; an absent one counts as empty.
 	 * @return The mark.

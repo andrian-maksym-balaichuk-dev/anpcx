@@ -280,7 +280,7 @@ namespace anpcx
 			const auto& cache = session.request.cache;
 			for (const auto* const name : { "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER" })
 			{
-				if ((cache.entry != nullptr) && GetEnvironment(name).empty())
+				if ((cache.entry != nullptr) && (!session.options.components.cache.empty() || GetEnvironment(name).empty()))
 				{
 					environment[name] = cache.program.string();
 				}
@@ -579,6 +579,7 @@ namespace anpcx
 				fs::remove(statisticsLog, error);
 				environment[std::string{ cache->statisticsVariable }] = statisticsLog.string();
 			}
+			ANPCX_CHECK(CheckHeaders(session.request, generator, session.directory, environment));
 			const auto isLogged = (generator != nullptr) && (generator->steps != nullptr);
 			const auto stepLog = session.directory / (isLogged ? generator->log : std::string_view{});
 			const auto mark = isLogged ? MarkEnd(stepLog) : FileMark{};

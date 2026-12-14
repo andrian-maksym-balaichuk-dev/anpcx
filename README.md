@@ -82,7 +82,9 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 With vcpkg, `tree` and `why` install first, because vcpkg reports only what it installed.
 
 Managed tools live in `~/.local/share/anpcx` (`ANPCX_DATA_DIR` overrides it).
-`anpcx --help` lists the options.
+`anpcx --help` lists the options. Use `--compiler-cache NAME` to select an installed cache or
+`--no-cache` to disable automatic selection. `anpcx cache stats --json` reports counters by tool.
+For single files, select sccache explicitly. When a file needs recompiling, anpcx asks sccache for a fresh result.
 
 ## Scripts and CI
 
@@ -128,6 +130,7 @@ triplet = "x64-linux"
 host-triplet = "x64-linux"
 overlay-ports = ["ports"]
 overlay-triplets = ["triplets"]
+# overlay-inputs = ["pin.txt", "env:SDK_VERSION"]   # all inputs outside the overlays, or [] if none
 ports.fmt = { features = [], default-features = false }   # also host, platform
 # ports.libpng.modules = ["libpng16"]   # single files: the pkg-config modules to link, instead of all of them
 # ports.fmt.targets = ["fmt::fmt-header-only"]   # CMake: instead of the first the port suggests
@@ -154,14 +157,27 @@ conflict-attempts = 64       # how often to ask Conan again when requirements cl
 args = ["--warn-uninitialized"]   # build systems only: added to the configure step
 env = { CMAKE_EXPORT_COMPILE_COMMANDS = "ON" }
 
+[generators.ninja]          # use generators.ninja-multi for Ninja Multi-Config
+strict-headers = true       # recheck shadowed headers on each managed build
+
 [compilers.clang]           # used when the build compiles with it
 env = { CCC_OVERRIDE_OPTIONS = "" }
 ```
 
-Each table belongs to one component: `[providers.<name>]`, `[systems.<name>]`, `[generators.<name>]`,
-`[caches.<name>]`, `[compilers.<name>]`, with the names `anpcx --help` lists. A component takes `env` and the
-settings it declares itself; a table of one that the build does not use changes nothing. anpcx asks the compiler
-once which one it is. These tables apply to project builds, not to single files.
+Component tables use `[providers.<name>]`, `[systems.<name>]`, `[generators.<name>]`, `[caches.<name>]` and
+`[compilers.<name>]`. Use the names from `anpcx --help`. Single-file metadata can also set tool environments.
+An `env` entry accepts a string, a single-line file such as `VALUE = { file = "setting.txt" }` relative to the
+manifest, or a reference such as `VALUE = { from-env = "INPUT" }`. An unset variable gives an empty string.
+Providers and build systems that declare `args` accept native arguments. Use `anpcx <name> ...` to run a tool directly.
+
+If a newly created header can hide one later in the include path, enable `strict-headers` in the selected Ninja
+table. On managed CMake and Meson builds this clears Ninja’s dependency log before building, so requested
+objects with compiler dependencies rebuild each time. It disables ccache direct mode and forces sccache to
+refresh. External build directories reject this setting. The default keeps Ninja’s normal incremental behavior.
+
+For vcpkg, declare `overlay-inputs` only when the list is complete. Omit it to run vcpkg on each overlay build.
+If a baseline update changes both native JSON files, the next anpcx operation can recover an interrupted pair.
+Other programs can see the interval between the two file replacements.
 
 The command line and `CMAKE_GENERATOR` win over `[build]` and `[package]`. The file may also stand beside a
 `CMakeLists.txt` or `meson.build`; that project's own manifest then still lists the dependencies. Unknown settings are

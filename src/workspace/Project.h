@@ -52,6 +52,9 @@ namespace anpcx
 		}
 	};
 
+	/** @brief Resolve component environment references relative to the declaring file. */
+	[[nodiscard]] Result<> ResolveSettings(Manifest& manifest, const std::filesystem::path& root);
+
 	/**
 	 * @brief Creates the state directory, which hides itself from Git. Call before writing into it.
 	 *

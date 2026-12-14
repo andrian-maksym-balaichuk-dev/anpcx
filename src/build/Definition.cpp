@@ -16,6 +16,42 @@ namespace anpcx
 		return value;
 	}
 
+	Result<>
+	CheckHeaders(const BuildRequest& request, const GeneratorEntry* const generator, const std::filesystem::path& directory, Environment& environment)
+	{
+		const auto* const project = ProjectOf(request.source);
+		if (!generator || generator->descriptor.dependencyLog.empty() || !project || !project->manifest)
+		{
+			return {};
+		}
+		const auto& tools = project->manifest->tools;
+		const auto table = tools.find("generators." + std::string{ generator->descriptor.id.value });
+		if ((table == tools.end()) || !table->second.value("strict-headers", false))
+		{
+			return {};
+		}
+		if (!request.options.buildDirectory.empty())
+		{
+			return Fail("strict-headers cannot change an external build directory", ErrorKind::Usage);
+		}
+		// Native dependency logs omit negative lookups. A missing log forces fresh scans.
+		std::error_code error;
+		std::filesystem::remove(directory / generator->descriptor.dependencyLog, error);
+		if (error)
+		{
+			return Fail("cannot reset dependencies: " + error.message());
+		}
+		for (const auto& cache : request.caches)
+		{
+			const auto guard = cache.noDirectVariable.empty() ? cache.refreshVariable : cache.noDirectVariable;
+			if (!guard.empty())
+			{
+				environment[std::string{ guard }] = "1";
+			}
+		}
+		return {};
+	}
+
 	void DeclareBuildType(PackageNeeds& needs, const BuildOptions& options, const std::string& definition, const BuildType type)
 	{
 		needs.declaredBuildType = type;

@@ -31,8 +31,8 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| Ninja | full | full | partial | direct-execution, step-timings | - |
-| Ninja Multi-Config | delegated | delegated | delegated | direct-execution, step-timings, multi-configuration | - |
+| Ninja | full | full | partial | direct-execution, step-timings, strict-headers | - |
+| Ninja Multi-Config | delegated | delegated | delegated | direct-execution, step-timings, strict-headers, multi-configuration | - |
 | Unix Makefiles | delegated | delegated | delegated | - | - |
 | Xcode | unsupported | delegated | unsupported | multi-configuration | - |
 | Visual Studio 17 2022 | unsupported | unsupported | delegated | multi-configuration | - |
@@ -43,8 +43,8 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| ccache | full | full | partial | statistics | - |
-| sccache | partial | partial | partial | - | - |
+| ccache | full | full | partial | statistics, cache-stats | - |
+| sccache | partial | partial | partial | cache-stats | - |
 
 ## Compilers for single files
 
@@ -59,19 +59,20 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 ## Limits
 
-- **vcpkg:** with CMake only. anpcx installs the dependencies of `anpcx.toml` itself. A `vcpkg.json` is still installed
-  while CMake configures, because the project can choose features and triplets there: `sync` installs ahead into the same
-  directory, without features that only `CMakeLists.txt` asks for, and `--offline` and `--refresh` are refused.
-  Features and registries cannot be written in `anpcx.toml`; use a `vcpkg.json` for them. An `anpcx.toml` project takes
-  a port whose usage names a CMake target or, as `stb` does, a variable with its include directory.
-- **vcpkg's reuse:** an unchanged installation is not checked by vcpkg again, except on Windows and with overlays, where
-  anpcx cannot see every input and runs vcpkg each time (about a second).
-- **Conan:** remotes are chosen in `anpcx.toml` but added and logged in to with Conan.
-- **Meson:** build, run and test, with Conan or no dependencies.
+- **vcpkg** supports declared dependencies in CMake, Meson and single files. Native `vcpkg.json` projects
+  use CMake. A preset must be configured once before anpcx can reuse its selected features and triplets.
+  Offline builds require cached assets. An interrupted update of two baseline files is recovered on the
+  next anpcx operation that checks the pins.
+- **vcpkg reuse** requires declared external overlay inputs. Unknown overlays and automatic Visual Studio
+  selection fall back to vcpkg. Windows reuse needs a pinned installation and developer environment.
+- **Conan** checks the default profile against the detected compiler, target and standard library when available.
+  Choose a matching host profile explicitly for a custom toolchain.
+- **Meson** supports build, run and test, including Conan and declared vcpkg dependencies.
 - **Direct:** one C or C++ file, with a compiler from the last table. `CC` or `CXX` chooses it.
-- **ccache:** with `cl`, CMake's default Debug build (`/Zi`) is not cached, and single files need ccache 4.13.
-  CMake projects with `clang-cl` are not cached since ccache 4.14.1.
-- **sccache:** used when ccache is absent. No statistics; remote storage and single files are untested.
+- **ccache** needs version 4.13 or later with single-file cl builds. PDB flags and clang-cl use the native
+  single-file compiler. Generated CMake projects use embedded MSVC debug information.
+- **sccache** supports explicit selection and JSON counters. A loopback WebDAV test covers remote reuse.
+  Single files request a fresh compile when their inputs change.
 
 CMake and Meson choose their own compiler, so others than those listed can work there; that is untested.
 `--generator` passes any name to CMake. Generators other than the listed ones are untested.

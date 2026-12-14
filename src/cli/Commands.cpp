@@ -130,10 +130,11 @@ options:
   --refresh              run the package manager even when nothing changed
   --no-sync              add, remove: only edit anpcx.toml
   --frozen               --locked and --offline
+  --compiler-cache NAME  choose an installed compiler cache
   --no-cache             do not add a compiler cache
   --dry-run              clean, cache clean: say what would be removed and remove nothing
   --json                 one JSON document, errors included (build, inspect, profile, doctor, plan, support, tree,
-                         why --..., sync, lock, update, clean, cache clean, version, bench, optimize, toolchain list)
+                         why --..., sync, lock, update, clean, cache stats/clean, version, bench, optimize, toolchain list)
 
 exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not implemented
 )" };
@@ -367,9 +368,13 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				if (!program)
 				{
 					std::println("{}: not installed", cache.descriptor.id.value);
-					return 0;
+					continue;
 				}
-				return RunProgram(*program, { std::string{ cache.reportArgument } });
+				ANPCX_TRY(code, RunProgram(*program, { std::string{ cache.reportArgument } }));
+				if (code != 0)
+				{
+					return code;
+				}
 			}
 			return 0;
 		}
@@ -379,6 +384,34 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto operands = Operands(options);
 			if (operands == std::vector<std::string>{ "stats" })
 			{
+				if (options.format == OutputFormat::Json)
+				{
+					Json totals = Json::object();
+					for (const auto& cache : DefaultComponents().caches)
+					{
+						const auto program = Which(cache.descriptor.executables.front());
+						if (!program || cache.jsonArguments.empty())
+						{
+							continue;
+						}
+						std::vector<std::string> arguments{ program->string() };
+						arguments.insert(arguments.end(), cache.jsonArguments.begin(), cache.jsonArguments.end());
+						std::string output;
+						ANPCX_TRY(code, Run({ .arguments = arguments, .capture = &output }));
+						auto data = Json::parse(output, nullptr, false);
+						if ((code != 0) || !data.is_object())
+						{
+							return Fail(program->string() + " did not report JSON statistics");
+						}
+						if (!cache.countersKey.empty() && !data.contains(cache.countersKey))
+						{
+							return Fail(program->string() + " did not report cache counters");
+						}
+						totals[cache.descriptor.id.value] = cache.countersKey.empty() ? data : data.at(cache.countersKey);
+					}
+					std::println("{}", Document({ { "cache", CacheRoot().string() }, { "bytes", CacheBytes() }, { "tools", totals } }));
+					return 0;
+				}
 				return CacheStats();
 			}
 			if (operands != std::vector<std::string>{ "clean" })
@@ -394,7 +427,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				}
 				else
 				{
-					std::println("would clear {} ({:.1f} MiB); running programs keep theirs", CacheRoot().string(), static_cast<double>(CacheBytes()) / BytesPerMib);
+					std::println(
+					    "would clear {} ({:.1f} MiB); running programs keep theirs", CacheRoot().string(),
+					    static_cast<double>(CacheBytes()) / BytesPerMib);
 				}
 				return 0;
 			}
@@ -869,10 +904,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto tool = FindTool(components, name);
 			if (!tool)
 			{
-				return Fail({ .message = "unknown command " + std::string{ name } + " (see `anpcx --help`)",
-				              .kind = ErrorKind::Usage,
-				              .code = "unknown-command",
-				              .suggestion = { "anpcx", "--help" } });
+				return Fail(
+				    { .message = "unknown command " + std::string{ name } + " (see `anpcx --help`)",
+				      .kind = ErrorKind::Usage,
+				      .code = "unknown-command",
+				      .suggestion = { "anpcx", "--help" } });
 			}
 			// The tool also runs outside a project; a broken anpcx.toml is still reported.
 			const auto project = FindProject(components, fs::current_path(), options.build.mode);
@@ -987,7 +1023,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			else if (shell == "zsh")
 			{
-				std::println("#compdef anpcx\n_anpcx() {{\n\tif (( CURRENT == 2 )); then compadd -- {}\n\telif [[ $PREFIX == -* ]]; then compadd -- {}\n\telse _files\n\tfi\n}}\ncompdef _anpcx anpcx", commands, longOptions);
+				std::println(
+				    "#compdef anpcx\n_anpcx() {{\n\tif (( CURRENT == 2 )); then compadd -- {}\n\telif [[ $PREFIX == -* "
+				    "]]; then compadd -- {}\n\telse _files\n\tfi\n}}\ncompdef _anpcx anpcx",
+				    commands, longOptions);
 			}
 			else if (shell == "fish")
 			{
@@ -997,7 +1036,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			else if (shell == "powershell")
 			{
-				std::println("Register-ArgumentCompleter -Native -CommandName anpcx -ScriptBlock {{\n\tparam($word)\n\t('{} {}' -split ' ') | Where-Object {{ $_ -like \"$word*\" }}\n}}", commands, longOptions);
+				std::println(
+				    "Register-ArgumentCompleter -Native -CommandName anpcx -ScriptBlock {{\n\tparam($word)\n\t('{} {}' "
+				    "-split ' ') | Where-Object {{ $_ -like \"$word*\" }}\n}}",
+				    commands, longOptions);
 			}
 			else
 			{
@@ -1065,16 +1107,16 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("--dry-run applies to clean and cache clean; `anpcx plan` previews a build", ErrorKind::Usage);
 			}
-			constexpr std::array<std::string_view, 14> Documents{ "bench",   "build", "clean",    "doctor", "inspect",
-				                                                  "lock",    "optimize", "plan",  "profile", "support",
-				                                                  "sync",    "tree",  "update",   "why" };
+			constexpr std::array<std::string_view, 14> Documents{ "bench", "build",    "clean",  "doctor",  "inspect",
+				                                                  "lock",  "optimize", "plan",   "profile", "support",
+				                                                  "sync",  "tree",     "update", "why" };
 			const auto isListing = (name == "toolchain") && (options.words.size() == 2) && (options.words.back() == "list");
 			// An unknown name is reported as that, not as this.
 			// `help` and a component's own command have no document either.
 			const auto isKnown = (name == "help") || std::ranges::contains(Commands, name, &Entry::name) ||
 			    FindTool(DefaultComponents(), name).has_value();
-			if ((options.format == OutputFormat::Json) && isKnown && !std::ranges::contains(Documents, name) && !isListing &&
-			    !isCacheClean)
+			if ((options.format == OutputFormat::Json) && isKnown && !std::ranges::contains(Documents, name) &&
+			    !isListing && !isCacheClean && (options.words != std::vector<std::string>{ "cache", "stats" }))
 			{
 				return Fail("--json is not available for this command", ErrorKind::Usage);
 			}

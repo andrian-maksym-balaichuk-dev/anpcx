@@ -2,6 +2,8 @@
 
 #include <TestSupport.h>
 
+#include <core/Hash.h>
+
 #include <application/Planner.h>
 #include <composition/Registry.h>
 
@@ -687,3 +689,53 @@ TEST_F(Declared, GivenAPortWithLibrariesWhenAPlainCompilerAsksThenItsModuleIsLin
 	EXPECT_TRUE(flags->link.back().starts_with("-Wl,-rpath,"));
 }
 #endif
+
+TEST_F(Declared, GivenAnInterruptedPairOfBaselineWritesWhenLockedThenRecoversOnlyTheUnfinishedPair)
+{
+	const std::string before{ R"({"builtin-baseline":"old"})" };
+	const std::string after{ R"({"builtin-baseline":"new"})" };
+	const std::string config{ R"({"registries":[]})" };
+	const auto manifest = File("vcpkg.json", after);
+	File("vcpkg-configuration.json", config);
+	auto request = Request();
+	request.source = anpcx::NativeManifest{ manifest };
+	const auto journal = File(
+	    ".anpcx/vcpkg-update.json",
+	    nlohmann::json{ { "original", before },
+	                    { "published", anpcx::Sha256(after) },
+	                    { "before", anpcx::Sha256(config) },
+	                    { "after", anpcx::Sha256("{}") } }
+	        .dump());
+
+	ASSERT_TRUE(anpcx::VcpkgProvider::Lock({ .prepare = request }).has_value());
+	EXPECT_EQ(anpcx::ReadFile(manifest), before);
+	EXPECT_FALSE(fs::exists(journal));
+}
+
+TEST_F(Declared, GivenDeclaredOverlayInputsWhenARecipeOrInputChangesThenInstallsAgain)
+{
+	if (anpcx::CurrentHost() == anpcx::HostOS::Windows)
+	{
+		GTEST_SKIP() << "requires a pinned Visual Studio environment";
+	}
+	auto request = Request();
+	request.settings["overlay-ports"] = { "overlay" };
+	request.settings["overlay-inputs"] = { "env:NOTE", "pin" };
+	File("overlay/demo/portfile.cmake", "one");
+	File("pin", "1");
+	ASSERT_TRUE(anpcx::VcpkgProvider::Prepare(request));
+	const auto calls = CallCount();
+	ASSERT_TRUE(anpcx::VcpkgProvider::Prepare(request));
+	EXPECT_EQ(CallCount(), calls);
+	File("overlay/demo/portfile.cmake", "two");
+	ASSERT_TRUE(anpcx::VcpkgProvider::Prepare(request));
+	File("pin", "2");
+	ASSERT_TRUE(anpcx::VcpkgProvider::Prepare(request));
+	SetEnvironment("NOTE", "new");
+	ASSERT_TRUE(anpcx::VcpkgProvider::Prepare(request));
+	EXPECT_EQ(CallCount(), calls + 3);
+	request.settings["env"]["VCPKG_OVERLAY_PORTS"] = "elsewhere";
+	ASSERT_TRUE(anpcx::VcpkgProvider::Prepare(request));
+	ASSERT_TRUE(anpcx::VcpkgProvider::Prepare(request));
+	EXPECT_EQ(CallCount(), calls + 5);
+}

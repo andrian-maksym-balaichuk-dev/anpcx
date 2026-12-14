@@ -95,12 +95,14 @@ namespace anpcx
 		bool IsValueOption(const std::string_view argument)
 		{
 			return (argument == "--preset") || (argument == "--target") || (argument == "--build-dir") ||
-			    (argument == "--with") || (argument == "--provider") || (argument == "--system") || (argument == "--mode") ||
-			    (argument == "--generator") || (argument == "--depth") || (argument == "--package") ||
-			    (argument == "--runs") || (argument == "--warmup") || (argument == "--scenario") ||
-			    (argument == "--compare") || (argument == "--touch") || (argument == "--apply") ||
-			    (argument == "--version") || (argument == "--save") || (argument == "--baseline") || (argument == "--prefix") || (argument == "--target-triple") ||
-			    (argument == "--resolution") || (argument == "--env") || (argument == "--compiler") || (argument == "-j");
+			    (argument == "--with") || (argument == "--provider") || (argument == "--system") ||
+			    (argument == "--mode") || (argument == "--compiler-cache") || (argument == "--generator") ||
+			    (argument == "--depth") || (argument == "--package") || (argument == "--runs") ||
+			    (argument == "--warmup") || (argument == "--scenario") || (argument == "--compare") ||
+			    (argument == "--touch") || (argument == "--apply") || (argument == "--version") ||
+			    (argument == "--save") || (argument == "--baseline") || (argument == "--prefix") ||
+			    (argument == "--target-triple") || (argument == "--resolution") ||
+			    (argument == "--env") || (argument == "--compiler") || (argument == "-j");
 		}
 
 		// The options that only keep their text.
@@ -197,6 +199,10 @@ namespace anpcx
 			{
 				build.compiler = value;
 			}
+			else if (argument == "--compiler-cache")
+			{
+				build.components.cache = value;
+			}
 			else if (argument == "--generator")
 			{
 				build.components.generator = value;
@@ -262,10 +268,11 @@ namespace anpcx
 			}
 			else if (argument.starts_with('-'))
 			{
-				return Fail({ .message = "unknown option " + argument + " (see `anpcx --help`)",
-				              .kind = ErrorKind::Usage,
-				              .code = "unknown-option",
-				              .suggestion = { "anpcx", "--help" } });
+				return Fail(
+				    { .message = "unknown option " + argument + " (see `anpcx --help`)",
+				      .kind = ErrorKind::Usage,
+				      .code = "unknown-option",
+				      .suggestion = { "anpcx", "--help" } });
 			}
 			else
 			{

@@ -147,6 +147,7 @@ TEST_F(FileSystem, GivenAMarkedFileWhenItGrowsOrIsRewrittenThenOnlyAppendedBytes
 	EXPECT_EQ(grown, "two\n");
 	EXPECT_EQ(created, "one\ntwo\n");
 	EXPECT_FALSE(rewritten.has_value());
+	EXPECT_EQ(anpcx::ReadMarked(mark), "one\n");
 	EXPECT_EQ(anpcx::ReadAppended(Root() / "none", absent), "");
 	EXPECT_FALSE(anpcx::ReadAppended(Root() / "none", mark).has_value());
 }

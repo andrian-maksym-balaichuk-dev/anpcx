@@ -1,11 +1,11 @@
-# Status (2026-12-14)
+# Status (2026-12-15)
 
 | Area | State | Notes |
 |---|---|---|
-| macOS arm64: `debug`, `asan`, `tidy` | DONE | 425 CTest tests each, some skipped as not applicable |
+| macOS arm64 | DONE | M01 and M02 debug run covered 432 CTest entries. Earlier ASan and tidy runs covered 425 each. Platform and contract skips apply. |
 | Coverage | PARTIAL | 89% of lines, 94% of functions, 80% of branches |
-| Real Conan and vcpkg | DONE | 9 tests on macOS arm64 |
-| Linux arm64, 4 distributions x GCC and Clang | DONE | local containers, release builds, 301 tests each |
+| Real Conan and vcpkg | DONE | 31 network tests on macOS arm64, including a private Conan remote and a local vcpkg registry |
+| Linux arm64 | DONE | M01 and M02 on Debian with GCC 14 and Clang, 432 CTest entries each. The earlier four-distribution run covered 301 entries each. |
 | Linux x86-64 | PARTIAL | passed in CI before the 0.1.0 fixes (run 49110646998); not run since |
 | Windows x86-64 and arm64 | PARTIAL | passed in CI with cl, and clang-cl on x86-64, before the 0.1.0 fixes (the same run). The platform code was rewritten since: cross-compiled with MinGW, its unit tests pass under Wine. Finding Visual Studio and ending tools with anpcx have not run on Windows |
 | macOS x86-64 | UNVERIFIED | no CI run has finished |
@@ -14,9 +14,9 @@
 | Xcode and Visual Studio generators | UNVERIFIED | tested with a stand-in CMake only |
 | Multi-process safety | PARTIAL | concurrent runs and a killed build or install are tested; a full disk is not |
 | Benchmarks | PARTIAL | fmt only, warm caches, busy desktop; cold builds not measured since the 0.1.0 fixes |
-| vcpkg with CMake | PARTIAL | `anpcx.toml` projects with sync, lock, update and offline; `vcpkg.json` projects without offline. Tested on macOS arm64 only |
+| vcpkg with CMake | PARTIAL | `anpcx.toml` projects with sync, lock, update and offline; `vcpkg.json` projects with offline reuse of cached assets. Tested on macOS arm64 only |
 | Meson with Conan, vcpkg or no dependencies | PARTIAL | build, run, test |
-| Component tables, `anpcx <name>`, native vcpkg `--offline` | PARTIAL | real Conan 2.26.2 and vcpkg 2026-11-30 on macOS arm64 only; a local git registry and a local `conan_server` were tried. Generator, cache and compiler tables with stand-in tools only |
+| Component tables, `anpcx <name>`, native vcpkg `--offline` | PARTIAL | real Conan 2.26.2 and vcpkg 2026-11-30 on macOS arm64 only; a local git registry and a local `conan_server` were tried. Ninja strict headers tested with ccache and sccache on managed CMake and Meson builds |
 | Shell completions | PARTIAL | bash and zsh loaded on macOS arm64; fish and PowerShell untested |
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
 | Xmake, Make, Bazel | NOT STARTED | detected only |
@@ -34,27 +34,28 @@
 - Private vulnerability reporting has to be turned on in the repository's settings; [SECURITY.md](SECURITY.md) relies on it.
 
 ## Known limits
-- toml++ has not been compiled on Linux or Windows yet, nor has the vcpkg provider.
+- Native Windows verification of toml++ and the vcpkg provider remains deferred.
 - On Windows a self-update renames the running program aside first; killed between the two renames, the program is only
   in `anpcx.exe.previous`.
-- On Windows, the build in which Ninja compacts its log reports no steps.
-- The `INCLUDE`, `CL` and `_CL_` directories that single files now watch on Windows have not been tried there.
+- Native Windows runs are pending for Ninja log replacement, cl and clang-cl include tracking, MSVC debug
+  information and vcpkg reuse with a pinned Visual Studio installation.
 - `anpcx cache clean` waits for builds in progress; what a running program was started from is kept.
-- A changed file inside a Conan package is noticed only if the package manifest changes too.
+- Conan package validation uses local file identities and change times. A changed file with an old timestamp can require a package restore.
 - CMake lists executables only after a configure that asked for it, so `anpcx run` on a `--build-dir` configured by
   hand needs one such configure first; anpcx does not do it in your directory.
 - Conan runs from anpcx take turns per Conan home; a `conan` you start yourself is not coordinated.
 - Environments replaced by `--refresh` stay on disk until `anpcx cache clean`.
-- A CMake or Meson project is rebuilt when Ninja or Make says so: a new header that is found before the one in use is
-  not noticed there. ccache's direct mode has the same limit. Single files are checked for both.
+- Native builds follow their backend's header tracking by default. Managed Ninja builds can opt into
+  `strict-headers` at the cost of recompiling requested objects.
 - A single file is not rebuilt when a header appears that `__has_include` asked for through a macro with another
   name. With `cl`, the compiler's own directories are those in `INCLUDE`.
-- Single files are not cached by sccache.
+- Single-file sccache use requires explicit selection and refreshes the cache on a recompile.
 - Windows: batch files are not run as tools, so a `.bat` or `.cmd` wrapper of a compiler or of Conan is refused.
 - Windows: arguments and file names outside the system's code page need Windows 10 1903 or later and a build with cl or
   clang-cl, which get the UTF-8 manifest; a MinGW build does not.
 - The macOS and Windows binaries are not signed.
 - A templated Conan profile is reused only when `profile-inputs` says what it reads.
-- Conan's default profile is compared with the compiler by family; libstdc++ against libc++ and MSVC's runtime are not.
+- Compiler checks depend on available macros and Conan profile data. An explicit host profile or custom
+  toolchain takes responsibility for ABI compatibility. Version differences within a family produce a warning.
 - A `vcpkg.json` preset has to be configured once before `sync`, `--offline` or `--refresh`: only CMake reads what it sets.
 - `--offline` with a git registry relies on vcpkg's cache of it; anpcx blocks git's network transports for that run.

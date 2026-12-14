@@ -21,6 +21,7 @@
 #include <optional>
 #include <print>
 #include <set>
+#include <sstream>
 #include <utility>
 
 namespace anpcx
@@ -168,6 +169,10 @@ namespace anpcx
 		// The profile for `key`: a file of the project, or a name Conan knows.
 		std::string Profile(const PrepareRequest& request, const std::string& key)
 		{
+			if (!request.settings.contains(key))
+			{
+				return "default";
+			}
 			auto name = SettingText(request.settings, "conan", key).value_or("");
 			name = name.empty() ? "default" : name;
 			std::error_code error;
@@ -227,7 +232,10 @@ namespace anpcx
 			const auto conan = Which("conan");
 			if (!conan)
 			{
-				return Fail({ .message = "dependencies need Conan 2 (not found on PATH): https://docs.conan.io/2/installation.html", .code = "tool-not-found" });
+				return Fail(
+				    { .message =
+				          "dependencies need Conan 2 (not found on PATH): https://docs.conan.io/2/installation.html",
+				      .code = "tool-not-found" });
 			}
 			const auto file = ConanHome() / "profiles/default";
 			const auto isUsed = (Profile(request, "profile-host") == "default") || (Profile(request, "profile-build") == "default");
@@ -326,12 +334,31 @@ namespace anpcx
 					}
 				}
 			}
-			const auto compiler = Which(name.empty() ? std::string{ "c++" } : name);
+			const auto compiler = Which(name.empty() ? ((CurrentHost() == HostOS::Windows) ? "cl" : "c++") : name);
 			if (!compiler)
 			{
 				return {};
 			}
-			const auto macros = CompilerMacros(*compiler, Language::Cxx);
+			auto macros = CompilerMacros(*compiler, Language::Cxx);
+			if (macros && (macros->driver == CompilerDriver::Gnu))
+			{
+				std::string withLibrary;
+				std::vector<std::string> probe{ compiler->string(), "-dM", "-E", "-x", "c++", "-include", "cstddef" };
+				std::istringstream flags{ GetEnvironment("CXXFLAGS") };
+				for (std::string flag; flags >> flag;)
+				{
+					if (flag.starts_with("-stdlib=") || flag.starts_with("--target=") ||
+					    flag.starts_with("-D_GLIBCXX_USE_CXX11_ABI=") || (flag == "-m32") || (flag == "-m64"))
+					{
+						probe.push_back(flag);
+					}
+				}
+				probe.emplace_back(NullDevice);
+				if (Run({ .arguments = probe, .capture = &withLibrary }) == 0)
+				{
+					macros->macros = std::move(withLibrary);
+				}
+			}
 			if (!macros)
 			{
 				return {};
@@ -348,8 +375,31 @@ namespace anpcx
 				return {};
 			}
 			const auto settings = shown.value("host", Json::object()).value("settings", Json::object());
-			const auto difference =
-			    CompilerDifference(macros->macros, settings.value("compiler", ""), settings.value("compiler.version", ""));
+			if ((macros->driver == CompilerDriver::Cl) && settings.contains("compiler.runtime"))
+			{
+				auto runtime = std::string{ "dynamic" };
+				auto debug = request.buildType == BuildType::Debug;
+				if (toolchain)
+				{
+					for (const std::string_view definition : toolchain->definitions)
+					{
+						if (definition.starts_with("CMAKE_MSVC_RUNTIME_LIBRARY=") && !definition.contains("$<"))
+						{
+							runtime = definition.ends_with("DLL") ? "dynamic" : "static";
+							debug = definition.contains("Debug");
+						}
+					}
+				}
+				const auto type = debug ? "Debug" : "Release";
+				if ((settings.value("compiler.runtime", "") != runtime) ||
+				    (settings.value("compiler.runtime_type", std::string{ type }) != type))
+				{
+					return Fail("MSVC runtime differs from Conan's default profile; name a matching profile-host in [providers.conan]", ErrorKind::Failed);
+				}
+			}
+			const auto difference = CompilerDifference(
+			    macros->macros, settings.value("compiler", ""), settings.value("compiler.version", ""),
+			    settings.value("arch", ""), settings.value("compiler.libcxx", ""), settings.value("os", ""));
 			if (difference.mismatch.empty())
 			{
 				if (!difference.note.empty())
@@ -363,7 +413,7 @@ namespace anpcx
 			    ErrorKind::Failed);
 		}
 
-		// Contents of every file under `path`, in a stable order.
+		// Stamps include file identity and change time even if a writer restores the modification time.
 		std::string ReadTree(const fs::path& path)
 		{
 			std::set<fs::path> files;
@@ -380,42 +430,31 @@ namespace anpcx
 			{
 				contents += file.string();
 				contents += '\0';
-				contents += ReadFile(file).value_or("");
+				contents += ChangeStamp(file);
 				contents += '\0';
 			}
 			return contents;
 		}
 
-		// Whether the generated files can be reused: nothing outside InputKey may influence them.
-		bool IsShareable(const Job& request, const std::string& recipe)
+		// An unknown input means Conan must run, even with a matching recipe.
+		std::optional<std::string> InputKey(const Job& request, const std::string& recipe, const fs::path& conan)
 		{
-			// A Python recipe can read anything; [layout] makes the output depend on the project path.
 			if ((request.recipe.extension() == ".py") || recipe.contains("[layout]"))
 			{
-				return false;
+				return std::nullopt;
 			}
-			// An included toolchain file is not tracked.
-			if (ReadFile(UserToolchain(request)).value_or("").contains("include("))
+			const auto user = UserToolchain(request);
+			const auto toolchainText = user.empty() ? std::string{} : ReadFile(user).value_or("");
+			if (toolchainText.contains("include("))
 			{
-				return false;
+				return std::nullopt;
 			}
-			// A template can read anything, so it is reused only when `profile-inputs` says what it reads.
-			const auto isDeclared = request.settings.contains("profile-inputs");
-			return std::ranges::all_of(std::array{ "profile-host", "profile-build" }, [&](const char* const name) {
-				const auto profile = ProfileText(Profile(request, name));
-				return profile && (isDeclared || (!profile->contains("{{") && !profile->contains("{%")));
-			});
-		}
-
-		// Every input that can change what `conan install` produces.
-		std::string InputKey(const Job& request, const std::string& recipe, const fs::path& conan)
-		{
 			std::string key;
 			const auto add = [&](const std::string_view part) {
 				key += part;
 				key += '\0';
 			};
-			add("anpcx env 8"); // bump when what an environment holds changes
+			add("anpcx env 10"); // bump when what an environment holds changes
 			// `newest` must not be handed what `compatible` held back.
 			add((request.resolution == ResolutionMode::Newest) ? "newest" : "");
 			add(HostName()); // a cache directory can be shared between machines
@@ -423,26 +462,38 @@ namespace anpcx
 			add(ReadFile(request.lockfile).value_or(""));
 			add(ToString(request.buildType));
 			add(std::to_string(std::to_underlying(request.standard)));
-			add(FileStamp(conan));
-			add(FileStamp(Which("cmake").value_or(""))); // builds what has no binary
-			add(ConanHome().string());
+			const auto cmake = Which("cmake").value_or(""); // builds what has no binary
+			add(conan.string());
+			add(ChangeStamp(conan));
+			add(cmake.string());
+			add(ChangeStamp(cmake));
+			const auto home = ConanHome();
+			add(home.string());
 			for (const auto* const file : { "global.conf", "settings.yml", "settings_user.yml", "remotes.json", "editable_packages.json" })
 			{
-				add(ReadFile(ConanHome() / file).value_or(""));
+				add(ChangeStamp(home / file));
 			}
-			add(ReadTree(ConanHome() / "profiles"));
 			add(request.settings.dump());
-			for (const auto* const name : { "profile-host", "profile-build" })
+			const auto host = Profile(request, "profile-host");
+			const auto build = Profile(request, "profile-build");
+			add(host);
+			add(build);
+			for (const auto& name : std::set<std::string>{ host, build })
 			{
-				add(Profile(request, name));
-				add(ProfileText(Profile(request, name)).value_or(""));
+				const auto profile = ProfileText(name);
+				if (!profile ||
+				    (!request.settings.contains("profile-inputs") && (profile->contains("{{") || profile->contains("{%"))))
+				{
+					return std::nullopt;
+				}
+				add(*profile);
 			}
 			for (const auto& input : SettingList(request.settings, "conan", "profile-inputs").value_or(std::vector<std::string>{}))
 			{
 				add(input);
 				add(input.starts_with("env:") ? GetEnvironment(input.substr(4)) : ReadFile(request.root / input).value_or(""));
 			}
-			add(ReadTree(ConanHome() / "extensions"));
+			add(ReadTree(home / "extensions"));
 			// The compiler itself, not only its name: an upgrade in place must reinstall.
 			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
 			{
@@ -453,8 +504,24 @@ namespace anpcx
 					add(CompilerStamp(*compiler));
 				}
 			}
-			add(UserToolchain(request).string());
-			add(ReadFile(UserToolchain(request)).value_or(""));
+			add(GetEnvironment("CXXFLAGS"));
+			if (const auto* const toolchain = std::get_if<ToolchainRequest>(&request.integration))
+			{
+				for (const auto& definition : toolchain->definitions)
+				{
+					if (definition.starts_with("CMAKE_CXX_") || definition.starts_with("CMAKE_OSX_ARCHITECTURES") ||
+					    definition.starts_with("CMAKE_MSVC_RUNTIME_LIBRARY"))
+					{
+						add(definition);
+						if (definition.substr(0, definition.find_first_of(":=")) == "CMAKE_CXX_COMPILER")
+						{
+							add(CompilerStamp(Which(definition.substr(definition.find('=') + 1)).value_or("")));
+						}
+					}
+				}
+			}
+			add(user.string());
+			add(toolchainText);
 			add((KindOf(request.integration) == IntegrationKind::MachineFile) ? "meson" : "cmake");
 			for (const auto& [name, value] : EnvironmentWithPrefix("CONAN_"))
 			{
@@ -480,11 +547,34 @@ namespace anpcx
 			std::string lock; // the lockfile the install resolved to
 		};
 
-		// What an environment is checked against: its generated files and each package's manifest.
+		// A package may be edited without updating conanmanifest.txt or its modification times.
+		Json PackageInputs(const Json& folders)
+		{
+			Json inputs = Json::object();
+			for (const auto& folder : folders)
+			{
+				const fs::path root{ folder.get<std::string>() };
+				inputs[root.string()] = ChangeStamp(root);
+				std::error_code error;
+				for (fs::recursive_directory_iterator it{ root, error }, end; !error && (it != end); it.increment(error))
+				{
+					if (it->path().filename() != "conanmanifest.txt")
+					{
+						inputs[it->path().string()] = ChangeStamp(it->path());
+					}
+				}
+				if (error)
+				{
+					return nullptr;
+				}
+			}
+			return inputs;
+		}
+
 		Json Stamps(const Files& dependencies, const Json& folders)
 		{
 			Json stamps = Json::object();
-			const auto add = [&](const fs::path& file) { stamps[file.string()] = FileStamp(file); };
+			const auto add = [&](const fs::path& file) { stamps[file.string()] = ChangeStamp(file); };
 			add(dependencies.toolchain);
 			if (!dependencies.makeDependencies.empty())
 			{
@@ -528,18 +618,41 @@ namespace anpcx
 		}
 
 		// A finished environment, if all of it is still as it was installed.
-		std::optional<Installed> Load(const fs::path& stampFile)
+		Result<std::optional<Installed>> Load(const fs::path& stampFile)
 		try
 		{
 			const auto stamp = Json::parse(ReadFile(stampFile).value_or(""), nullptr, false);
-			if (stamp.is_discarded() || !fs::exists(stamp.value("toolchain", "")) ||
-			    (!stamp.value("makeDependencies", "").empty() && !fs::exists(stamp.value("makeDependencies", ""))))
+			if (!stamp.is_object() || !stamp.at("inputs").is_object())
 			{
 				return std::nullopt;
 			}
-			const auto isPresent = [](const Json& folder) { return fs::exists(folder.get<std::string>()); };
-			const auto isUnchanged = [](const auto& file) { return file.value() == Json(FileStamp(file.key())); };
-			if (!std::ranges::all_of(stamp.at("folders"), isPresent) || !std::ranges::all_of(stamp.at("stamps").items(), isUnchanged))
+			const auto& stamps = stamp.at("stamps");
+			const auto& make = stamp.at("makeDependencies").get_ref<const std::string&>();
+			const auto unchanged = [](const auto& file) {
+				return file.value().template get_ref<const std::string&>() == ChangeStamp(file.key());
+			};
+			if (!stamps.contains(stamp.at("toolchain").get_ref<const std::string&>()) ||
+			    (!make.empty() && !stamps.contains(make)) || !std::ranges::all_of(stamps.items(), unchanged))
+			{
+				return std::nullopt;
+			}
+			// A replacement changes the parent too. Check every file before accepting a reinstall.
+			bool changed = false;
+			for (const auto& [path, saved] : stamp.at("inputs").items())
+			{
+				if (ChangeStamp(path) != saved.get_ref<const std::string&>())
+				{
+					std::error_code error;
+					const auto modified = fs::last_write_time(path, error);
+					if (error || (modified > fs::last_write_time(stampFile)) || fs::is_directory(path))
+					{
+						changed = true;
+						continue;
+					}
+					return Fail("Conan package file changed outside Conan: " + path + "; restore the package or use --refresh", ErrorKind::Failed);
+				}
+			}
+			if (changed)
 			{
 				return std::nullopt;
 			}
@@ -820,7 +933,7 @@ namespace anpcx
 			const Json description{ { "toolchain", dependencies.toolchain.string() },
 				                    { "graph", resolved ? ToJson(*resolved) : Json::array() },
 				                    { "makeDependencies", dependencies.makeDependencies.string() },
-				                    { "folders", folders },
+				                    { "inputs", PackageInputs(folders) },
 				                    { "stamps", Stamps(dependencies, folders) },
 				                    { "direct", direct },
 				                    { "lock", installed.lock } };
@@ -847,7 +960,7 @@ namespace anpcx
 			return marker;
 		}
 
-		Result<Files> InstallShared(const Job& request, const std::string& recipe, const fs::path& conan)
+		Result<Files> InstallShared(const Job& request, const std::string& recipe, const fs::path& conan, const std::string& key)
 		{
 			const auto root = CacheRoot() / "envs";
 			std::error_code error;
@@ -856,13 +969,13 @@ namespace anpcx
 			{
 				return Fail("cannot create " + root.string() + ": " + error.message());
 			}
-			const auto key = InputKey(request, recipe, conan);
 			const auto stamp = root / (key + ".json");
 			ANPCX_TRY(lock, FileLock::Acquire(root / (key + ".lock")));
 			static_cast<void>(lock); // held to the end of the scope
 			if (request.reuse == ReusePolicy::Reuse)
 			{
-				if (const auto existing = Load(stamp))
+				ANPCX_TRY(existing, Load(stamp));
+				if (existing)
 				{
 					return Publish(request, *existing);
 				}
@@ -897,7 +1010,10 @@ namespace anpcx
 			const auto& installed = *result;
 			ANPCX_TRY(dependencies, Publish(request, installed));
 			// The next run of this project sees the new lockfile, so file the environment under that key too.
-			ANPCX_CHECK(WriteFile(root / (InputKey(request, recipe, conan) + ".json"), ReadFile(stamp).value_or("")));
+			if (const auto updated = InputKey(request, recipe, conan); updated && (*updated != key))
+			{
+				ANPCX_CHECK(WriteFile(root / (*updated + ".json"), ReadFile(stamp).value_or("")));
+			}
 			return dependencies;
 		}
 
@@ -1052,9 +1168,9 @@ namespace anpcx
 			}
 			ANPCX_TRY(checked, CheckJob(request));
 			const auto& [conan, recipe] = checked;
-			if (IsShareable(request, recipe))
+			if (const auto key = InputKey(request, recipe, conan))
 			{
-				ANPCX_TRY(files, InstallShared(request, recipe, conan));
+				ANPCX_TRY(files, InstallShared(request, recipe, conan, *key));
 				return ToEnvironment(request, files);
 			}
 			std::error_code error;
@@ -1156,10 +1272,11 @@ namespace anpcx
 		}
 		ANPCX_TRY(checked, CheckJob(job));
 		// An environment that would be reused already holds the graph the build uses.
-		if ((job.reuse == ReusePolicy::Reuse) && IsShareable(job, checked.recipe))
+		if (const auto key = InputKey(job, checked.recipe, checked.conan); (job.reuse == ReusePolicy::Reuse) && key)
 		{
-			const auto stamp = CacheRoot() / "envs" / (InputKey(job, checked.recipe, checked.conan) + ".json");
-			if (auto known = Load(stamp) ? LoadGraph(stamp) : std::nullopt)
+			const auto stamp = CacheRoot() / "envs" / (*key + ".json");
+			ANPCX_TRY(existing, Load(stamp));
+			if (auto known = existing ? LoadGraph(stamp) : std::nullopt)
 			{
 				return known;
 			}

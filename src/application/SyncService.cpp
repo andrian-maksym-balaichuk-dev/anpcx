@@ -112,6 +112,7 @@ namespace anpcx
 		{
 			auto changed = project;
 			ANPCX_TRY(manifest, ParseManifest(text));
+			ANPCX_CHECK(ResolveSettings(manifest, changed.root));
 			changed.manifest = std::move(manifest);
 			const auto install = [&]() -> Result<> {
 				ANPCX_TRY(resolution, ResolveDependencies(components, changed, options, DependencyCommand::Sync));

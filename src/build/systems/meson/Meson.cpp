@@ -119,7 +119,7 @@ namespace anpcx
 				return {};
 			}
 			const auto arguments = SetupArguments(options, native, report);
-			const auto stamp = SetupStamp(meson, arguments, native.path);
+			const auto stamp = SetupStamp(meson, arguments, native.path) + options.components.cache;
 			const auto stampFile = directory / "anpcx-configure.stamp";
 			if (isConfigured && !report.isUserConfigured && (ReadFile(stampFile) == stamp))
 			{
@@ -143,7 +143,16 @@ namespace anpcx
 				ANPCX_CHECK(WriteFile(stampFile, ""));
 			}
 			const auto start = Clock::now();
-			ANPCX_TRY(code, Run({ .arguments = command, .output = options.toolOutput }));
+			Environment environment;
+			if (!options.components.cache.empty())
+			{
+				for (const auto& [key, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
+				{
+					const auto compiler = GetEnvironment(key);
+					environment[key] = options.components.cache + " " + (compiler.empty() ? fallback : compiler);
+				}
+			}
+			ANPCX_TRY(code, Run({ .arguments = command, .environment = environment, .output = options.toolOutput }));
 			if (code != 0)
 			{
 				return Fail("meson setup failed", ErrorKind::Failed);
@@ -256,6 +265,7 @@ namespace anpcx
 				environment[std::string{ cache.disableVariable }] = "1";
 			}
 		}
+		ANPCX_CHECK(CheckHeaders(request, planned->entry, report.buildDirectory, environment));
 		const auto& ninja = *planned->entry;
 		// Ninja knows a program by its file name, which on Windows has a suffix.
 		auto target = options.target;
@@ -283,6 +293,10 @@ namespace anpcx
 		if (const auto appended = ReadAppended(stepLog, mark))
 		{
 			report.steps = ninja.steps("", *appended);
+		}
+		else if (const auto before = ReadMarked(mark))
+		{
+			report.steps = ninja.steps(*before, ReadFile(stepLog).value_or(""));
 		}
 		return report;
 	}

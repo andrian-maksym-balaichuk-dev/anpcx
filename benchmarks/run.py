@@ -26,6 +26,13 @@ from baseline import cpu
 RECIPE = "[requires]\nfmt/12.1.0\n"
 PROGRAM = '#include <fmt/core.h>\nint main() { fmt::print("{}\\n", 42); }\n'
 PLAIN = '#include <cstdio>\nint main() { std::puts("42"); }\n'
+PLAIN_PROJECT = """cmake_minimum_required(VERSION 3.25)
+project(native LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_executable(native src/main.cpp)
+"""
 PROJECT = """cmake_minimum_required(VERSION 3.25)
 project(app CXX)
 set(CMAKE_CXX_STANDARD 20)
@@ -138,6 +145,10 @@ class Fixture:
             (directory / "src").mkdir(parents=True)
             (directory / "anpcx.toml").write_text(f'[project]\nname = "{name}"\n')
             (directory / "src/main.cpp").write_text(PLAIN)
+        self.plain = work / "plain"
+        (self.plain / "src").mkdir(parents=True)
+        (self.plain / "src/main.cpp").write_text(PLAIN)
+        (self.plain / "CMakeLists.txt").write_text(PLAIN_PROJECT)
         self.edits = 0
 
     def setup(self, command, cwd=None, env=None):
@@ -153,6 +164,7 @@ class Fixture:
         self.setup([anpcx, "run", "with_fmt.cpp", "--with", "fmt@12.1.0"])
         self.setup([anpcx, "run", "plain.cpp"])
         self.setup([anpcx, "build"], native)
+        self.setup([anpcx, "build"], self.plain)
         self.setup([anpcx, "build"], self.edited)
         build = app / ".anpcx/build/default"
         if not build.is_dir():
@@ -173,6 +185,7 @@ class Fixture:
         scenarios = [
             ("startup: anpcx --version", [anpcx, "--version"], work, None),
             ("no-op build: anpcx build", [anpcx, "build"], app, None),
+            ("no-op build: plain CMake project", [anpcx, "build"], self.plain, None),
             ("no-op build: anpcx.toml project", [anpcx, "build"], native, None),
             ("unchanged deps: anpcx sync", [anpcx, "sync"], app, None),
             ("new project, cached deps: anpcx sync", [anpcx, "sync"], other, forget),
@@ -264,7 +277,7 @@ def main():
                 processes[label] = {name: None for name in counts}
 
         system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
-        fixtures = (RECIPE + PROGRAM + PLAIN + PROJECT).encode()
+        fixtures = (RECIPE + PROGRAM + PLAIN + PROJECT + PLAIN_PROJECT).encode()
         report = {
             "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "machine": {"os": platform.platform(), "arch": platform.machine(), "cpus": os.cpu_count(),

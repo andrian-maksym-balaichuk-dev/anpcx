@@ -262,6 +262,8 @@ TEST_F(Project, GivenListedSourcesWhenGeneratingThenUsesThemInPlace)
 	File("anpcx.toml", "[project]\nname = \"demo\"\nsources = [\"main.cpp\", \"lib\"]\ninclude = [\".\", \"lib\"]\n");
 	File("main.cpp", "");
 	File("lib/a.cpp", "");
+	File("lib/CMakeFiles/probe.cpp", "");
+	File("lib/.anpcx/other.cpp", "");
 	const auto project = anpcx::FindProject(anpcx::DefaultComponents(), Root());
 
 	// When
@@ -269,10 +271,11 @@ TEST_F(Project, GivenListedSourcesWhenGeneratingThenUsesThemInPlace)
 	const auto text = anpcx::ReadFile(*source / "CMakeLists.txt").value_or("");
 
 	// Then
-	EXPECT_TRUE(text.contains("list(APPEND sources \""));
-	EXPECT_TRUE(text.contains("/main.cpp\")"));
-	EXPECT_TRUE(text.contains("/lib/*.cpp\""));
-	EXPECT_TRUE(text.contains("list(FILTER sources EXCLUDE"));
+	EXPECT_TRUE(text.contains("/main.cpp"));
+	EXPECT_TRUE(text.contains("/lib/a.cpp"));
+	EXPECT_FALSE(text.contains("probe.cpp"));
+	EXPECT_FALSE(text.contains("other.cpp"));
+	EXPECT_FALSE(text.contains("CONFIGURE_DEPENDS"));
 	EXPECT_TRUE(text.contains("target_include_directories"));
 }
 

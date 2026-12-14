@@ -7,6 +7,7 @@
 #include <chrono>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 
 namespace anpcx
 {
@@ -20,7 +21,9 @@ namespace anpcx
 		{
 			return std::nullopt;
 		}
-		return std::string{ std::istreambuf_iterator<char>{ input }, {} };
+		std::ostringstream text;
+		text << input.rdbuf();
+		return std::move(text).str();
 	}
 
 	namespace
@@ -44,11 +47,13 @@ namespace anpcx
 		{
 			return {};
 		}
-		auto tail = ReadFrom(*input, size - std::min(size, MarkedBytes));
+		const auto offset = size - std::min(size, MarkedBytes);
 		if (CurrentHost() == HostOS::Windows)
 		{
-			input.reset();
+			auto snapshot = ReadFrom(*input, 0);
+			return { .size = size, .tail = snapshot.substr(static_cast<std::size_t>(offset)), .snapshot = std::move(snapshot) };
 		}
+		auto tail = ReadFrom(*input, offset);
 		return { .size = size, .tail = std::move(tail), .held = std::move(input) };
 	}
 
@@ -56,7 +61,7 @@ namespace anpcx
 	{
 		if (!mark.held)
 		{
-			return std::nullopt;
+			return mark.snapshot;
 		}
 		mark.held->clear(); // reading to the end set its flags
 		return ReadFrom(*mark.held, 0);

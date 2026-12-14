@@ -66,7 +66,8 @@ namespace anpcx
 			entry.isBuildTool = text(*node, "context") == "build";
 			entry.features = ChangedOptions(*node);
 			entry.source = text(*node, "remote");
-			for (const auto& [dependency, edge] : node->value("dependencies", nlohmann::json::object()).items())
+			const auto dependencies = node->value("dependencies", nlohmann::json::object());
+			for (const auto& [dependency, edge] : dependencies.items())
 			{
 				if (edge.value("direct", false))
 				{

@@ -53,6 +53,7 @@ namespace anpcx
 			fs::path program;
 			std::string triplet;
 			std::string hostTriplet;
+			std::optional<std::string> overlayStamp;
 			Arguments overlays;  // --overlay-ports=... and --overlay-triplets=...
 			Arguments arguments; // the user's own
 			Environment environment;
@@ -163,6 +164,51 @@ namespace anpcx
 			return triplet;
 		}
 
+		// An explicit list declares every input outside the overlays, like Conan profile-inputs.
+		std::optional<std::string> OverlayStamp(const PrepareRequest& request, const Arguments& overlays, const Arguments& inputs)
+		{
+			std::string stamp;
+			std::set<fs::path> paths;
+			for (const auto& option : overlays)
+			{
+				const fs::path directory{ option.substr(option.find('=') + 1) };
+				std::error_code error;
+				if (!fs::is_directory(directory, error))
+				{
+					return std::nullopt;
+				}
+				stamp += option + '\0';
+				for (fs::recursive_directory_iterator it{ directory, error }, end; !error && (it != end); it.increment(error))
+				{
+					if (it->is_symlink(error))
+					{
+						return std::nullopt;
+					}
+					paths.insert(it->path());
+				}
+				if (error)
+				{
+					return std::nullopt;
+				}
+			}
+			for (const auto& input : inputs)
+			{
+				if (input.starts_with("env:"))
+				{
+					stamp += input + '\0' + GetEnvironment(input.substr(4)) + '\0';
+					continue;
+				}
+				const auto path = request.root / input;
+				if (!fs::is_regular_file(path))
+				{
+					return std::nullopt;
+				}
+				paths.insert(path);
+			}
+			for (const auto& path : paths) { stamp += path.string() + '\0' + ChangeStamp(path) + '\0'; }
+			return stamp;
+		}
+
 		Result<Setup> FindTool(const PrepareRequest& request)
 		{
 			ANPCX_CHECK(CheckSettings(request));
@@ -201,6 +247,11 @@ namespace anpcx
 			}
 			ANPCX_TRY(arguments, SettingArguments(request.settings, "vcpkg", ReservedArguments));
 			tool.arguments = std::move(arguments);
+			if (request.settings.contains("overlay-inputs"))
+			{
+				ANPCX_TRY(inputs, SettingList(request.settings, "vcpkg", "overlay-inputs"));
+				tool.overlayStamp = OverlayStamp(request, tool.overlays, inputs);
+			}
 			ANPCX_TRY(environment, SettingEnvironment(request.settings, "vcpkg", ReservedVariables));
 			tool.environment = std::move(environment);
 			return tool;
@@ -449,9 +500,14 @@ namespace anpcx
 		// Whether InputKey sees everything that can change what vcpkg installs.
 		bool IsTracked(const Setup& tool)
 		{
-			// Overlay ports can read anything, and on Windows vcpkg finds a Visual Studio by itself.
-			return (CurrentHost() != HostOS::Windows) && tool.overlays.empty() && tool.arguments.empty() &&
-			    GetEnvironment("VCPKG_OVERLAY_PORTS").empty() && GetEnvironment("VCPKG_OVERLAY_TRIPLETS").empty();
+			// Do not guess which installation a Visual Studio auto-detection would select.
+			const auto pinned = !GetEnvironment("VCPKG_VISUAL_STUDIO_PATH").empty() &&
+			    !GetEnvironment("VCToolsInstallDir").empty() && !GetEnvironment("WindowsSDKVersion").empty() &&
+			    !GetEnvironment("WindowsSdkDir").empty();
+			return ((CurrentHost() != HostOS::Windows) || pinned) && (tool.overlays.empty() || tool.overlayStamp) &&
+			    tool.arguments.empty() && !tool.environment.contains("VCPKG_OVERLAY_PORTS") &&
+			    !tool.environment.contains("VCPKG_OVERLAY_TRIPLETS") && GetEnvironment("VCPKG_OVERLAY_PORTS").empty() &&
+			    GetEnvironment("VCPKG_OVERLAY_TRIPLETS").empty();
 		}
 
 		// Every input of an installation. The ports themselves are fixed by the manifest's baseline.
@@ -462,13 +518,29 @@ namespace anpcx
 				key += part;
 				key += '\0';
 			};
-			add("anpcx vcpkg 1"); // bump when what a record holds changes
+			add("anpcx vcpkg 2"); // bump when what a record holds changes
 			add(HostName());
 			add(manifest);
 			add(tool.root.string());
 			add(FileStamp(tool.program));
 			add(tool.triplet);
 			add(tool.hostTriplet);
+			if (tool.overlayStamp)
+			{
+				add(*tool.overlayStamp);
+			}
+			if (CurrentHost() == HostOS::Windows)
+			{
+				for (const auto* const name : { "VSINSTALLDIR", "VCToolsInstallDir", "VCToolsVersion", "WindowsSdkDir",
+				                                "WindowsSDKVersion", "VSCMD_ARG_TGT_ARCH", "VSCMD_ARG_HOST_ARCH" })
+				{
+					add(GetEnvironment(name));
+				}
+				for (const auto* const name : { "cl", "link", "rc", "msbuild" })
+				{
+					add(CompilerStamp(Which(name).value_or("")));
+				}
+			}
 			for (const auto& [name, value] : tool.environment)
 			{
 				add(name);
@@ -601,8 +673,7 @@ namespace anpcx
 		}
 
 		// What a plain compiler command needs, as the ports' own pkg-config files say it.
-		Result<CompilerFlags>
-		ReadFlags(const PrepareRequest& request, const Setup& tool, const fs::path& installed)
+		Result<CompilerFlags> ReadFlags(const PrepareRequest& request, const Setup& tool, const fs::path& installed)
 		{
 			const auto settings = request.settings.value("ports", Json::object());
 			Arguments modules;
@@ -637,8 +708,7 @@ namespace anpcx
 			program = program ? program : Which("pkgconf");
 			if (!program)
 			{
-				return Fail({ .message = "vcpkg's libraries are linked through pkg-config, which is not on PATH",
-				              .code = "tool-not-found" });
+				return Fail({ .message = "vcpkg's libraries are linked through pkg-config, which is not on PATH", .code = "tool-not-found" });
 			}
 			const auto libraries = Libraries(installed, tool.triplet, request.buildType);
 			const Environment environment{ { "PKG_CONFIG_LIBDIR",
@@ -696,8 +766,8 @@ namespace anpcx
 		}
 
 		// Tells Meson where the installation's pkg-config and CMake files are.
-		Result<fs::path> WriteMachineFile(
-		    const PrepareRequest& request, const Setup& tool, const fs::path& directory, const fs::path& installed, const std::string& key)
+		Result<fs::path>
+		WriteMachineFile(const PrepareRequest& request, const Setup& tool, const fs::path& directory, const fs::path& installed, const std::string& key)
 		{
 			const auto quoted = [](const fs::path& path) {
 				std::string text{ "'" };
@@ -713,7 +783,8 @@ namespace anpcx
 			const auto file = directory / "anpcx-vcpkg.ini";
 			// The key is there so that other dependencies make Meson configure again.
 			ANPCX_CHECK(WriteFile(
-			    file, "# " + key + "\n[built-in options]\npkg_config_path = [" +
+			    file,
+			    "# " + key + "\n[built-in options]\npkg_config_path = [" +
 			        quoted(Libraries(installed, tool.triplet, request.buildType) / "pkgconfig") + ", " +
 			        quoted(root / "share/pkgconfig") + ", " + quoted(headers) + "]\ncmake_prefix_path = [" + quoted(root) + "]\n"));
 			return file;
@@ -848,8 +919,9 @@ namespace anpcx
 			const auto kind = KindOf(request.integration);
 			// What is recorded also depends on who asked and, for the libraries, on the build type.
 			const auto key = InputKey(
-			    tool, text + request.settings.value("ports", Json::object()).dump() + std::string{ ToString(request.buildType) } +
-			        std::to_string(std::to_underlying(kind)));
+			    tool,
+			    text + request.settings.value("ports", Json::object()).dump() +
+			        std::string{ ToString(request.buildType) } + std::to_string(std::to_underlying(kind)));
 			const auto isReusable = (request.reuse == ReusePolicy::Reuse) && IsTracked(tool);
 			auto known = isReusable ? LoadRecord(record, key, status) : std::nullopt;
 			if (known)
@@ -1050,6 +1122,54 @@ namespace anpcx
 			return expected;
 		}
 
+		fs::path Journal(const fs::path& manifest)
+		{
+			return manifest.parent_path() / ".anpcx/vcpkg-update.json";
+		}
+
+		// The second rename commits the pair. After a crash undo only our own first rename.
+		Result<> RecoverBaselines(const fs::path& manifest)
+		try
+		{
+			const auto journal = Journal(manifest);
+			if (!fs::exists(journal))
+			{
+				return {};
+			}
+			const auto record = Json::parse(ReadFile(journal).value_or(""));
+			const auto original = record.at("original").get<std::string>();
+			const auto current = ReadFile(manifest);
+			const auto config = ReadFile(manifest.parent_path() / "vcpkg-configuration.json");
+			const auto hash = config ? Sha256(*config) : std::string{};
+			if (!current || !config ||
+			    ((*current != original) && (Sha256(*current) != record.at("published").get<std::string>())) ||
+			    ((hash != record.at("before").get<std::string>()) && (hash != record.at("after").get<std::string>())))
+			{
+				return Fail("vcpkg files changed during an interrupted update; inspect " + journal.string());
+			}
+			if ((*current != original) && (hash == record.at("before").get<std::string>()))
+			{
+				const auto before = Json::parse(original, nullptr, true, true);
+				const auto after = Json::parse(*current, nullptr, true, true);
+				if (!before.is_object() || !after.is_object() || (Patched(original, before, after) != current))
+				{
+					return Fail("cannot verify interrupted vcpkg update in " + journal.string());
+				}
+				ANPCX_CHECK(WriteFile(manifest, original));
+			}
+			std::error_code error;
+			fs::remove(journal, error);
+			if (error)
+			{
+				return Fail("cannot clear " + journal.string() + ": " + error.message());
+			}
+			return {};
+		}
+		catch (const Json::exception&)
+		{
+			return Fail("invalid interrupted vcpkg update in " + Journal(manifest).string());
+		}
+
 		// `x-update-baseline` rewrites what it is given, so it works on copies, and only the pins come back.
 		Result<> UpdateBaselines(const Setup& tool, const fs::path& manifest, const fs::path& stage)
 		{
@@ -1104,13 +1224,36 @@ namespace anpcx
 				}
 				results.emplace_back(file, std::move(*patched));
 			}
-			// Only when every file could be done.
-			for (const auto& [file, text] : results) { ANPCX_CHECK(WriteFile(file, text)); }
-			return {};
+			for (const auto& source : authored)
+			{
+				if (ReadFile(source.file) != source.text)
+				{
+					return Fail(source.file.string() + " changed during the update");
+				}
+			}
+			if (results.size() < 2)
+			{
+				return results.empty() ? Result<>{} : WriteFile(results.front().first, results.front().second);
+			}
+			const Json journal{ { "original", authored.front().text },
+				                { "published", Sha256(results.front().second) },
+				                { "before", Sha256(authored.back().text) },
+				                { "after", Sha256(results.back().second) } };
+			ANPCX_CHECK(WriteFile(Journal(manifest), journal.dump()));
+			for (const auto& [file, text] : results)
+			{
+				if (auto written = WriteFile(file, text); !written)
+				{
+					ANPCX_CHECK(RecoverBaselines(manifest));
+					return written;
+				}
+			}
+			return RecoverBaselines(manifest);
 		}
 
 		Result<> CheckPinned(const PrepareRequest& request, const fs::path& manifest)
 		{
+			ANPCX_CHECK(RecoverBaselines(manifest));
 			if ((request.lockPolicy == LockPolicy::Locked) && PinnedBy(manifest).empty())
 			{
 				return Fail("--locked needs a baseline in " + manifest.string() + "; add it with `anpcx lock`");
@@ -1640,9 +1783,11 @@ namespace anpcx
 		{
 			if (own == nullptr)
 			{
-				return Fail({ .message = "vcpkg.json is used with CMake only; dependencies declared in anpcx.toml also work with Meson",
-				              .kind = ErrorKind::NotImplemented,
-				              .code = "incompatible-components" });
+				return Fail(
+				    { .message = "vcpkg.json is used with CMake only; dependencies declared in anpcx.toml also work "
+				                 "with Meson",
+				      .kind = ErrorKind::NotImplemented,
+				      .code = "incompatible-components" });
 			}
 			return PrepareNative(request, *own, native->file);
 		}
@@ -1710,6 +1855,7 @@ namespace anpcx
 		const auto isKeeping = request.pins == PinPolicy::Keep;
 		if (const auto* const native = std::get_if<NativeManifest>(&prepare.source))
 		{
+			ANPCX_CHECK(RecoverBaselines(native->file));
 			// vcpkg has no lockfile: the baseline in the project's own files is the pin.
 			if (!isKeeping || PinnedBy(native->file).empty())
 			{

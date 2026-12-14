@@ -21,5 +21,6 @@ namespace anpcx
 	struct GeneratorDescriptor : Descriptor<GeneratorId>
 	{
 		EnumSet<GeneratorTrait> traits;
+		std::string_view dependencyLog; /**< removable in strict mode for anpcx-managed builds */
 	};
 }

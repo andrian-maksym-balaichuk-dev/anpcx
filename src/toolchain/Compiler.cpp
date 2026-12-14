@@ -11,7 +11,9 @@ namespace anpcx
 	{
 		// `cl` cannot list its macros, so it is asked to expand the ones that matter.
 		constexpr std::string_view Probe{ "#ifdef _MSC_VER\nanpcx_msvc _MSC_VER\n#endif\n"
-			                              "#ifdef __clang__\nanpcx_clang __clang__\n#endif\n" };
+			                              "#ifdef __clang__\nanpcx_clang __clang__\n#endif\n"
+			                              "#ifdef _M_X64\nanpcx_x64\n#endif\n"
+			                              "#ifdef _M_ARM64\nanpcx_arm64\n#endif\n" };
 
 		std::string AskCl(const std::filesystem::path& compiler, const Language language)
 		{
@@ -36,6 +38,14 @@ namespace anpcx
 					if (line.starts_with("anpcx_msvc "))
 					{
 						macros += "#define _MSC_VER " + std::string{ line.substr(line.find(' ') + 1) } + '\n';
+					}
+					else if (line == "anpcx_x64")
+					{
+						macros += "#define _M_X64 1\n";
+					}
+					else if (line == "anpcx_arm64")
+					{
+						macros += "#define _M_ARM64 1\n";
 					}
 					else if (line.starts_with("anpcx_clang "))
 					{
@@ -81,7 +91,7 @@ namespace anpcx
 
 	std::string CompilerStamp(const std::filesystem::path& compiler)
 	{
-		auto stamp = FileStamp(compiler) + HostToolchainStamp();
+		auto stamp = compiler.string() + '\0' + ChangeStamp(compiler) + HostToolchainStamp();
 		for (const auto* const variable : { "SDKROOT", "MACOSX_DEPLOYMENT_TARGET",
 		                                    // GCC and Clang read these.
 		                                    "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH", "COMPILER_PATH", "GCC_EXEC_PREFIX",

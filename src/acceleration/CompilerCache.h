@@ -19,7 +19,11 @@ namespace anpcx
 		std::string_view statisticsVariable; /**< names a per-build log file; may be empty */
 		std::string_view disableVariable;    /**< set to 1 to turn it off; may be empty */
 		std::string_view noDirectVariable;   /**< set to 1 to look up by preprocessed source only; may be empty */
+		std::string_view refreshVariable;    /**< force compilation even if a daemon would return a cached object */
 		std::string_view reportArgument;     /**< prints its totals; may be empty */
+		std::span<const std::string_view> jsonArguments;
+		std::string_view countersKey; /**< empty when the counters are the JSON document */
+		bool (*supportsCl)(std::string_view version){ nullptr };
 		/**
 		 * @brief Reads the per-build log; null without one.
 		 *

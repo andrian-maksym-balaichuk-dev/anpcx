@@ -804,6 +804,7 @@ TEST(Compatibility, GivenAProfilesCompilerWhenComparedThenOnlyAnotherFamilyIsAMi
 	EXPECT_FALSE(gnu.mismatch.empty());
 	EXPECT_TRUE(toolset.mismatch.empty() && !toolset.note.empty());
 	EXPECT_TRUE(anpcx::CompilerDifference(msvc, "clang", "18").mismatch.empty());
+	EXPECT_FALSE(anpcx::CompilerDifference(msvc + "#define _M_X64 1\n", "clang", "18", "armv8").mismatch.empty());
 }
 
 TEST_F(Conan, GivenADefaultProfileOfAnotherCompilerWhenInstalledThenRefusesUnlessTheProfileIsNamed)
@@ -902,4 +903,30 @@ TEST_F(ConanConflict, GivenABudgetOfOneAttemptWhenItClashesThenSaysTheBudgetRanO
 	// Then
 	ASSERT_FALSE(environment.has_value());
 	EXPECT_TRUE(environment.error().message.contains("conflict-attempts")) << environment.error().message;
+}
+
+TEST(Compatibility, GivenTheSameCompilerWhenTheTargetOrStandardLibraryDiffersThenRefuses)
+{
+	const std::string gcc{ "#define __GNUC__ 14\n#define __linux__ 1\n#define __aarch64__ 1\n"
+		                   "#define __GLIBCXX__ 20240101\n#define _GLIBCXX_USE_CXX11_ABI 1\n" };
+	EXPECT_TRUE(anpcx::CompilerDifference(gcc, "gcc", "14", "armv8", "libstdc++11", "Linux").mismatch.empty());
+	EXPECT_FALSE(anpcx::CompilerDifference(gcc, "gcc", "14", "x86_64").mismatch.empty());
+	EXPECT_FALSE(anpcx::CompilerDifference(gcc, "gcc", "14", "armv8", "libstdc++").mismatch.empty());
+	EXPECT_FALSE(anpcx::CompilerDifference(gcc, "gcc", "14", "armv8", "libc++").mismatch.empty());
+	EXPECT_FALSE(anpcx::CompilerDifference(gcc, "gcc", "14", "armv8", "", "Windows").mismatch.empty());
+}
+
+TEST_F(Conan, GivenAPackageLibraryWithRestoredMtimeWhenReusedThenReportsTampering)
+{
+	const auto library = File("package/lib/demo.a", "old");
+	const auto time = fs::last_write_time(library);
+	const auto request = Request();
+	ASSERT_TRUE(anpcx::InstallDependencies(request).has_value());
+	File("package/lib/demo.a", "new");
+	fs::last_write_time(library, time);
+
+	const auto result = anpcx::InstallDependencies(request);
+
+	ASSERT_FALSE(result.has_value());
+	EXPECT_TRUE(result.error().message.contains("demo.a"));
 }

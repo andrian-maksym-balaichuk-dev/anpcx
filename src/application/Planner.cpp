@@ -166,6 +166,7 @@ namespace anpcx
 			}
 			source.content = std::move(*content);
 			ANPCX_TRY(metadata, ParseScriptMetadata(source.content));
+			ANPCX_CHECK(ResolveSettings(metadata, path.parent_path()));
 			source.dependencies = metadata.dependencies;
 			source.providers = metadata.providers;
 			source.standard = metadata.standard;
@@ -245,17 +246,29 @@ namespace anpcx
 			return DelegatedGenerator{};
 		}
 
-		CacheSelection SelectCache(const Components& components, const CachePolicy manifest, const BuildOptions& options)
+		Result<CacheSelection> SelectCache(const Components& components, const CachePolicy manifest, const BuildOptions& options)
 		{
 			const auto isAllowed = (options.policies.compilerCache == CachePolicy::Use) && (manifest == CachePolicy::Use);
-			CacheSelection selection{ .policy = isAllowed ? CachePolicy::Use : CachePolicy::Disabled };
+			CacheSelection selection{ .isExplicit = !options.components.cache.empty(),
+				                      .policy = isAllowed ? CachePolicy::Use : CachePolicy::Disabled };
 			for (auto i = std::size_t{ 0 }; isAllowed && (selection.entry == nullptr) && (i < components.caches.size()); ++i)
 			{
+				if (!options.components.cache.empty() && (options.components.cache != components.caches[i].descriptor.id.value))
+				{
+					continue;
+				}
 				if (auto program = Which(components.caches[i].descriptor.executables.front()))
 				{
 					selection.entry = &components.caches[i];
 					selection.program = std::move(*program);
 				}
+			}
+			if (!options.components.cache.empty() && !selection.entry)
+			{
+				return Fail(
+				    isAllowed ? "compiler cache is unknown or not installed: " + options.components.cache :
+				                "--compiler-cache conflicts with disabled caching",
+				    ErrorKind::Usage);
 			}
 			return selection;
 		}
@@ -287,9 +300,10 @@ namespace anpcx
 			{
 				return {};
 			}
-			return Fail({ .message = std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name },
-			              .kind = ErrorKind::NotImplemented,
-			              .code = "incompatible-components" });
+			return Fail(
+			    { .message = std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name },
+			      .kind = ErrorKind::NotImplemented,
+			      .code = "incompatible-components" });
 		}
 
 		// Registration order is the documented preference; the other candidates are named.
@@ -419,7 +433,7 @@ namespace anpcx
 
 	namespace
 	{
-		// Every component's table takes `env`, plus the keys it declares; each of those is an array of strings.
+		// Every component takes env plus its registered settings.
 		template <class Entry>
 		Result<>
 		CheckToolTable(const std::span<const Entry> entries, const std::string_view category, const std::string_view id, const ProviderSettings& settings)
@@ -438,6 +452,14 @@ namespace anpcx
 				if (!isEnvironment && !std::ranges::contains(entry->descriptor.settings, key))
 				{
 					return Fail(std::format("anpcx.toml: [{}.{}] has no setting '{}'", category, id, key));
+				}
+				if (!isEnvironment && (key != "args"))
+				{
+					if (!value.is_boolean())
+					{
+						return Fail(std::format("anpcx.toml: [{}.{}] {} takes true or false", category, id, key));
+					}
+					continue;
 				}
 				if ((isEnvironment ? !value.is_object() : !value.is_array()) || !std::ranges::all_of(value, isText))
 				{
@@ -724,6 +746,10 @@ namespace anpcx
 			{
 				why = (manifestCache == CachePolicy::Disabled) ? "cache = false in anpcx.toml" : "--no-cache";
 			}
+			else if (!plan.options.components.cache.empty())
+			{
+				why = "--compiler-cache";
+			}
 			else if (plan.cache.entry == nullptr)
 			{
 				why = "none is installed";
@@ -755,7 +781,7 @@ namespace anpcx
 		{
 			const auto found = Which(name);
 			std::error_code error;
-			const auto canonical = found ? fs::weakly_canonical(*found, error) : fs::path{};
+			const auto canonical = found ? fs::canonical(*found, error) : fs::path{};
 			return (found && !error) ? canonical.string() : name;
 		}
 
@@ -774,7 +800,10 @@ namespace anpcx
 			add("mode", (project.IsGenerated() && !project.markers.empty()) ? "native" : "");
 			if (project.manifest)
 			{
-				for (const auto& [section, settings] : project.manifest->tools) { add(section, settings.dump()); }
+				for (const auto& [section, settings] : project.manifest->tools)
+				{
+					add(section, Sha256(settings.dump()));
+				}
 			}
 			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
 			{
@@ -804,7 +833,7 @@ namespace anpcx
 			if (const auto own = project.manifest->providers.find(std::string{ descriptor.id.value });
 			    own != project.manifest->providers.end())
 			{
-				add("providers", own->second.dump());
+				add("providers", Sha256(own->second.dump()));
 			}
 			return identity;
 		}
@@ -893,12 +922,16 @@ namespace anpcx
 			{
 				return Fail("--env needs an anpcx.toml with [environments.<name>]", ErrorKind::Usage);
 			}
-			return std::move(project);
+			return project;
 		}
 	}
 
 	Result<BuildPlan> Resolve(const Components& components, const Project& project, const BuildOptions& asked)
 	{
+		if (!project.manifest && asked.environmentName.empty())
+		{
+			return ResolveIn(components, project, asked);
+		}
 		ANPCX_TRY(laid, InEnvironment(project, asked.environmentName));
 		return ResolveIn(components, laid, asked);
 	}
@@ -980,7 +1013,11 @@ namespace anpcx
 			if (std::ranges::any_of(manifest.tools, isForCompiler))
 			{
 				// One that cannot be told is reported by the build itself.
-				if (const auto selected = FindCompiler(components, "main.cpp"))
+				if (plan.compiler.entry != nullptr)
+				{
+					ApplyToolTable(manifest, "compilers", plan.compiler.entry->descriptor.id.value, nullptr);
+				}
+				else if (const auto selected = FindCompiler(components, "main.cpp"))
 				{
 					ApplyToolTable(manifest, "compilers", selected->entry->descriptor.id.value, nullptr);
 				}
@@ -1000,7 +1037,8 @@ namespace anpcx
 		std::string reason;
 		plan.generator = SelectGenerator(components, *plan.system, plan.options, options.isExplaining ? &reason : nullptr);
 		const auto manifestCache = project.manifest ? project.manifest->cache : CachePolicy::Use;
-		plan.cache = SelectCache(components, manifestCache, options);
+		ANPCX_TRY(cache, SelectCache(components, manifestCache, options));
+		plan.cache = std::move(cache);
 		if (project.manifest)
 		{
 			ApplyToolTables(components, *project.manifest, plan);
@@ -1033,9 +1071,10 @@ namespace anpcx
 			ANPCX_TRY(named, Named(components, id));
 			if (!isUsable(*named))
 			{
-				return Fail({ .message = std::string{ named->descriptor.name } + " does not serve single files",
-				              .kind = ErrorKind::NotImplemented,
-				              .code = "incompatible-components" });
+				return Fail(
+				    { .message = std::string{ named->descriptor.name } + " does not serve single files",
+				      .kind = ErrorKind::NotImplemented,
+				      .code = "incompatible-components" });
 			}
 			provider = named;
 		}
@@ -1059,17 +1098,28 @@ namespace anpcx
 		const auto isCxx = [](const fs::path& file) { return file.extension() != ".c"; };
 		const auto other = std::ranges::find_if(source.others, isCxx);
 		const auto representative = (!isCxx(source.file) && (other != source.others.end())) ? *other : source.file;
+		ANPCX_TRY(cache, SelectCache(components, metadata.cache, options));
 		ANPCX_TRY(compiler, FindCompiler(components, representative));
 		auto merged = options;
 		if (merged.policies.resolution == ResolutionMode::Unspecified)
 		{
 			merged.policies.resolution = metadata.resolution;
 		}
-		return BuildPlan{ .source = std::move(source),
-			              .system = &*found,
-			              .provider = provider,
-			              .compiler = std::move(compiler),
-			              .cache = SelectCache(components, metadata.cache, options),
-			              .options = std::move(merged) };
+		BuildPlan plan{ .source = std::move(source),
+			            .system = &*found,
+			            .provider = provider,
+			            .compiler = std::move(compiler),
+			            .cache = std::move(cache),
+			            .options = std::move(merged) };
+		if (!metadata.tools.empty())
+		{
+			ApplyToolTables(components, metadata, plan);
+			plan.compiler.stamp = CompilerStamp(plan.compiler.program);
+			for (const auto& [name, settings] : metadata.tools)
+			{
+				plan.compiler.stamp += Sha256(name + settings.dump());
+			}
+		}
+		return plan;
 	}
 }

@@ -74,14 +74,14 @@ namespace anpcx
 			descriptor.manifestName = "vcpkg.json or anpcx.toml";
 			descriptor.note = "vcpkg.json is used with CMake when VCPKG_ROOT is set or vcpkg is on PATH";
 			descriptor.buildVariables = BuildVariables;
-			static constexpr std::array<std::string_view, 9> Settings{
+			static constexpr std::array<std::string_view, 10> Settings{
 				"triplet",    "host-triplet",     "overlay-ports", "overlay-triplets", "ports", "overrides",
-				"registries", "default-registry", "args"
+				"registries", "default-registry", "args",          "overlay-inputs"
 			};
 			descriptor.settings = Settings;
 			descriptor.produces = { IntegrationKind::Toolchain, IntegrationKind::MachineFile, IntegrationKind::CompilerFlags };
 			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::Offline, ProviderTrait::Refresh,
-			                       ProviderTrait::NativeNeedsToolchain };
+				                  ProviderTrait::NativeNeedsToolchain };
 			return descriptor;
 		}
 		/**
