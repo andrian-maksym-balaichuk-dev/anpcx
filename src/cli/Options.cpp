@@ -99,7 +99,7 @@ namespace anpcx
 			    (argument == "--generator") || (argument == "--depth") || (argument == "--package") ||
 			    (argument == "--runs") || (argument == "--warmup") || (argument == "--scenario") ||
 			    (argument == "--compare") || (argument == "--touch") || (argument == "--apply") ||
-			    (argument == "--version") || (argument == "--save") || (argument == "--baseline") ||
+			    (argument == "--version") || (argument == "--save") || (argument == "--baseline") || (argument == "--prefix") ||
 			    (argument == "--resolution") || (argument == "--env") || (argument == "--compiler") || (argument == "-j");
 		}
 
@@ -109,7 +109,7 @@ namespace anpcx
 			TextValue{ "--scenario", &Options::scenario },     TextValue{ "--compare", &Options::compare },
 			TextValue{ "--touch", &Options::touch },           TextValue{ "--apply", &Options::apply },
 			TextValue{ "--version", &Options::wantedVersion }, TextValue{ "--save", &Options::save },
-			TextValue{ "--baseline", &Options::baseline }
+			TextValue{ "--baseline", &Options::baseline },     TextValue{ "--prefix", &Options::prefix }
 		};
 
 		Result<BuildOwner> ParseMode(const std::string_view value)

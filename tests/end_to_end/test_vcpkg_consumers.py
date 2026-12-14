@@ -113,3 +113,13 @@ def test_cmake_links_the_target_the_port_is_told_to(ok, tmp_path):
         'int main() { fmt::print("header only {}\\n", 42); }\n')
 
     assert "header only 42" in ok("run")
+
+
+@pytest.mark.skipif(not shutil.which("meson"), reason="needs Meson")
+def test_a_project_of_anpcx_toml_alone_takes_vcpkg_through_meson(ok, tmp_path):
+    (tmp_path / "anpcx.toml").write_text(
+        '[project]\nname = "app"\n[package]\nprovider = "vcpkg"\ndependencies = "anpcx"\n[dependencies]\nfmt = "*"\n')
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/main.cpp").write_text('#include <fmt/core.h>\nint main() { fmt::print("fmt says {}\\n", 42); }\n')
+
+    assert "fmt says 42" in ok("run", "--system", "meson")

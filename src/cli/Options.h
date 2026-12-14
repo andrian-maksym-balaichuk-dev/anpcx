@@ -34,6 +34,7 @@ namespace anpcx
 		std::optional<std::size_t> warmup;      /**< bench --warmup */
 		std::string scenario;                   /**< bench --scenario */
 		std::string save;                       /**< bench --save */
+		std::string prefix; /**< --prefix: where `install` copies to */
 		std::string baseline;                   /**< bench --baseline */
 		bool isBuildWanted{ false };            /**< optimize --build */
 		bool isGlobal{ false };                 /**< toolchain --global */

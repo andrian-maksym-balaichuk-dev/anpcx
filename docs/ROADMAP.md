@@ -318,10 +318,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64: tests/end_to_end/test_vcpkg_consumers.py (`-m network`): a shared triplet for a single file, Meson and CMake; `ports.libpng.modules` and `ports.fmt.targets` override what is linked; a header-only port is a Meson module with its own version. tests/unit/package/VcpkgTest.cpp (stand-in vcpkg and pkg-config): a port with libraries and no module is refused.
   - Not run: Linux and Windows.
 
-- [ ] **SM-08** (P1) — Meson only Conan/none; limited operations.
+- [x] **SM-08** (P1) — Meson only Conan/none; limited operations.
   - Work: Extend with vcpkg/pkg-config/local libraries, native TOML emitter and supported configure/install/clean/introspection operations. Native test runner remains authoritative. Verify real builds and cross files.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Open: not started.
+  - Evidence, verified on macOS arm64 with Meson 1.12: tests/end_to_end/test_meson_native.py (`anpcx.toml` alone with every target kind; `run`, `test` by `meson test`, `install --prefix`; an arm64 to x86-64 cross file); tests/end_to_end/test_vcpkg_consumers.py (`-m network`, vcpkg in a `meson.build` and a generated project). `clean` and `inspect` are the shared ones.
+  - Not run: Linux and Windows. A shared library gets no exports from MSVC without `dllexport`. vcpkg together with a user's cross file is not tested.
 
 - [ ] **SM-09** (P1) — Direct only one file and CC/CXX selection.
   - Work: Explicit compiler/version/target and native argument support. Add small multi-file builds with per-source object and link dependency tracking, while larger projects use CMake/Meson. Test C/C++ mixed sources, incremental rebuild and Windows toolchains.

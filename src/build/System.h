@@ -60,6 +60,14 @@ namespace anpcx
 		 */
 		void (*inspect)(const std::filesystem::path& root, ProjectFacts& facts){ nullptr };
 		/**
+		 * @brief Copies what a finished build installs below a prefix; null when unsupported.
+		 *
+		 * @param result The finished build.
+		 * @param prefix Where to.
+		 * @return An error when it could not be installed.
+		 */
+		Result<> (*install)(const BuildResult& result, const std::filesystem::path& prefix){ nullptr };
+		/**
 		 * @brief What a project's dependencies must fit, the same for `build`, `sync` and `lock`. Reads only.
 		 *
 		 * @param project The project.
@@ -89,6 +97,10 @@ namespace anpcx
 		if constexpr (requires { &T::Test; })
 		{
 			entry.test = &T::Test;
+		}
+		if constexpr (requires { &T::Install; })
+		{
+			entry.install = &T::Install;
 		}
 		if constexpr (requires { &T::FindExecutable; })
 		{

@@ -60,7 +60,8 @@ namespace anpcx
 			Optimize,
 			Toolchain,
 			Self,
-			Completions
+			Completions,
+			Install
 		};
 
 		namespace fs = std::filesystem;
@@ -93,6 +94,7 @@ usage: anpcx <command> [options]
   build                  configure if needed, then build
   run [file.cpp] [-- args]   build and run a target or a single file
   test                   build, then run ctest
+  install                build, then install below --prefix <dir>
   profile build          build and report where the time went
   bench <what>           time build, sync, run [file] or startup (--runs, --warmup, --save, --baseline)
                          build: --scenario noop|clean|configure|incremental, --compare <a>,<b>, --touch <file>
@@ -812,6 +814,17 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail(std::string{ system.name } + " tests are not implemented", ErrorKind::NotImplemented);
 			}
+			if (command == CliCommand::Install)
+			{
+				if (options.prefix.empty())
+				{
+					return Fail("usage: anpcx install --prefix <dir>", ErrorKind::Usage);
+				}
+				if (plan.system->install == nullptr)
+				{
+					return Fail("`anpcx install` is not implemented for " + std::string{ system.name } + " projects", ErrorKind::NotImplemented);
+				}
+			}
 			if ((command == CliCommand::Run) && (plan.system->findExecutable == nullptr))
 			{
 				return Fail("`anpcx run` is not implemented for " + std::string{ system.name } + " projects", ErrorKind::NotImplemented);
@@ -833,6 +846,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			if (command == CliCommand::Test)
 			{
 				return plan.system->test(report, plan.options, options.passthrough);
+			}
+			if (command == CliCommand::Install)
+			{
+				ANPCX_CHECK(plan.system->install(report, options.prefix));
+				return 0;
 			}
 			if (command == CliCommand::Run)
 			{
@@ -950,6 +968,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			Entry{ .name = "run", .command = CliCommand::Run, .handler = BuildProject },
 			Entry{ .name = "test", .command = CliCommand::Test, .handler = BuildProject },
 			Entry{ .name = "profile", .command = CliCommand::Profile, .handler = BuildProject },
+			Entry{ .name = "install", .command = CliCommand::Install, .handler = BuildProject },
 			Entry{ .name = "completions", .command = CliCommand::Completions, .handler = PrintCompletions }
 		};
 
@@ -1020,7 +1039,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 	namespace
 	{
 		// The commands that have to know which compiler and environment a build would use.
-		constexpr std::array<std::string_view, 15> Planning{ "add",      "bench", "build",   "clean",  "lock",
+		constexpr std::array<std::string_view, 16> Planning{ "add",      "bench", "build", "install",   "clean",  "lock",
 			                                                 "optimize", "plan",  "profile", "remove", "run",
 			                                                 "sync",     "test",  "tree",    "update", "why" };
 
@@ -1086,6 +1105,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("--mode applies to commands on a project", ErrorKind::Usage);
 			}
 			ANPCX_CHECK(CheckOutputOptions(options, name));
+			if (!options.prefix.empty() && (name != "install"))
+			{
+				return Fail("--prefix only applies to `anpcx install`", ErrorKind::Usage);
+			}
 			if (options.isEverything && (name != "clean"))
 			{
 				return Fail("--all only applies to `anpcx clean`", ErrorKind::Usage);

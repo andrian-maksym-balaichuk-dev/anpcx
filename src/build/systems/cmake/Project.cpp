@@ -227,6 +227,13 @@ namespace anpcx
 					}
 				}
 			}
+			for (const auto& target : manifest.targets)
+			{
+				if ((target.type != TargetType::Object) && (target.type != TargetType::Interface))
+				{
+					settings += "install(TARGETS " + Quote(target.name) + ")\n";
+				}
+			}
 			return declarations + settings;
 		}
 	}
@@ -257,7 +264,7 @@ namespace anpcx
 			        project.root, manifest.sources.empty() ? std::vector<std::string>{ "src" } : manifest.sources,
 			        !manifest.sources.empty()));
 			text += sources;
-			text += "add_executable(" + name + " ${sources})\n";
+			text += "add_executable(" + name + " ${sources})\ninstall(TARGETS " + name + ")\n";
 			if (const auto include = IncludeList(project.root, manifest); !include.empty())
 			{
 				text += "target_include_directories(" + name + " PRIVATE" + include + ")\n";

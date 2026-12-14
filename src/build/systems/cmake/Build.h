@@ -75,5 +75,9 @@ namespace anpcx
 		 * @copydoc SystemEntry::inspect
 		 */
 		static void Inspect(const std::filesystem::path& root, ProjectFacts& facts);
+		/**
+		 * @copydoc SystemEntry::install
+		 */
+		[[nodiscard]] static Result<> Install(const BuildResult& report, const std::filesystem::path& prefix);
 	};
 }

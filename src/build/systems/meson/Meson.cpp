@@ -1,4 +1,5 @@
 #include <build/systems/meson/Meson.h>
+#include <build/systems/meson/Project.h>
 
 #include <build/Definition.h>
 #include <build/Executables.h>
@@ -80,7 +81,10 @@ namespace anpcx
 			}
 			if (!native.path.empty())
 			{
-				const auto* const option = (native.kind == MachineKind::Cross) ? "--cross-file" : "--native-file";
+				// Beside the user's own cross file, a provider's file has to describe the host machine too.
+				const auto isCross = (native.kind == MachineKind::Cross) ||
+				    std::ranges::any_of(options.systemArguments, [](const std::string& argument) { return argument.starts_with("--cross-file"); });
+				const auto* const option = isCross ? "--cross-file" : "--native-file";
 				arguments.insert(arguments.end(), { option, native.path.string() });
 			}
 			for (const auto& definition : options.definitions) { arguments.push_back("-D" + definition); }
@@ -105,7 +109,7 @@ namespace anpcx
 			return Sha256(inputs);
 		}
 
-		Result<> Setup(const Project& project, const BuildOptions& options, const fs::path& meson, const MachineFile& native, BuildResult& report)
+		Result<> Setup(const fs::path& sources, const BuildOptions& options, const fs::path& meson, const MachineFile& native, BuildResult& report)
 		{
 			const auto& directory = report.buildDirectory;
 			const auto isConfigured = fs::exists(directory / "build.ninja");
@@ -121,7 +125,7 @@ namespace anpcx
 			{
 				return {};
 			}
-			std::vector<std::string> command{ meson.string(), "setup", directory.string(), project.root.string() };
+			std::vector<std::string> command{ meson.string(), "setup", directory.string(), sources.string() };
 			command.insert(command.end(), arguments.begin(), arguments.end());
 			if (isConfigured)
 			{
@@ -207,7 +211,13 @@ namespace anpcx
 		needs.isUserConfigured = report.isUserConfigured;
 		ANPCX_TRY(dependencies, request.packages(needs));
 		const auto* const integration = std::get_if<MachineFile>(&dependencies.integration);
-		ANPCX_CHECK(Setup(project, options, *meson, (integration != nullptr) ? *integration : MachineFile{}, report));
+		auto sources = project.root;
+		if (project.IsGenerated())
+		{
+			ANPCX_TRY(generated, GenerateMesonBuild(project, "meson-source" + options.environment));
+			sources = std::move(generated);
+		}
+		ANPCX_CHECK(Setup(sources, options, *meson, (integration != nullptr) ? *integration : MachineFile{}, report));
 
 		// Meson picks up the compiler cache by itself.
 		Environment environment;
@@ -277,5 +287,39 @@ namespace anpcx
 			}
 		}
 		return ChooseExecutable(executables, target);
+	}
+
+	void MesonSystem::Inspect(const fs::path& root, ProjectFacts& facts)
+	{
+		std::error_code error;
+		for (fs::directory_iterator it{ root, error }, end; !error && (it != end); it.increment(error))
+		{
+			if (fs::exists(it->path() / "meson-info", error))
+			{
+				facts.buildDirectories.push_back(it->path().filename().string());
+			}
+		}
+	}
+
+	// The prefix is an option of the build directory, so it is set there before Meson installs.
+	Result<> MesonSystem::Install(const BuildResult& report, const fs::path& prefix)
+	{
+		if (report.isUserConfigured)
+		{
+			return Fail("this build directory is yours; `anpcx meson install -C " + report.buildDirectory.string() + "` installs it");
+		}
+		const auto directory = report.buildDirectory.string();
+		for (const auto& command :
+		     { std::vector<std::string>{ "meson", "configure", directory, "--prefix=" + fs::absolute(prefix).string() },
+		       // Not --no-rebuild: Meson would then install by the prefix it was set up with.
+		       std::vector<std::string>{ "meson", "install", "-C", directory } })
+		{
+			ANPCX_TRY(code, Run({ .arguments = command }));
+			if (code != 0)
+			{
+				return Fail("meson install failed", ErrorKind::Failed);
+			}
+		}
+		return {};
 	}
 }

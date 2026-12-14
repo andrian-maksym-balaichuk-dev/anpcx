@@ -24,7 +24,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
 | CMake | full | full | partial | test, run, presets, any-generator, generated-project | ninja, ninja-multi, makefiles |
-| Meson | partial | partial | partial | test, run | ninja |
+| Meson | partial | partial | partial | test, run, generated-project | ninja |
 | direct compilation | full | full | partial | single-file | - |
 
 ## Generators

@@ -731,6 +731,26 @@ namespace anpcx
 		return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
 	}
 
+	Result<> CMakeSystem::Install(const BuildResult& report, const fs::path& prefix)
+	{
+		const auto cmake = Which("cmake");
+		if (!cmake)
+		{
+			return Fail({ .message = "cmake not found on PATH", .code = "tool-not-found" });
+		}
+		std::vector<std::string> command{ cmake->string(), "--install", report.buildDirectory.string(), "--prefix", fs::absolute(prefix).string() };
+		if (!report.configuration.empty())
+		{
+			command.insert(command.end(), { "--config", report.configuration });
+		}
+		ANPCX_TRY(code, Run({ .arguments = command }));
+		if (code != 0)
+		{
+			return Fail("cmake --install failed", ErrorKind::Failed);
+		}
+		return {};
+	}
+
 	Result<fs::path> CMakeSystem::FindExecutable(const BuildResult& report, const std::string& target)
 	{
 		return anpcx::FindExecutable(report.buildDirectory, target, report.configuration);

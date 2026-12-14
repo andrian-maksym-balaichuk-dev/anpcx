@@ -31,6 +31,7 @@ namespace anpcx
 			descriptor.markers = Markers;
 			descriptor.generators = Generators;
 			descriptor.consumes = IntegrationKind::MachineFile;
+			descriptor.traits = { SystemTrait::GeneratedProject };
 			return descriptor;
 		}
 		/**
@@ -50,5 +51,13 @@ namespace anpcx
 		 * @copydoc SystemEntry::findExecutable
 		 */
 		[[nodiscard]] static Result<std::filesystem::path> FindExecutable(const BuildResult& report, const std::string& target);
+		/**
+		 * @copydoc SystemEntry::inspect
+		 */
+		static void Inspect(const std::filesystem::path& root, ProjectFacts& facts);
+		/**
+		 * @copydoc SystemEntry::install
+		 */
+		[[nodiscard]] static Result<> Install(const BuildResult& report, const std::filesystem::path& prefix);
 	};
 }

@@ -235,7 +235,7 @@ change the one list of dependencies that all environments share.
 | Single C and C++ files | yes |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; a `conanfile.py` is run on every build |
 | vcpkg (`vcpkg.json`, `anpcx.toml`) | `vcpkg.json` with CMake; `anpcx.toml` dependencies also with Meson and single files |
-| Meson (`meson.build`) | with Conan, vcpkg or no dependencies; build, run, test |
+| Meson (`meson.build`, or `anpcx.toml` with `--system meson`) | with Conan, vcpkg or no dependencies; build, run, test, install |
 | Make, Bazel, Xmake, Autotools, GN | detected only |
 | macOS, Linux, Windows | yes, on arm64 and x86-64; Windows with fewer guarantees |
 
