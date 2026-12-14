@@ -231,7 +231,7 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **PERF-01** (P0) — Recover no-op and sync performance.
   - Work: Profile 3.91→4.01 ms no-op and ~0.1 ms sync differences; reuse resolved environment/tool identities, avoid repeated PATH/project queries and unnecessary CMake fallback.
   - Accept: Interleaved no-op below prior 3.91 ms comparator under matched conditions; sync nonregressing; process and filesystem counts explain gains.
-  - Open: not started. Next action: profile the no-op against the pinned baseline.
+  - Open: not met. Against `4dac2cd`, 200 interleaved runs: the Conan no-op and unchanged `sync` are the same, a plain CMake no-op is 0.29 ms and startup 0.08 ms slower; neither process nor filesystem counts explain it ([BENCHMARKS.md](performance/BENCHMARKS.md)). Next action: repeat on an idle machine, then profile startup.
 
 - [x] **PERF-02** (P0) — Native TOML no-op path.
   - Work: Profile 12.20 ms recorded no-op; compare equivalent native and legacy projects, avoid rewriting generated files and invoking configure or extra processes unnecessarily.
