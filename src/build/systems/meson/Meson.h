@@ -26,6 +26,8 @@ namespace anpcx
 			descriptor.name = "Meson";
 			descriptor.support = { .linuxHost = SupportLevel::Partial, .macOS = SupportLevel::Partial, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
+			static constexpr std::array<std::string_view, 1> Settings{ "args" }; // for configure
+			descriptor.settings = Settings;
 			descriptor.markers = Markers;
 			descriptor.generators = Generators;
 			descriptor.consumes = IntegrationKind::MachineFile;

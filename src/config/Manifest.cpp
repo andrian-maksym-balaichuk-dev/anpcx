@@ -209,64 +209,71 @@ namespace anpcx
 			return {};
 		}
 
-		std::optional<std::string> Scalar(const toml::node& node)
+		// These values become arguments and lines of generated files.
+		bool IsSingleLine(const std::string_view text)
 		{
+			return text.find_first_of(std::string_view{ "\n\0", 2 }) == std::string_view::npos;
+		}
+
+		Result<ProviderSettings> ToSetting(const std::string_view key, const toml::node& node)
+		{
+			if (const auto* const table = node.as_table())
+			{
+				auto object = ProviderSettings::object();
+				for (const auto& [name, value] : *table)
+				{
+					ANPCX_TRY(setting, ToSetting(name.str(), value));
+					object[std::string{ name.str() }] = std::move(setting);
+				}
+				return object;
+			}
+			if (const auto* const list = node.as_array())
+			{
+				auto array = ProviderSettings::array();
+				for (const auto& entry : *list)
+				{
+					ANPCX_TRY(setting, ToSetting(key, entry));
+					array.push_back(std::move(setting));
+				}
+				return array;
+			}
 			if (const auto flag = node.value_exact<bool>())
 			{
-				return *flag ? "true" : "false";
+				return ProviderSettings(*flag);
 			}
 			if (const auto number = node.value_exact<std::int64_t>())
 			{
-				return std::to_string(*number);
+				return ProviderSettings(*number);
 			}
-			auto text = Text(node);
-			// These values become arguments and lines of generated files.
-			return (text && !text->contains('\n') && !text->contains('\0')) ? std::move(text) : std::nullopt;
-		}
-
-		Result<> Flatten(ProviderSettings& settings, const std::string& prefix, const toml::table& table)
-		{
-			for (const auto& [key, node] : table)
+			if (const auto text = Text(node); text && IsSingleLine(*text))
 			{
-				const auto name = prefix + std::string{ key.str() };
-				if (const auto* const nested = node.as_table())
-				{
-					ANPCX_CHECK(Flatten(settings, name + '.', *nested));
-					continue;
-				}
-				auto& values = settings[name];
-				const auto* const list = node.as_array();
-				if (list == nullptr)
-				{
-					const auto value = Scalar(node);
-					if (!value)
-					{
-						return Unsupported(name, node);
-					}
-					values.push_back(*value);
-					continue;
-				}
-				for (const auto& entry : *list)
-				{
-					const auto value = Scalar(entry);
-					if (!value)
-					{
-						return Unsupported(name, entry);
-					}
-					values.push_back(*value);
-				}
+				return ProviderSettings(*text);
 			}
-			return {};
+			return Unsupported(key, node);
 		}
 
 		Result<> ApplyProvider(Manifest& manifest, const std::string_view key, const toml::node& node)
 		{
-			const auto* const table = node.as_table();
-			if (table == nullptr)
+			if (node.as_table() == nullptr)
 			{
 				return FailAt(node, std::format("expected a section [providers.{}]", key));
 			}
-			return Flatten(manifest.providers[std::string{ key }], "", *table);
+			ANPCX_TRY(settings, ToSetting(key, node));
+			manifest.providers[std::string{ key }] = std::move(settings);
+			return {};
+		}
+
+		// [<category>.<id>]; which ids exist and what each takes is for the application to judge.
+		template <std::size_t Category> Result<> ApplyTool(Manifest& manifest, const std::string_view key, const toml::node& node)
+		{
+			const auto section = std::format("{}.{}", ToolCategories[Category], key);
+			if (node.as_table() == nullptr)
+			{
+				return FailAt(node, std::format("expected a section [{}]", section));
+			}
+			ANPCX_TRY(settings, ToSetting(key, node));
+			manifest.tools[section] = std::move(settings);
+			return {};
 		}
 
 		Result<> ApplyEnvironment(Manifest& manifest, const std::string_view name, const toml::node& node)
@@ -497,6 +504,10 @@ namespace anpcx
 			                           Section{ .name = "build", .apply = ApplyBuild },
 			                           Section{ .name = "toolchain", .apply = ApplyToolchain },
 			                           Section{ .name = "providers", .apply = ApplyProvider },
+			                           Section{ .name = ToolCategories[0], .apply = ApplyTool<0> },
+			                           Section{ .name = ToolCategories[1], .apply = ApplyTool<1> },
+			                           Section{ .name = ToolCategories[2], .apply = ApplyTool<2> },
+			                           Section{ .name = ToolCategories[3], .apply = ApplyTool<3> },
 			                           Section{ .name = "target", .apply = ApplyTarget },
 			                           Section{ .name = "environments", .apply = ApplyEnvironment } };
 
@@ -614,10 +625,10 @@ namespace anpcx
 			{
 				ANPCX_TRY(manifest, ReadManifest(block));
 				if (!manifest.targets.empty() || !manifest.sources.empty() || !manifest.include.empty() ||
-				    !manifest.environments.empty() || (manifest.buildOwner != BuildOwner::Unspecified) ||
+				    !manifest.environments.empty() || !manifest.tools.empty() || (manifest.buildOwner != BuildOwner::Unspecified) ||
 				    (manifest.dependencyOwner != DependencyOwner::Unspecified))
 				{
-					return Fail("script metadata: targets, sources, environments and ownership belong to anpcx.toml projects");
+					return Fail("script metadata: targets, sources, environments, tool tables and ownership belong to anpcx.toml projects");
 				}
 				return std::move(manifest);
 			}

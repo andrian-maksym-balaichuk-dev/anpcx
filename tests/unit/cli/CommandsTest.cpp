@@ -1,5 +1,6 @@
 #include <cli/Commands.h>
 #include <platform/Environment.h>
+#include <platform/FileSystem.h>
 
 #include <TestSupport.h>
 
@@ -60,6 +61,7 @@ TEST_F(Commands, GivenNoProjectWhenAskingForInformationThenItIsPrinted)
 
 	// Then
 	EXPECT_TRUE(help.contains("usage: anpcx"));
+	EXPECT_TRUE(help.contains("<name> is one of: conan vcpkg cmake meson")) << help;
 	EXPECT_TRUE(Succeeds({ "--help" }).contains("usage: anpcx"));
 	EXPECT_TRUE(version.starts_with("anpcx "));
 	EXPECT_TRUE(environment.contains("ANPCX_CACHE_DIR="));
@@ -131,7 +133,7 @@ TEST_F(Commands, GivenACMakeProjectWhenEditingDependenciesThenRefuses)
 
 	// Then
 	ASSERT_FALSE(outcome.result.has_value());
-	EXPECT_TRUE(outcome.result.error().message.contains("conanfile"));
+	EXPECT_TRUE(outcome.result.error().message.contains("own manifest"));
 }
 
 TEST_F(Commands, GivenDependenciesWhenSyncingLockingAndUpdatingThenConanIsDriven)
@@ -777,4 +779,85 @@ TEST_F(Commands, GivenTwoCompilersWhenSwitchingAndCleaningThenOnlyTheCurrentOneI
 	EXPECT_TRUE(kept.contains("configure skipped")) << kept;
 	Succeeds({ "clean", "--all" });
 	EXPECT_FALSE(fs::exists(".anpcx/build"));
+}
+
+TEST_F(Commands, GivenAProvidersNameWhenRunThenItsToolGetsEverythingAsWrittenAndNothingPrintsIt)
+{
+	// Given
+	const auto calls = Root() / "calls";
+
+	// When
+	const auto added = Succeeds({ "conan", "remote", "add", "company", "https://example.invalid", "--force" });
+	const auto login = Succeeds({ "conan", "remote", "login", "company", "user", "-p", "secret" });
+
+	// Then
+	const auto seen = anpcx::ReadFile(calls).value_or("");
+	EXPECT_TRUE(seen.contains("remote add company https://example.invalid --force")) << seen;
+	EXPECT_FALSE((added + login).contains("secret"));
+}
+
+TEST_F(Commands, GivenAToolsTableWhenItsNameIsRunOrTheProjectBuiltThenItGetsTheTable)
+{
+	// Given
+	CMakeApp("x", "message(STATUS \"seen $ENV{FROM_TABLE} ${FROM_ARGS}\")\n");
+	File(
+	    "anpcx.toml",
+	    "[project]\nname = \"x\"\n[systems.cmake]\nargs = [\"-DFROM_ARGS=argument\"]\n"
+	    "env = { FROM_TABLE = \"variable\" }\n");
+
+	// When
+	const auto built = Succeeds({ "build" });
+	File("anpcx.toml", "[project]\nname = \"x\"\n[generators.ninja]\nenv = { FROM_NINJA = \"mine\" }\n");
+	// A stand-in, only once the real one has built.
+	Tool("ninja", "echo \"ninja $* $FROM_NINJA\" > ninja.log\n");
+	Succeeds({ "ninja", "--version", "-j", "1" });
+	const auto log = anpcx::ReadFile("ninja.log").value_or("");
+	File("anpcx.toml", "[project]\nname = \"x\"\n[caches.ccache]\nargs = []\n");
+	const auto unknown = Execute({ "build" });
+	File("anpcx.toml", "[project]\nname = \"x\"\n[generators.scons]\n");
+	const auto absent = Execute({ "build" });
+	SetEnvironment("FROM_TABLE", std::nullopt);
+
+	// Then
+	EXPECT_TRUE(built.contains("seen variable argument")) << built;
+	EXPECT_EQ(log, "ninja --version -j 1 mine\n");
+	EXPECT_TRUE(unknown.result.error().message.contains("args"));
+	EXPECT_TRUE(absent.result.error().message.contains("scons"));
+}
+
+TEST_F(Commands, GivenATableForEveryCompilerWhenBuiltThenOnlyItsCompilersTableApplies)
+{
+	// Given
+	CMakeApp("x", "message(STATUS \"seen=$ENV{WHO_gcc}$ENV{WHO_clang}$ENV{WHO_appleclang}$ENV{WHO_msvc}$ENV{WHO_clangcl}=\")\n");
+	std::string manifest{ "[project]\nname = \"x\"\n" };
+	for (const auto* const id : { "gcc", "clang", "appleclang", "msvc", "clang-cl" })
+	{
+		auto variable = std::string{ id };
+		std::erase(variable, '-');
+		manifest += "[compilers." + std::string{ id } + "]\nenv = { WHO_" + variable + " = \"1\" }\n";
+	}
+	File("anpcx.toml", manifest);
+
+	// When
+	const auto built = Succeeds({ "build" });
+	for (const auto* const variable : { "WHO_gcc", "WHO_clang", "WHO_appleclang", "WHO_msvc", "WHO_clangcl" })
+	{
+		SetEnvironment(variable, std::nullopt);
+	}
+
+	// Then
+	EXPECT_TRUE(built.contains("seen=1=")) << built;
+}
+
+TEST_F(Commands, GivenAProvidersEnvWhenItsToolIsRunThenTheToolSeesIt)
+{
+	// Given
+	File("anpcx.toml", "[project]\nname = \"x\"\n[providers.conan]\nenv = { FROM_PROVIDER = \"seen\" }\n");
+	Tool("conan", "echo \"$FROM_PROVIDER $*\" > conan.log\n");
+
+	// When
+	Succeeds({ "conan", "remote", "list" });
+
+	// Then
+	EXPECT_EQ(anpcx::ReadFile("conan.log").value_or(""), "seen remote list\n");
 }

@@ -1,6 +1,8 @@
 #include <cli/Commands.h>
+
 #include <cli/Report.h>
 #include <cli/ToolCommands.h>
+#include <cli/Tools.h>
 
 #include <application/BuildService.h>
 #include <application/InspectService.h>
@@ -98,6 +100,7 @@ usage: anpcx <command> [options]
   self <action>          version, update (--check, --version <v>), rollback
   clean                  remove Anpcx build directories
   cache stats | clean    show or clear caches
+  <name> ...             a tool's own command, with env of its table in anpcx.toml; names are below
   doctor | env           show tools and environment
 
 options:
@@ -110,7 +113,7 @@ options:
   --compiler <spec>      clang, clang@21, gcc@15.1 or the path of a C++ compiler, for this command
   --mode legacy|native   build with the project's own build files, or natively from anpcx.toml
   --provider <name>      package manager (see `anpcx support`), or none: leave them to the build
-  --system <name>        cmake or meson
+  --system <name>        build system (see `anpcx support`)
   --generator <name>     CMake generator
   -D<VAR=value>          pass a definition to CMake
   -j <n>                 parallel jobs
@@ -375,7 +378,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
 			}
 			ANPCX_CHECK(ClearCache());
-			std::println("cleared {} (ccache and Conan caches are left to their own tools)", CacheRoot().string());
+			std::println("cleared {} (the caches of the tools themselves are left to them)", CacheRoot().string());
 			return 0;
 		}
 
@@ -397,7 +400,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			ANPCX_TRY(project, InvocationProject(options));
 			if (project.dependencies != DependencyOwner::Anpcx)
 			{
-				return Fail("this project declares dependencies itself; edit its conanfile or vcpkg.json instead");
+				return Fail("this project declares dependencies itself; edit its own manifest instead");
 			}
 			const auto edit = [&](const std::string& before) -> Result<std::string> {
 				auto text = before;
@@ -741,6 +744,54 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		// `anpcx <component> ...` is that tool's own command, with what anpcx.toml says about running it.
+		Result<int> RunTool(const std::string_view name, const Options& options)
+		{
+			const auto& components = DefaultComponents();
+			const auto tool = FindTool(components, name);
+			if (!tool)
+			{
+				return Fail("unknown command " + std::string{ name } + " (see `anpcx --help`)", ErrorKind::Usage);
+			}
+			// The tool also runs outside a project; a broken anpcx.toml is still reported.
+			const auto project = FindProject(components, fs::current_path(), options.build.mode);
+			if (!project && fs::exists(fs::current_path() / "anpcx.toml"))
+			{
+				return std::unexpected{ project.error() };
+			}
+			const auto manifest = project ? project->manifest.value_or(Manifest{}) : Manifest{};
+			const auto table = [](const std::map<std::string, ProviderSettings>& tables, const std::string& key) {
+				const auto found = tables.find(key);
+				return (found == tables.end()) ? ProviderSettings::object() : found->second;
+			};
+			std::fflush(stdout); // NOLINT(cert-err33-c): nothing to do if stdout is gone
+			// A provider's tool may need more than its environment, such as a lock.
+			if (const auto* const provider = FindById(components.providers, name); (provider != nullptr) && (provider->tool != nullptr))
+			{
+				ANPCX_TRY(code, provider->tool(table(manifest.providers, std::string{ name }), options.passthrough));
+				return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
+			}
+			const auto program = Which(tool->executable);
+			if (!program)
+			{
+				return Fail(std::string{ tool->executable } + " is not found on PATH");
+			}
+			std::vector<std::string> command{ program->string() };
+			command.insert(command.end(), options.passthrough.begin(), options.passthrough.end());
+			const auto variables =
+			    table(manifest.tools, std::string{ tool->category } + "." + std::string{ name }).value("env", ProviderSettings::object());
+			Environment environment;
+			for (const auto& [key, value] : variables.items())
+			{
+				if (value.is_string())
+				{
+					environment.emplace(key, value.template get<std::string>());
+				}
+			}
+			ANPCX_TRY(code, Run({ .arguments = command, .environment = environment }));
+			return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
+		}
+
 		// A command that needs no other argument than the command line.
 		template <Result<int> (*Command)(const Options&)> Result<int> Forward(const Options& options, CliCommand /*command*/)
 		{
@@ -867,13 +918,21 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			return {};
 		}
+
+		void PrintHelp()
+		{
+			std::print("{}", Help);
+			std::string names;
+			for (const auto& tool : Tools(DefaultComponents())) { names.append(" ").append(tool.id); }
+			std::println("\n<name> is one of:{}", names);
+		}
 	}
 
 	Result<int> RunCommand(Options options)
 	{
 		if (options.words.empty() || (options.words.front() == "help"))
 		{
-			std::print("{}", Help);
+			PrintHelp();
 			return 0;
 		}
 		const auto name = options.words.front();
@@ -923,6 +982,6 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return entry.handler(options, entry.command);
 			}
 		}
-		return Fail("unknown command " + name + " (see `anpcx --help`)", ErrorKind::Usage);
+		return RunTool(name, options);
 	}
 }

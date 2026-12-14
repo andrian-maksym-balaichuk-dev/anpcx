@@ -78,6 +78,18 @@ namespace anpcx
 			return chosen.empty() ? fs::path{} : project.root / chosen;
 		}
 
+		// The file the selected preset names, for a provider to include in its own toolchain.
+		fs::path PresetFile(const Project& project, const BuildOptions& options, const std::optional<ResolvedPreset>& preset)
+		{
+			if (!preset || !preset->toolchain || preset->toolchain->contains("${") || !UserToolchain(project, options).empty())
+			{
+				return {};
+			}
+			const auto file = project.root / *preset->toolchain;
+			std::error_code error;
+			return fs::is_regular_file(file, error) ? file : fs::path{};
+		}
+
 		constexpr std::size_t IdentityLength{ 8 };
 
 		constexpr std::string_view GeneratorFile{ "anpcx-generator" };
@@ -257,6 +269,7 @@ namespace anpcx
 				arguments.insert(arguments.end(), { "-G", options.components.generator });
 			}
 			AppendDefinitions(arguments, session, dependencies);
+			arguments.insert(arguments.end(), options.systemArguments.begin(), options.systemArguments.end());
 			return arguments;
 		}
 
@@ -606,6 +619,7 @@ namespace anpcx
 			                .buildDirectory = BuildDirectory(project, options, options.components.generator),
 			                .lockfile = project.root / "anpcx.lock",
 			                .integration = ToolchainRequest{ .user = UserToolchain(project, options),
+			                                                 .presetFile = PresetFile(project, options, preset),
 			                                                 .preset = options.preset,
 			                                                 .presets = PresetToolchains(project, options, preset),
 			                                                 .definitions = options.definitions },

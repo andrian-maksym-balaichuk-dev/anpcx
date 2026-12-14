@@ -44,6 +44,8 @@ namespace anpcx
 			descriptor.name = "CMake";
 			descriptor.support = { .linuxHost = SupportLevel::Full, .macOS = SupportLevel::Full, .windows = SupportLevel::Partial };
 			descriptor.executables = Executables;
+			static constexpr std::array<std::string_view, 1> Settings{ "args" }; // for configure
+			descriptor.settings = Settings;
 			descriptor.markers = Markers;
 			descriptor.generators = Generators;
 			descriptor.generatorVariable = "CMAKE_GENERATOR";

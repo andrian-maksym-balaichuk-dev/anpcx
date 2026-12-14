@@ -41,7 +41,7 @@ namespace
 		[[nodiscard]] anpcx::PrepareRequest Request(const std::string& version = "*") const
 		{
 			return { .source = anpcx::DeclaredRequirements{ { { .name = "demo", .version = version } } },
-				     .settings = { { "triplet", { "x64-test" } } },
+				     .settings = { { "triplet", "x64-test" } },
 				     .root = Root(),
 				     .directory = Root() / "state",
 				     .lockfile = Root() / "anpcx.lock" };
@@ -100,7 +100,7 @@ TEST_F(Vcpkg, GivenWhatVcpkgCannotDoWhenBuiltThenSaysSo)
 
 	// Then
 	EXPECT_TRUE(absent.error().message.contains("VCPKG_ROOT"));
-	EXPECT_EQ(offline.error().kind, anpcx::ErrorKind::NotImplemented);
+	EXPECT_FALSE(offline.has_value());
 	EXPECT_EQ(unknown.error().kind, anpcx::ErrorKind::Usage);
 	EXPECT_FALSE(conan.has_value());
 	EXPECT_FALSE(system.has_value());
@@ -359,7 +359,7 @@ TEST_F(Declared, GivenSettingsWhenPreparedThenVcpkgGetsThem)
 {
 	// Given
 	auto request = Request();
-	request.settings["host-triplet"] = { "arm64-test" };
+	request.settings["host-triplet"] = "arm64-test";
 	request.settings["overlay-ports"] = { "ports", "more" };
 
 	// When
@@ -367,9 +367,9 @@ TEST_F(Declared, GivenSettingsWhenPreparedThenVcpkgGetsThem)
 	const auto calls = Calls();
 	request.settings["triplets"] = { "typo" };
 	const auto unknown = anpcx::VcpkgProvider::Prepare(request);
-	request.settings = { { "triplet", { "../x" } } };
+	request.settings = { { "triplet", "../x" } };
 	const auto path = anpcx::VcpkgProvider::Prepare(request);
-	request.settings = {};
+	request.settings = anpcx::ProviderSettings::object();
 	request.integration = anpcx::ToolchainRequest{ .user = "x/vcpkg.cmake" };
 	const auto own = anpcx::VcpkgProvider::Prepare(request);
 
@@ -525,4 +525,120 @@ TEST(VcpkgUsage, GivenAHeaderOnlyPortWhenParsedThenItsVariableNamesTheHeaders)
 	EXPECT_EQ(targets.front().target, "anpcx-Stb");
 	EXPECT_EQ(targets.front().includeVariable, "Stb_INCLUDE_DIR");
 	EXPECT_TRUE(anpcx::ParseVcpkgUsage("find_package(X)\ntarget_include_directories(m PRIVATE ${a;b})\n").empty());
+}
+
+TEST_F(Declared, GivenPortSettingsWhenPreparedThenTheManifestCarriesThemAndLockedNoticesAChange)
+{
+	// Given
+	auto request = Request();
+	request.settings["ports"]["demo"] = { { "features", { "extra" } }, { "default-features", false } };
+	request.settings["overrides"] = { { { "name", "deep" }, { "version", "2.0" } } };
+
+	// When
+	const auto environment = anpcx::VcpkgProvider::Prepare(request);
+	const auto manifest = anpcx::ReadFile(Root() / "state/deps/vcpkg/x64-test/vcpkg.json").value_or("");
+	request.lockPolicy = anpcx::LockPolicy::Locked;
+	const auto same = anpcx::VcpkgProvider::Prepare(request);
+	request.settings["ports"]["demo"]["features"] = { "other" };
+	const auto changed = anpcx::VcpkgProvider::Prepare(request);
+	request.settings["ports"] = { { "absent", { { "host", true } } } };
+	const auto unknown = anpcx::VcpkgProvider::Prepare(request);
+
+	// Then
+	ASSERT_TRUE(environment.has_value()) << environment.error().message;
+	EXPECT_TRUE(manifest.contains("\"extra\"") && manifest.contains("\"default-features\": false")) << manifest;
+	EXPECT_TRUE(manifest.contains("\"2.0\""));
+	EXPECT_TRUE(same.has_value());
+	ASSERT_FALSE(changed.has_value());
+	EXPECT_TRUE(changed.error().message.contains("changed"));
+	EXPECT_TRUE(unknown.error().message.contains("absent"));
+}
+
+TEST_F(Declared, GivenANativeProjectWhenOfflineThenInstallsItselfAndTurnsCMakesRunOffUntilOnline)
+{
+	// Given
+	auto request = Request();
+	request.source = anpcx::NativeManifest{ File("vcpkg.json", "{}") };
+	request.buildDirectory = Root() / "build";
+	request.network = anpcx::NetworkPolicy::Offline;
+
+	// When
+	const auto offline = anpcx::VcpkgProvider::Prepare(request);
+	const auto calls = Calls();
+	File("build/CMakeCache.txt", "ANPCX_VCPKG_OFFLINE:UNINITIALIZED=ON\nVCPKG_MANIFEST_FEATURES:STRING=tools;gui\n");
+	request.network = anpcx::NetworkPolicy::Online;
+	const auto online = anpcx::VcpkgProvider::Prepare(request);
+	request.reuse = anpcx::ReusePolicy::Refresh;
+	const auto refreshed = anpcx::VcpkgProvider::Prepare(request);
+
+	// Then
+	ASSERT_TRUE(offline.has_value()) << offline.error().message;
+	EXPECT_TRUE(calls.contains("--no-downloads") && calls.contains("--only-binarycaching")) << calls;
+	EXPECT_TRUE(std::ranges::contains(Definitions(*offline), "VCPKG_MANIFEST_INSTALL=OFF"));
+	ASSERT_TRUE(online.has_value() && refreshed.has_value());
+	EXPECT_TRUE(std::ranges::contains(Definitions(*online), "VCPKG_MANIFEST_INSTALL=ON"));
+	EXPECT_TRUE(Calls().contains("--x-feature=tools") && Calls().contains("--x-feature=gui"));
+}
+
+TEST_F(Declared, GivenAHandFormattedManifestWhenUpdatedThenOnlyItsBaselineChanges)
+{
+	// Given
+	const std::string before = "{\n    \"dependencies\": [ \"demo\" ],\n\n    \"builtin-baseline\": \"old\"\n}\n";
+	auto request = Request();
+	request.source = anpcx::NativeManifest{ File("vcpkg.json", before) };
+
+	// When
+	const auto kept = anpcx::VcpkgProvider::Lock({ .prepare = request });
+	const auto unchanged = anpcx::ReadFile(Root() / "vcpkg.json");
+	const auto updated = anpcx::VcpkgProvider::Lock({ .prepare = request, .pins = anpcx::PinPolicy::Resolve });
+	const auto after = anpcx::ReadFile(Root() / "vcpkg.json");
+	SetEnvironment("FAKE_FAIL", "1");
+	const auto failed = anpcx::VcpkgProvider::Lock({ .prepare = request, .pins = anpcx::PinPolicy::Resolve });
+
+	// Then
+	ASSERT_TRUE(kept.has_value() && updated.has_value());
+	EXPECT_EQ(unchanged, before);
+	auto expected = before;
+	expected.replace(expected.find("old"), 3, "first");
+	EXPECT_EQ(after, expected);
+	EXPECT_FALSE(failed.has_value());
+	EXPECT_EQ(anpcx::ReadFile(Root() / "vcpkg.json"), expected);
+}
+
+TEST_F(Declared, GivenADisabledDefaultRegistryWhenUpdatedThenNoPublicBaselineIsAdded)
+{
+	// Given
+	const std::string manifest = "{ \"dependencies\": [ \"demo\" ] }\n";
+	const std::string configuration =
+	    "{ \"default-registry\": null, \"registries\": [ { \"kind\": \"git\", \"baseline\": \"abc\" } ] }\n";
+	auto request = Request();
+	request.source = anpcx::NativeManifest{ File("vcpkg.json", manifest) };
+	File("vcpkg-configuration.json", configuration);
+
+	// When
+	const auto updated = anpcx::VcpkgProvider::Lock({ .prepare = request, .pins = anpcx::PinPolicy::Resolve });
+
+	// Then
+	ASSERT_TRUE(updated.has_value()) << updated.error().message;
+	EXPECT_EQ(updated->value_or(anpcx::LockResult{}).lockfile, Root() / "vcpkg-configuration.json");
+	EXPECT_EQ(anpcx::ReadFile(Root() / "vcpkg.json"), manifest);
+	EXPECT_EQ(anpcx::ReadFile(Root() / "vcpkg-configuration.json"), configuration);
+}
+
+TEST_F(Declared, GivenSettingsOfTheWrongShapeWhenPreparedThenRefuses)
+{
+	for (const auto* const text : { R"({"ports": 1})", R"({"ports": {"demo": {"host": "yes"}}})",
+	                                R"({"ports": {"demo": 1}})", R"({"default-registry": {"kind": "git"}})",
+	                                R"({"overlay-ports": [1]})", R"({"env": "x"})", R"({"env": {"A": 1}})" })
+	{
+		// Given
+		auto request = Request();
+		request.settings = anpcx::ProviderSettings::parse(text);
+
+		// When
+		const auto environment = anpcx::VcpkgProvider::Prepare(request);
+
+		// Then
+		EXPECT_FALSE(environment.has_value()) << text;
+	}
 }

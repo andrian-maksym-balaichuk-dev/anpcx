@@ -59,6 +59,7 @@ namespace anpcx
 		std::string_view name;
 		std::span<const std::string_view> executables; /**< external programs it runs */
 		std::span<const std::string_view> markers;     /**< project files that select it */
+		std::span<const std::string_view> settings;    /**< keys of its anpcx.toml table; `env` is every component's */
 		HostSupport support;
 	};
 }

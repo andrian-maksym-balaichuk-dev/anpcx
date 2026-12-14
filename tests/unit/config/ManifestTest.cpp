@@ -84,7 +84,6 @@ INSTANTIATE_TEST_SUITE_P(
         "[build]\nconfiguration = \"fast\"\n",
         "[build]\ngenerator = \"\"\n",
         "[project]\nname = \"x\"\n[providers]\nconan = 1\n",
-        "[project]\nname = \"x\"\n[providers.conan]\na = 1.5\n",
         "[project]\nname = \"x\"\n[providers.conan]\na = [1979-05-27]\n",
         "[project]\nname = \"x\"\n[providers.conan]\na = \"1\\n2\"\n"));
 
@@ -217,9 +216,9 @@ TEST(Manifest, GivenSelectionsAndProviderTablesWhenParsedThenTheyAreKept)
 	EXPECT_EQ(manifest->system, "cmake");
 	EXPECT_EQ(manifest->generator, "Unix Makefiles");
 	EXPECT_EQ(manifest->buildType, anpcx::BuildType::RelWithDebInfo);
-	EXPECT_EQ(manifest->providers.at("vcpkg").at("overlay-ports"), (std::vector<std::string>{ "C:\\ports", "b" }));
-	EXPECT_EQ(manifest->providers.at("conan").at("options.boost/*:shared"), std::vector<std::string>{ "false" });
-	EXPECT_EQ(manifest->providers.at("conan").at("conf.tools.build:jobs"), std::vector<std::string>{ "8" });
+	EXPECT_EQ(manifest->providers.at("vcpkg").at("overlay-ports"), (anpcx::ProviderSettings{ "C:\\ports", "b" }));
+	EXPECT_EQ(manifest->providers.at("conan").at("options").at("boost/*:shared"), anpcx::ProviderSettings(false));
+	EXPECT_EQ(manifest->providers.at("conan").at("conf").at("tools.build:jobs"), anpcx::ProviderSettings(8));
 }
 
 TEST(Manifest, GivenAnErrorWhenParsedThenItsLineIsNamed)

@@ -6,6 +6,7 @@
 
 #include <concepts>
 #include <optional>
+#include <span>
 
 namespace anpcx
 {
@@ -73,6 +74,14 @@ namespace anpcx
 		 * @return Whether it did.
 		 */
 		bool (*ownsLockfile)(std::string_view text){ nullptr };
+		/**
+		 * @brief Runs the package manager's own command, `anpcx <id> ...`; null when it has no program.
+		 *
+		 * @param settings The provider's table in anpcx.toml; its `env` applies here as to everything anpcx runs.
+		 * @param arguments Passed on as written.
+		 * @return The tool's exit code.
+		 */
+		Result<int> (*tool)(const ProviderSettings& settings, std::span<const std::string> arguments){ nullptr };
 	};
 
 	/**
@@ -128,6 +137,12 @@ namespace anpcx
 		if constexpr (requires(std::string_view text) { T::OwnsLockfile(text); })
 		{
 			entry.ownsLockfile = &T::OwnsLockfile;
+		}
+		if constexpr (requires(const ProviderSettings& settings, std::span<const std::string> arguments) {
+			              T::Tool(settings, arguments);
+		              })
+		{
+			entry.tool = &T::Tool;
 		}
 		if constexpr (GraphProvider<T>)
 		{

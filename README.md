@@ -76,6 +76,7 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 | `self version\|update\|rollback` | `update` needs a build with a release key; releases are not published yet |
 | `profile build` | time per phase, slowest steps, cache hits, peak memory |
 | `cache stats` / `cache clean`, `doctor`, `env` | housekeeping |
+| `<name> ...` | the tool of that component, everything after its name as written, with the `env` of its table in `anpcx.toml`: `anpcx conan remote login`, `anpcx vcpkg search fmt`, `anpcx cmake --version`. `anpcx --help` lists the names |
 
 With vcpkg, `tree` and `why` install first, because vcpkg reports only what it installed.
 
@@ -109,6 +110,12 @@ triplet = "x64-linux"
 host-triplet = "x64-linux"
 overlay-ports = ["ports"]
 overlay-triplets = ["triplets"]
+ports.fmt = { features = [], default-features = false }   # also host, platform
+overrides = [{ name = "zlib", version = "1.3.1" }]
+default-registry = { kind = "git", repository = "https://example.com/registry", baseline = "<commit>" }
+registries = []             # as in vcpkg-configuration.json
+args = ["--clean-after-build"]
+env = { VCPKG_MAX_CONCURRENCY = "4" }
 
 [providers.conan]           # all optional
 profile-host = "default"    # a name, or a file of the project
@@ -118,11 +125,30 @@ remotes = ["conancenter"]   # ones that `conan remote add` made known
 settings."compiler.cppstd" = 23
 options."spdlog/*:header_only" = true
 conf."tools.build:jobs" = 4
+args = ["--envs-generation=false"]
+env = { CONAN_LOG_LEVEL = "status" }
+profile-inputs = ["env:CI"]  # what a templated profile reads; without it such a profile is never reused
+conflict-attempts = 64       # how often to ask Conan again when requirements clash
+
+[systems.cmake]             # build systems, generators, caches and compilers have tables too
+args = ["--warn-uninitialized"]   # build systems only: added to the configure step
+env = { CMAKE_EXPORT_COMPILE_COMMANDS = "ON" }
+
+[compilers.clang]           # used when the build compiles with it
+env = { CCC_OVERRIDE_OPTIONS = "" }
 ```
+
+Each table belongs to one component: `[providers.<name>]`, `[systems.<name>]`, `[generators.<name>]`,
+`[caches.<name>]`, `[compilers.<name>]`, with the names `anpcx --help` lists. A component takes `env` and the
+settings it declares itself; a table of one that the build does not use changes nothing. anpcx asks the compiler
+once which one it is. These tables apply to project builds, not to single files.
 
 The command line and `CMAKE_GENERATOR` win over `[build]` and `[package]`. The file may also stand beside a
 `CMakeLists.txt` or `meson.build`; that project's own manifest then still lists the dependencies. Unknown settings are
-errors. Do not write passwords in it: log in with `conan remote login`.
+errors. `args` and `env` work the same for every provider. anpcx checks only the keys and what it must decide itself; Conan
+and vcpkg judge the values. Do not write passwords in it: log in with `anpcx conan remote login`. An argument that would undo `--locked`,
+`--offline` or the choice of triplet is refused. `args` also reach a `vcpkg.json` project; `env`, `ports`,
+`overrides` and registries are for `anpcx.toml` dependencies.
 
 `anpcx init` in a directory of sources without build files moves nothing: it lists them in `sources` and the
 directories their `#include` lines need in `include`. It leaves out hidden, build, test, example and third-party
@@ -188,7 +214,7 @@ change the one list of dependencies that all environments share.
 | `anpcx.toml` projects | yes: executables and libraries, tests of executables |
 | Single C and C++ files | yes |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; `conanfile.py` is not covered by tests |
-| vcpkg (`vcpkg.json`, `anpcx.toml`) | with CMake only; `vcpkg.json` projects have no `--offline` or `--refresh` |
+| vcpkg (`vcpkg.json`, `anpcx.toml`) | with CMake only |
 | Meson (`meson.build`) | with Conan or no dependencies; build, run, test |
 | Make, Bazel, Xmake, Autotools, GN | detected only |
 | macOS, Linux, Windows | yes, on arm64 and x86-64; Windows with fewer guarantees |
@@ -208,12 +234,15 @@ change the one list of dependencies that all environments share.
 - **`--build-dir`:** your directory is built as it is and never wiped.
 - **Windows:** when no compiler is on `PATH`, anpcx finds Visual Studio and the Windows SDK itself, so it works
   outside a developer prompt. Batch files are never run as tools.
+- **Compiler and Conan:** without `profile-host`, a compiler of another family than the one Conan's default profile
+  names is an error, because the packages would have another ABI. Another major version is only noted.
 - **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build` and a conanfile over
   `vcpkg.json`. A vcpkg toolchain you pass yourself, by `-D`, environment or preset, is left as it is.
   A manifest that cannot be used (vcpkg missing, or vcpkg with Meson) is an error; `--provider none`
   leaves dependencies to the build, and then `--offline`, `--locked` and `--refresh` are refused, as they
   are for a `--build-dir` anpcx did not configure.
-- **Presets:** `inherits` and `include` are followed, source, preset name and environment macros are expanded; build presets are not read. When the build type of a
+- **Presets:** `inherits` and `include` are followed, source, preset name and environment macros are expanded; build presets are not read. A
+  toolchain file the preset names is included by the provider's, so both apply. When the build type of a
   preset cannot be read or has no provider equivalent, pass `--debug` or `--release`.
 - **Resolution:** `--resolution`, or `resolution` in `[package]`, says how far anpcx may go to make dependencies fit.
   `compatible` (default) may take an older release of a package that has no version. `newest` never does, and reports
@@ -221,10 +250,12 @@ change the one list of dependencies that all environments share.
   such clash, so there `compatible` and `newest` behave alike. A version you give is never changed, and each package
   can have its own: `anpcx add fmt@11.0.2`.
 - **Lock modes:** `--locked` fails rather than change `anpcx.lock`; `--offline` contacts no Conan
-  remote, and takes vcpkg packages from the local binary cache only; `--frozen` is both.
+  remote, and takes vcpkg packages from the local binary cache only; `--frozen` is both. CMake's own vcpkg run cannot
+  be restricted, so for a `vcpkg.json` project anpcx installs first and turns that run off.
 - **vcpkg versions:** vcpkg has no lockfile. For `anpcx.toml`, `anpcx.lock` holds the baseline, which fixes every port;
   `update` moves it to the commit your vcpkg checkout is at, so `git pull` there first. A `vcpkg.json` project is pinned
-  by the baseline in its own files: `lock` adds a missing one and `update` moves it, both through vcpkg itself.
+  by the baseline in its own files: `lock` adds a missing one and `update` moves it. vcpkg works out the value on a
+  copy, and only that value changes in your file.
 - **Trust:** `build`, `run`, `test`, `sync` and `lock` execute code from the project and from Conan
   recipes. There is no sandbox. Only `inspect` is read-only.
 

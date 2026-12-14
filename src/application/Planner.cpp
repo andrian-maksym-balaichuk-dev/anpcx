@@ -259,12 +259,11 @@ namespace anpcx
 		}
 
 		// What the user demands of a build must hold however the provider was chosen.
-		Result<> CheckPolicies(const ProviderEntry& provider, const BuildPolicies& policies, const bool isNative)
+		Result<> CheckPolicies(const ProviderEntry& provider, const BuildPolicies& policies)
 		{
 			const auto& traits = provider.descriptor.traits;
-			const auto isInBuild = isNative && traits.Has(ProviderTrait::NativeInBuild);
 			std::string_view refused;
-			if ((policies.network == NetworkPolicy::Offline) && (isInBuild || !traits.Has(ProviderTrait::Offline)))
+			if ((policies.network == NetworkPolicy::Offline) && !traits.Has(ProviderTrait::Offline))
 			{
 				refused = "--offline";
 			}
@@ -272,7 +271,7 @@ namespace anpcx
 			{
 				refused = "--locked";
 			}
-			if ((policies.reuse == ReusePolicy::Refresh) && (isInBuild || !traits.Has(ProviderTrait::Refresh)))
+			if ((policies.reuse == ReusePolicy::Refresh) && !traits.Has(ProviderTrait::Refresh))
 			{
 				refused = "--refresh";
 			}
@@ -280,10 +279,7 @@ namespace anpcx
 			{
 				return {};
 			}
-			return Fail(
-			    std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name } +
-			        (isInBuild ? ", which installs while the project configures" : ""),
-			    ErrorKind::NotImplemented);
+			return Fail(std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name }, ErrorKind::NotImplemented);
 		}
 
 		// Registration order is the documented preference; the other candidates are named.
@@ -378,7 +374,7 @@ namespace anpcx
 			const auto consumes = plan.system->descriptor.consumes;
 			if (descriptor.produces.Has(consumes))
 			{
-				ANPCX_CHECK(CheckPolicies(*provider, options.policies, project.dependencies == DependencyOwner::Provider));
+				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
 				plan.provider = provider;
 				return {};
 			}
@@ -401,9 +397,48 @@ namespace anpcx
 
 	namespace
 	{
+		// Every component's table takes `env`, plus the keys it declares; each of those is an array of strings.
+		template <class Entry>
+		Result<>
+		CheckToolTable(const std::span<const Entry> entries, const std::string_view category, const std::string_view id, const ProviderSettings& settings)
+		{
+			const auto* const entry = FindById(entries, id);
+			if (entry == nullptr)
+			{
+				return Fail(std::format("anpcx.toml: [{}.{}] is not one of {}", category, id, Choices(entries, [](const auto&) {
+					                        return true;
+				                        })));
+			}
+			const auto isText = [](const auto& item) { return item.is_string(); };
+			for (const auto& [key, value] : settings.items())
+			{
+				const auto isEnvironment = key == "env";
+				if (!isEnvironment && !std::ranges::contains(entry->descriptor.settings, key))
+				{
+					return Fail(std::format("anpcx.toml: [{}.{}] has no setting '{}'", category, id, key));
+				}
+				if ((isEnvironment ? !value.is_object() : !value.is_array()) || !std::ranges::all_of(value, isText))
+				{
+					return Fail(std::format("anpcx.toml: [{}.{}] {} takes strings", category, id, key));
+				}
+			}
+			return {};
+		}
+
 		// A setting for a provider that does not exist would be ignored silently.
 		Result<> CheckProviderTables(const Components& components, const Manifest& manifest)
 		{
+			for (const auto& [section, settings] : manifest.tools)
+			{
+				const std::string_view name{ section };
+				const auto category = name.substr(0, name.find('.'));
+				const auto id = name.substr(name.find('.') + 1);
+				ANPCX_CHECK(
+				    (category == "systems")        ? CheckToolTable(components.systems, category, id, settings) :
+				        (category == "generators") ? CheckToolTable(components.generators, category, id, settings) :
+				        (category == "caches")     ? CheckToolTable(components.caches, category, id, settings) :
+				                                     CheckToolTable(components.compilers, category, id, settings));
+			}
 			for (const auto& [id, settings] : manifest.providers)
 			{
 				if (FindById(components.providers, id) == nullptr)
@@ -715,6 +750,10 @@ namespace anpcx
 				}
 			};
 			add("mode", (project.IsGenerated() && !project.markers.empty()) ? "native" : "");
+			if (project.manifest)
+			{
+				for (const auto& [section, settings] : project.manifest->tools) { add(section, settings.dump()); }
+			}
 			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
 			{
 				const auto named = GetEnvironment(variable);
@@ -743,10 +782,7 @@ namespace anpcx
 			if (const auto own = project.manifest->providers.find(std::string{ descriptor.id.value });
 			    own != project.manifest->providers.end())
 			{
-				for (const auto& [key, values] : own->second)
-				{
-					for (const auto& value : values) { add(key, value); }
-				}
+				add("providers", own->second.dump());
 			}
 			return identity;
 		}
@@ -875,6 +911,61 @@ namespace anpcx
 		}
 	}
 
+	namespace
+	{
+		// Puts [<category>.<id>] env in this process's environment, so that every tool anpcx starts sees it.
+		void ApplyToolTable(const Manifest& manifest, const std::string_view category, const std::string_view id, BuildOptions* const options)
+		{
+			const auto found = manifest.tools.find(std::format("{}.{}", category, id));
+			if (found == manifest.tools.end())
+			{
+				return;
+			}
+			const auto variables = found->second.value("env", ProviderSettings::object());
+			for (const auto& [name, value] : variables.items())
+			{
+				SetEnvironment(name, value.template get<std::string>());
+			}
+			if (options != nullptr)
+			{
+				for (const auto& argument : found->second.value("args", ProviderSettings::array()))
+				{
+					options->systemArguments.push_back(argument.template get<std::string>());
+				}
+			}
+		}
+
+		// The tables of what this build uses.
+		void ApplyToolTables(const Components& components, const Manifest& manifest, BuildPlan& plan)
+		{
+			ApplyToolTable(manifest, "systems", plan.system->descriptor.id.value, &plan.options);
+			if (const auto* const generator = std::get_if<RegisteredGenerator>(&plan.generator))
+			{
+				for (const auto& entry : components.generators)
+				{
+					if (entry.descriptor.name == generator->name)
+					{
+						ApplyToolTable(manifest, "generators", entry.descriptor.id.value, nullptr);
+					}
+				}
+			}
+			if (plan.cache.entry != nullptr)
+			{
+				ApplyToolTable(manifest, "caches", plan.cache.entry->descriptor.id.value, nullptr);
+			}
+			// Names are shared (`c++`, `clang++`), so the compiler is asked which it is, only when a table needs that.
+			const auto isForCompiler = [](const auto& table) { return table.first.starts_with("compilers."); };
+			if (std::ranges::any_of(manifest.tools, isForCompiler))
+			{
+				// One that cannot be told is reported by the build itself.
+				if (const auto selected = FindCompiler(components, "main.cpp"))
+				{
+					ApplyToolTable(manifest, "compilers", selected->entry->descriptor.id.value, nullptr);
+				}
+			}
+		}
+	}
+
 	Result<BuildPlan> MakePlan(const Components& components, const Project& project, const BuildOptions& options)
 	{
 		ANPCX_TRY(plan, Resolve(components, project, options));
@@ -888,6 +979,10 @@ namespace anpcx
 		plan.generator = SelectGenerator(components, *plan.system, plan.options, options.isExplaining ? &reason : nullptr);
 		const auto manifestCache = project.manifest ? project.manifest->cache : CachePolicy::Use;
 		plan.cache = SelectCache(components, manifestCache, options);
+		if (project.manifest)
+		{
+			ApplyToolTables(components, *project.manifest, plan);
+		}
 		if (options.isExplaining)
 		{
 			RecordTools(manifestCache, std::move(reason), plan);
@@ -933,7 +1028,7 @@ namespace anpcx
 			// Without packages the provider is not asked, so only a named one is held to the policies.
 			if (!source.packages.empty() || !metadata.dependencies.empty() || !id.empty())
 			{
-				ANPCX_CHECK(CheckPolicies(*provider, options.policies, false));
+				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
 			}
 		}
 		ANPCX_TRY(compiler, FindCompiler(components, source.file));

@@ -2,6 +2,7 @@
 
 #include <core/Hash.h>
 #include <core/Text.h>
+#include <package/Settings.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Host.h>
@@ -26,33 +27,56 @@ namespace anpcx
 
 		constexpr std::string_view ToolchainName{ "vcpkg.cmake" };
 		constexpr std::string_view TripletVariable{ "VCPKG_TARGET_TRIPLET" };
-		constexpr std::array KnownSettings{ std::string_view{ "triplet" }, std::string_view{ "host-triplet" },
-			                                std::string_view{ "overlay-ports" }, std::string_view{ "overlay-triplets" } };
+		// What goes into the vcpkg.json anpcx writes; a project's own vcpkg.json says these itself.
+		constexpr std::array ManifestSettings{ std::string_view{ "ports" }, std::string_view{ "overrides" },
+			                                   std::string_view{ "registries" }, std::string_view{ "default-registry" } };
+		constexpr std::array ReservedArguments{ std::string_view{ "--triplet" },
+			                                    std::string_view{ "--host-triplet" },
+			                                    std::string_view{ "--vcpkg-root" },
+			                                    std::string_view{ "--x-manifest-root" },
+			                                    std::string_view{ "--x-install-root" },
+			                                    std::string_view{ "--no-downloads" },
+			                                    std::string_view{ "--only-binarycaching" },
+			                                    std::string_view{ "--binarysource" },
+			                                    std::string_view{ "--x-asset-sources" },
+			                                    std::string_view{ "--dry-run" },
+			                                    std::string_view{ "--overlay-ports" },
+			                                    std::string_view{ "--overlay-triplets" } };
+		constexpr std::array ReservedVariables{ std::string_view{ "VCPKG_ROOT" }, std::string_view{ "GIT_ALLOW_PROTOCOL" },
+			                                    std::string_view{ "X_VCPKG_ASSET_SOURCES" } };
+		constexpr std::string_view OfflineMarker{ "ANPCX_VCPKG_OFFLINE" };
 
 		// vcpkg as it is used for one request.
-		struct Tool
+		struct Setup
 		{
 			fs::path root;
 			fs::path program;
 			std::string triplet;
 			std::string hostTriplet;
-			Arguments overlays; // --overlay-ports=... and --overlay-triplets=...
+			Arguments overlays;  // --overlay-ports=... and --overlay-triplets=...
+			Arguments arguments; // the user's own
+			Environment environment;
 		};
 
-		// A setting that takes one value.
-		Result<std::string> Single(const ProviderSettings& settings, const std::string& key)
+		// A setting that names a triplet, and so a directory of the installation.
+		Result<std::string> Triplet(const ProviderSettings& settings, const std::string& key)
 		{
-			const auto found = settings.find(key);
-			if (found == settings.end())
+			ANPCX_TRY(triplet, SettingText(settings, "vcpkg", key));
+			if (!triplet.empty() && !IsValidName(triplet))
 			{
-				return std::string{};
+				return BadSetting("vcpkg", key + " is not a triplet");
 			}
-			// It names a directory of the installation.
-			if ((found->second.size() != 1) || !IsValidName(found->second.front()))
-			{
-				return Fail("anpcx.toml: [providers.vcpkg] " + key + " is not a triplet");
-			}
-			return found->second.front();
+			return triplet;
+		}
+
+		// Overlay directories, relative to the project.
+		Result<std::vector<fs::path>> Overlays(const PrepareRequest& request, const std::string& key)
+		{
+			ANPCX_TRY(directories, SettingList(request.settings, "vcpkg", key));
+			std::vector<fs::path> found;
+			found.reserve(directories.size());
+			for (const auto& directory : directories) { found.push_back(request.root / directory); }
+			return found;
 		}
 
 		std::string DefaultTriplet()
@@ -68,15 +92,48 @@ namespace anpcx
 			return (processor == Processors.end()) ? std::string{} : std::string{ processor->second } + "-" + system->second;
 		}
 
-		Result<> CheckSettings(const ProviderSettings& settings)
+		// Only what anpcx reads itself is checked here; vcpkg judges the rest of what goes into its manifest.
+		Result<> CheckPorts(const ProviderSettings& ports, const std::vector<Requirement>& packages)
 		{
-			for (const auto& [key, values] : settings)
+			if (!ports.is_object())
 			{
-				if (!std::ranges::contains(KnownSettings, key))
+				return BadSetting("vcpkg", "ports is a table of ports");
+			}
+			for (const auto& [name, port] : ports.items())
+			{
+				if (!std::ranges::contains(packages, name, &Requirement::name))
 				{
-					return Fail("anpcx.toml: unknown setting '" + key + "' in [providers.vcpkg]; it takes triplet, host-triplet, overlay-ports and overlay-triplets");
+					return BadSetting("vcpkg", "ports." + name + " is not in [dependencies]");
+				}
+				if (!port.is_object() || (port.contains("host") && !port.at("host").is_boolean()))
+				{
+					return BadSetting("vcpkg", "ports." + name + " is a table, and its host is true or false");
 				}
 			}
+			return {};
+		}
+
+		Result<> CheckSettings(const PrepareRequest& request)
+		{
+			const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
+			ANPCX_CHECK(CheckKeys(request.settings, "vcpkg", VcpkgProvider::Descriptor().settings));
+			for (const auto& [key, value] : request.settings.items())
+			{
+				if ((declared == nullptr) && (std::ranges::contains(ManifestSettings, key) || (key == "env")))
+				{
+					return BadSetting("vcpkg", key + " is for anpcx.toml dependencies; this project's vcpkg.json and preset say it");
+				}
+				if (((key == "overrides") && !value.is_array()) || ((key == "default-registry") && !value.is_object()))
+				{
+					return BadSetting("vcpkg", key + " is not what vcpkg.json takes");
+				}
+			}
+			if ((declared != nullptr) && request.settings.contains("ports"))
+			{
+				ANPCX_CHECK(CheckPorts(request.settings.at("ports"), declared->packages));
+			}
+			ANPCX_CHECK(SettingArguments(request.settings, "vcpkg", ReservedArguments));
+			ANPCX_CHECK(SettingEnvironment(request.settings, "vcpkg", ReservedVariables));
 			return {};
 		}
 
@@ -98,24 +155,24 @@ namespace anpcx
 			return triplet;
 		}
 
-		Result<Tool> FindTool(const PrepareRequest& request)
+		Result<Setup> FindTool(const PrepareRequest& request)
 		{
-			ANPCX_CHECK(CheckSettings(request.settings));
+			ANPCX_CHECK(CheckSettings(request));
 			ANPCX_CHECK(CheckResolution(request));
 			const auto toolchain = FindVcpkgToolchain();
 			if (!toolchain)
 			{
 				return Fail("dependencies need vcpkg: set VCPKG_ROOT or put vcpkg on PATH, or pass --provider none");
 			}
-			Tool tool{ .root = toolchain->parent_path().parent_path().parent_path() };
+			Setup tool{ .root = toolchain->parent_path().parent_path().parent_path() };
 			const auto program = Which((tool.root / "vcpkg").string());
 			if (!program)
 			{
 				return Fail("there is no vcpkg program in " + tool.root.string() + "; run its bootstrap-vcpkg script");
 			}
 			tool.program = *program;
-			ANPCX_TRY(triplet, Single(request.settings, "triplet"));
-			ANPCX_TRY(hostTriplet, Single(request.settings, "host-triplet"));
+			ANPCX_TRY(triplet, Triplet(request.settings, "triplet"));
+			ANPCX_TRY(hostTriplet, Triplet(request.settings, "host-triplet"));
 			for (const auto& candidate :
 			     { DefinedTriplet(request.integration), triplet, GetEnvironment("VCPKG_DEFAULT_TRIPLET"), DefaultTriplet() })
 			{
@@ -128,18 +185,20 @@ namespace anpcx
 			tool.hostTriplet = hostTriplet;
 			for (const auto* const key : { "overlay-ports", "overlay-triplets" })
 			{
-				if (const auto found = request.settings.find(key); found != request.settings.end())
+				ANPCX_TRY(directories, Overlays(request, key));
+				for (const auto& directory : directories)
 				{
-					for (const auto& directory : found->second)
-					{
-						tool.overlays.push_back("--" + std::string{ key } + "=" + (request.root / directory).string());
-					}
+					tool.overlays.push_back("--" + std::string{ key } + "=" + directory.string());
 				}
 			}
+			ANPCX_TRY(arguments, SettingArguments(request.settings, "vcpkg", ReservedArguments));
+			tool.arguments = std::move(arguments);
+			ANPCX_TRY(environment, SettingEnvironment(request.settings, "vcpkg", ReservedVariables));
+			tool.environment = std::move(environment);
 			return tool;
 		}
 
-		Arguments InstallArguments(const Tool& tool, const fs::path& manifest, const fs::path& installed, const NetworkPolicy network)
+		Arguments InstallArguments(const Setup& tool, const fs::path& manifest, const fs::path& installed, const NetworkPolicy network)
 		{
 			Arguments arguments{ tool.program.string(),
 				                 "install",
@@ -152,6 +211,7 @@ namespace anpcx
 				arguments.push_back("--host-triplet=" + tool.hostTriplet);
 			}
 			arguments.insert(arguments.end(), tool.overlays.begin(), tool.overlays.end());
+			arguments.insert(arguments.end(), tool.arguments.begin(), tool.arguments.end());
 			if (network == NetworkPolicy::Offline)
 			{
 				// Only the local cache: the configured ones may be servers.
@@ -160,9 +220,17 @@ namespace anpcx
 			return arguments;
 		}
 
-		Result<> Execute(const Arguments& arguments, const std::string_view what, std::string* const capture = nullptr)
+		Result<>
+		Execute(const Setup& tool, const Arguments& arguments, const std::string_view what, const NetworkPolicy network, std::string* const capture = nullptr)
 		{
-			ANPCX_TRY(code, Run({ .arguments = arguments, .capture = capture, .output = OutputRouting::Stderr }));
+			auto environment = tool.environment;
+			if (network == NetworkPolicy::Offline)
+			{
+				// A recipe or a git registry must not reach a server either.
+				environment["X_VCPKG_ASSET_SOURCES"] = "clear;x-block-origin";
+				environment["GIT_ALLOW_PROTOCOL"] = "file";
+			}
+			ANPCX_TRY(code, Run({ .arguments = arguments, .environment = environment, .capture = capture, .output = OutputRouting::Stderr }));
 			if (code != 0)
 			{
 				return Fail("vcpkg " + std::string{ what } + " failed (see its output above)", ErrorKind::Failed);
@@ -170,11 +238,11 @@ namespace anpcx
 			return {};
 		}
 
-		Result<> Install(const Tool& tool, const fs::path& manifest, const fs::path& installed, const NetworkPolicy network)
+		Result<> Install(const Setup& tool, const fs::path& manifest, const fs::path& installed, const NetworkPolicy network)
 		{
 			auto arguments = InstallArguments(tool, manifest, installed, network);
 			arguments.emplace_back("--no-print-usage");
-			return Execute(arguments, "install");
+			return Execute(tool, arguments, "install", network);
 		}
 
 		// What anpcx.lock holds for vcpkg. A baseline fixes the version of every port, direct or not.
@@ -182,7 +250,21 @@ namespace anpcx
 		{
 			std::string baseline;
 			std::map<std::string, std::string> dependencies; // as anpcx.toml had them
+			Json settings = Json::object();                  // what else of [providers.vcpkg] decides versions
 		};
+
+		Json Resolving(const ProviderSettings& settings)
+		{
+			auto found = Json::object();
+			for (const auto key : ManifestSettings)
+			{
+				if (settings.contains(key))
+				{
+					found[std::string{ key }] = settings.at(key);
+				}
+			}
+			return found;
+		}
 
 		std::map<std::string, std::string> Declared(const std::vector<Requirement>& packages)
 		{
@@ -205,7 +287,9 @@ namespace anpcx
 			{
 				return Fail(lockfile.string() + " was not written for vcpkg; `anpcx update` writes a new one");
 			}
-			return std::optional{ Pins{ .baseline = lock.at("baseline"), .dependencies = lock.at("dependencies") } };
+			return std::optional{ Pins{ .baseline = lock.at("baseline"),
+				                        .dependencies = lock.at("dependencies"),
+				                        .settings = lock.value("settings", Json::object()) } };
 		}
 		catch (const Json::exception&)
 		{
@@ -214,19 +298,26 @@ namespace anpcx
 
 		Result<> WritePins(const fs::path& lockfile, const Pins& pins)
 		{
-			const Json lock{ { "provider", "vcpkg" }, { "baseline", pins.baseline }, { "dependencies", pins.dependencies } };
+			Json lock{ { "provider", "vcpkg" }, { "baseline", pins.baseline }, { "dependencies", pins.dependencies } };
+			if (!pins.settings.empty())
+			{
+				lock["settings"] = pins.settings;
+			}
 			return WriteFile(lockfile, lock.dump(2) + "\n");
 		}
 
-		// The vcpkg.json for declared requirements.
-		Result<std::string> ManifestText(const std::vector<Requirement>& packages, const std::string& baseline)
+		// The vcpkg.json for declared requirements. A default registry of the user's replaces the built-in baseline.
+		Result<std::string>
+		ManifestText(const std::vector<Requirement>& packages, const std::string& baseline, const ProviderSettings& settings)
 		{
+			const auto ports = settings.value("ports", Json::object());
 			auto dependencies = Json::array();
-			auto overrides = Json::array();
+			auto overrides = settings.value("overrides", Json::array());
 			for (const auto& package : packages)
 			{
 				ANPCX_TRY(version, ParseVcpkgVersion(package));
-				Json dependency{ { "name", package.name } };
+				auto dependency = ports.value(package.name, Json::object());
+				dependency["name"] = package.name;
 				if (version.isMinimum)
 				{
 					dependency["version>="] = version.value;
@@ -238,7 +329,19 @@ namespace anpcx
 				dependencies.push_back(std::move(dependency));
 			}
 			Json manifest{ { "dependencies", dependencies }, { "overrides", overrides } };
-			if (!baseline.empty())
+			auto configuration = Json::object();
+			for (const auto* const key : { "registries", "default-registry" })
+			{
+				if (settings.contains(key))
+				{
+					configuration[key] = settings.at(key);
+				}
+			}
+			if (!configuration.empty())
+			{
+				manifest["vcpkg-configuration"] = std::move(configuration);
+			}
+			if (!baseline.empty() && !settings.contains("default-registry"))
 			{
 				manifest["builtin-baseline"] = baseline;
 			}
@@ -246,14 +349,15 @@ namespace anpcx
 		}
 
 		// vcpkg's own answer to which baseline its copy of the registry is at.
-		Result<std::string> CurrentBaseline(const Tool& tool, const fs::path& directory)
+		Result<std::string> CurrentBaseline(const Setup& tool, const fs::path& directory)
 		{
 			const auto manifest = directory / "vcpkg.json";
 			ANPCX_CHECK(WriteFile(manifest, "{}\n"));
 			ANPCX_CHECK(Execute(
+			    tool,
 			    { tool.program.string(), "x-update-baseline", "--add-initial-baseline",
 			      "--vcpkg-root=" + tool.root.string(), "--x-manifest-root=" + directory.string() },
-			    "x-update-baseline"));
+			    "x-update-baseline", NetworkPolicy::Online));
 			const auto updated = Json::parse(ReadFile(manifest).value_or(""), nullptr, false);
 			auto baseline = updated.is_object() ? updated.value("builtin-baseline", "") : std::string{};
 			if (baseline.empty())
@@ -263,8 +367,24 @@ namespace anpcx
 			return baseline;
 		}
 
+		// The baseline a new resolution starts from: the default registry's own, or vcpkg's current one.
+		Result<std::string> NewBaseline(const PrepareRequest& request, const Setup& tool, const fs::path& directory)
+		{
+			const auto registry = request.settings.value("default-registry", Json::object());
+			if (registry.empty())
+			{
+				return CurrentBaseline(tool, directory);
+			}
+			const auto baseline = registry.value("baseline", Json(""));
+			if (!baseline.is_string() || baseline.template get<std::string>().empty())
+			{
+				return BadSetting("vcpkg", "default-registry needs its baseline");
+			}
+			return baseline.template get<std::string>();
+		}
+
 		// The baseline to install from: the locked one, or the current one when nothing is locked yet.
-		Result<Pins> ResolvePins(const PrepareRequest& request, const Tool& tool, const fs::path& directory)
+		Result<Pins> ResolvePins(const PrepareRequest& request, const Setup& tool, const fs::path& directory)
 		{
 			const auto declared = Declared(std::get<DeclaredRequirements>(request.source).packages);
 			ANPCX_TRY(locked, ReadPins(request.lockfile));
@@ -274,7 +394,7 @@ namespace anpcx
 				{
 					return Fail("--locked needs " + request.lockfile.string() + "; create it with `anpcx lock`");
 				}
-				if (locked->dependencies != declared)
+				if ((locked->dependencies != declared) || (locked->settings != Resolving(request.settings)))
 				{
 					return Fail(
 					    "the dependencies changed since " + request.lockfile.string() + " was written; run `anpcx lock`, or leave out --locked",
@@ -283,14 +403,19 @@ namespace anpcx
 			}
 			if (locked)
 			{
-				return Pins{ .baseline = locked->baseline, .dependencies = declared };
+				// The default registry's baseline is written in anpcx.toml, so that is the pin.
+				const auto baseline = request.settings.contains("default-registry") ?
+				    NewBaseline(request, tool, directory) :
+				    Result<std::string>{ locked->baseline };
+				ANPCX_TRY(pinned, baseline);
+				return Pins{ .baseline = pinned, .dependencies = declared, .settings = Resolving(request.settings) };
 			}
 			if (request.network == NetworkPolicy::Offline)
 			{
 				return Fail("--offline needs " + request.lockfile.string() + "; create it with `anpcx lock`");
 			}
-			ANPCX_TRY(baseline, CurrentBaseline(tool, directory / "baseline"));
-			return Pins{ .baseline = baseline, .dependencies = declared };
+			ANPCX_TRY(baseline, NewBaseline(request, tool, directory / "baseline"));
+			return Pins{ .baseline = baseline, .dependencies = declared, .settings = Resolving(request.settings) };
 		}
 
 		// Stamps of every file below `path`.
@@ -311,15 +436,15 @@ namespace anpcx
 		}
 
 		// Whether InputKey sees everything that can change what vcpkg installs.
-		bool IsTracked(const Tool& tool)
+		bool IsTracked(const Setup& tool)
 		{
 			// Overlay ports can read anything, and on Windows vcpkg finds a Visual Studio by itself.
-			return (CurrentHost() != HostOS::Windows) && tool.overlays.empty() &&
+			return (CurrentHost() != HostOS::Windows) && tool.overlays.empty() && tool.arguments.empty() &&
 			    GetEnvironment("VCPKG_OVERLAY_PORTS").empty() && GetEnvironment("VCPKG_OVERLAY_TRIPLETS").empty();
 		}
 
 		// Every input of an installation. The ports themselves are fixed by the manifest's baseline.
-		std::string InputKey(const Tool& tool, const std::string& manifest)
+		std::string InputKey(const Setup& tool, const std::string& manifest)
 		{
 			std::string key;
 			const auto add = [&](const std::string_view part) {
@@ -333,6 +458,11 @@ namespace anpcx
 			add(FileStamp(tool.program));
 			add(tool.triplet);
 			add(tool.hostTriplet);
+			for (const auto& [name, value] : tool.environment)
+			{
+				add(name);
+				add(value);
+			}
 			add(StampTree(tool.root / "triplets"));
 			add(StampTree(tool.root / "scripts"));
 			// The CMake that builds the ports is part of their identity: one on PATH, or one vcpkg downloaded.
@@ -430,18 +560,26 @@ namespace anpcx
 		}
 
 		Result<std::vector<DependencyTarget>>
-		FindTargets(const std::vector<Requirement>& packages, const Tool& tool, const fs::path& manifest, const fs::path& installed, const NetworkPolicy network)
+		FindTargets(const PrepareRequest& request, const Setup& tool, const fs::path& manifest, const fs::path& installed)
 		{
+			const auto network = request.network;
+			const auto ports = request.settings.value("ports", Json::object());
+			const auto& packages = std::get<DeclaredRequirements>(request.source).packages;
 			std::vector<DependencyTarget> targets;
 			std::optional<std::string> printed;
 			for (const auto& package : packages)
 			{
+				// A host dependency is a tool of the build; there is nothing to link.
+				if (ports.value(package.name, Json::object()).value("host", false))
+				{
+					continue;
+				}
 				const auto usage = ReadFile(installed / tool.triplet / "share" / package.name / "usage");
 				if (!usage && !printed)
 				{
 					// Most ports have no usage file; vcpkg then works the targets out and only prints them.
 					std::string output;
-					ANPCX_CHECK(Execute(InstallArguments(tool, manifest, installed, network), "install", &output));
+					ANPCX_CHECK(Execute(tool, InstallArguments(tool, manifest, installed, network), "install", network, &output));
 					printed = std::move(output);
 				}
 				const auto found = ParseVcpkgUsage(usage ? std::string_view{ *usage } : PrintedUsage(*printed, package.name));
@@ -460,12 +598,12 @@ namespace anpcx
 			return targets;
 		}
 
-		Result<Installed> InstallDeclared(const PrepareRequest& request, const Tool& tool)
+		Result<Installed> InstallDeclared(const PrepareRequest& request, const Setup& tool)
 		{
 			const auto& packages = std::get<DeclaredRequirements>(request.source).packages;
 			const auto directory = request.directory / "deps/vcpkg" / tool.triplet;
 			ANPCX_TRY(pins, ResolvePins(request, tool, directory));
-			ANPCX_TRY(text, ManifestText(packages, pins.baseline));
+			ANPCX_TRY(text, ManifestText(packages, pins.baseline, request.settings));
 			Installed installed{ .directory = directory / "installed" };
 			const auto record = directory / "anpcx-deps.json";
 			const auto status = installed.directory / "vcpkg/status";
@@ -483,7 +621,7 @@ namespace anpcx
 				fs::remove(record, error);
 				ANPCX_CHECK(WriteFile(directory / "vcpkg.json", text));
 				ANPCX_CHECK(Install(tool, directory, installed.directory, request.network));
-				ANPCX_TRY(targets, FindTargets(packages, tool, directory, installed.directory, request.network));
+				ANPCX_TRY(targets, FindTargets(request, tool, directory, installed.directory));
 				installed.targets = std::move(targets);
 				installed.status = EnvironmentStatus::Installed;
 				const Json description{ { "key", key }, { "status", FileStamp(status) }, { "targets", ToJson(installed.targets) } };
@@ -496,13 +634,30 @@ namespace anpcx
 			return installed;
 		}
 
+		// A `"default-registry": null`: only the listed registries are used.
+		bool DisablesDefaultRegistry(const Json& configuration)
+		{
+			return configuration.is_object() && configuration.contains("default-registry") &&
+			    configuration.at("default-registry").is_null();
+		}
+
 		// The file of a project's own manifest that fixes its versions; empty when none does.
 		fs::path PinnedBy(const fs::path& manifest)
 		{
 			const auto hasBaseline = [](const Json& configuration) {
-				const auto registry = configuration.is_object() ? configuration.find("default-registry") : configuration.end();
-				return configuration.is_object() && (registry != configuration.end()) && registry->is_object() &&
-				    registry->contains("baseline");
+				const auto pins = [](const Json& registry) {
+					return registry.is_object() && registry.contains("baseline");
+				};
+				if (!configuration.is_object())
+				{
+					return false;
+				}
+				if (DisablesDefaultRegistry(configuration))
+				{
+					const auto registries = configuration.value("registries", Json::array());
+					return registries.is_array() && !registries.empty() && std::ranges::all_of(registries, pins);
+				}
+				return configuration.contains("default-registry") && pins(configuration.at("default-registry"));
 			};
 			const auto read = [](const fs::path& file) {
 				return Json::parse(ReadFile(file).value_or(""), nullptr, false, true);
@@ -518,6 +673,182 @@ namespace anpcx
 			return hasBaseline(read(configuration)) ? configuration : fs::path{};
 		}
 
+		// The baselines that vcpkg changed, as (old, new); an empty old one was not there.
+		void ChangedBaselines(const Json& before, const Json& after, std::vector<std::pair<std::string, std::string>>& changed)
+		{
+			if (after.is_array() && before.is_array() && (after.size() == before.size()))
+			{
+				for (std::size_t i = 0; i < after.size(); ++i) { ChangedBaselines(before.at(i), after.at(i), changed); }
+			}
+			if (!after.is_object())
+			{
+				return;
+			}
+			for (const auto& [key, value] : after.items())
+			{
+				const auto old = before.is_object() ? before.value(key, Json{}) : Json{};
+				if (((key != "baseline") && (key != "builtin-baseline")) || !value.is_string())
+				{
+					ChangedBaselines(old, value, changed);
+				}
+				else if (old != value)
+				{
+					changed.emplace_back(old.is_string() ? old.template get<std::string>() : "", value.template get<std::string>());
+				}
+			}
+		}
+
+		// The authored text with only its baselines changed; nothing when that cannot be done faithfully.
+		std::optional<std::string> Patched(std::string text, const Json& before, const Json& after)
+		{
+			std::vector<std::pair<std::string, std::string>> changed;
+			ChangedBaselines(before, after, changed);
+			for (const auto& [old, value] : changed)
+			{
+				if (old.empty())
+				{
+					const auto brace = text.find('{');
+					const auto line = text.find('\n', brace);
+					const auto indent = (line == std::string::npos) ?
+					    std::string{ "  " } :
+					    text.substr(line + 1, text.find_first_not_of(" \t", line + 1) - line - 1);
+					text.insert(brace + 1, "\n" + indent + "\"builtin-baseline\": " + Json(value).dump() + (before.empty() ? "\n" : ","));
+				}
+				else if (const auto at = text.find(Json(old).dump()); at != std::string::npos)
+				{
+					text.replace(at, Json(old).dump().size(), Json(value).dump());
+				}
+			}
+			return (Json::parse(text, nullptr, false, true) == after) ? std::optional{ std::move(text) } : std::nullopt;
+		}
+
+		// The manifest or configuration as a copy elsewhere must say it: what it names on disk is relative to it.
+		Json Staged(Json staged, const fs::path& directory)
+		{
+			const auto absolute = [&](Json& path) {
+				if (path.is_string())
+				{
+					path = (directory / path.get<std::string>()).string();
+				}
+			};
+			if (staged.contains("registries") && staged.at("registries").is_array())
+			{
+				for (auto& registry : staged.at("registries"))
+				{
+					if (registry.is_object() && registry.contains("path"))
+					{
+						absolute(registry.at("path"));
+					}
+				}
+			}
+			for (const auto* const key : { "overlay-ports", "overlay-triplets" })
+			{
+				if (staged.contains(key) && staged.at(key).is_array())
+				{
+					for (auto& overlay : staged.at(key)) { absolute(overlay); }
+				}
+			}
+			return staged;
+		}
+
+		// What vcpkg wrote for the copy, with everything but its pins as the author had it.
+		Json Restored(Json expected, const Json& own, const bool hasDefaultRegistry)
+		{
+			// vcpkg leaves the `null` out when it writes the file back, and pins the disabled registry.
+			if (DisablesDefaultRegistry(own))
+			{
+				expected["default-registry"] = nullptr;
+			}
+			if (!hasDefaultRegistry && !own.contains("builtin-baseline"))
+			{
+				expected.erase("builtin-baseline");
+			}
+			for (const auto* const key : { "vcpkg-configuration", "configuration" })
+			{
+				if (DisablesDefaultRegistry(own.value(key, Json{})) && expected.contains(key))
+				{
+					expected[key]["default-registry"] = nullptr;
+				}
+			}
+			for (const auto* const key : { "overlay-ports", "overlay-triplets" })
+			{
+				if (own.contains(key) && expected.contains(key))
+				{
+					expected[key] = own.at(key);
+				}
+			}
+			if (own.contains("registries") && expected.contains("registries"))
+			{
+				for (std::size_t i = 0; i < std::min(own.at("registries").size(), expected.at("registries").size()); ++i)
+				{
+					if (own.at("registries")[i].contains("path"))
+					{
+						expected["registries"][i]["path"] = own.at("registries")[i].at("path");
+					}
+				}
+			}
+			return expected;
+		}
+
+		// `x-update-baseline` rewrites what it is given, so it works on copies, and only the pins come back.
+		Result<> UpdateBaselines(const Setup& tool, const fs::path& manifest, const fs::path& stage)
+		{
+			struct Authored
+			{
+				fs::path file;
+				std::string text;
+				Json before;
+			};
+			std::error_code error;
+			fs::remove_all(stage, error);
+			std::vector<Authored> authored;
+			auto hasDefaultRegistry = true;
+			for (const auto& file : { manifest, manifest.parent_path() / "vcpkg-configuration.json" })
+			{
+				const auto text = ReadFile(file);
+				if (!text)
+				{
+					continue;
+				}
+				auto before = Json::parse(*text, nullptr, false, true);
+				if (!before.is_object())
+				{
+					return Fail(file.string() + " is not a JSON object");
+				}
+				hasDefaultRegistry = hasDefaultRegistry && !DisablesDefaultRegistry(before) &&
+				    !DisablesDefaultRegistry(before.value("vcpkg-configuration", Json{})) &&
+				    !DisablesDefaultRegistry(before.value("configuration", Json{}));
+				auto staged = Staged(before, manifest.parent_path());
+				ANPCX_CHECK(WriteFile(stage / file.filename(), (staged == before) ? *text : staged.dump(2)));
+				authored.push_back({ .file = file, .text = *text, .before = std::move(staged) });
+			}
+			ANPCX_CHECK(Execute(
+			    tool,
+			    { tool.program.string(), "x-update-baseline", "--add-initial-baseline",
+			      "--vcpkg-root=" + tool.root.string(), "--x-manifest-root=" + stage.string() },
+			    "x-update-baseline", NetworkPolicy::Online));
+			std::vector<std::pair<fs::path, std::string>> results;
+			for (const auto& [file, text, before] : authored)
+			{
+				const auto after = Json::parse(ReadFile(stage / file.filename()).value_or(""), nullptr, false, true);
+				if (after == before)
+				{
+					continue;
+				}
+				auto own = Json::parse(text, nullptr, false, true);
+				const auto expected = Restored(after, own, hasDefaultRegistry);
+				auto patched = Patched(text, own, expected);
+				if (!patched)
+				{
+					return Fail(file.string() + ": vcpkg changed more than a baseline; run `vcpkg x-update-baseline` yourself");
+				}
+				results.emplace_back(file, std::move(*patched));
+			}
+			// Only when every file could be done.
+			for (const auto& [file, text] : results) { ANPCX_CHECK(WriteFile(file, text)); }
+			return {};
+		}
+
 		Result<> CheckPinned(const PrepareRequest& request, const fs::path& manifest)
 		{
 			if ((request.lockPolicy == LockPolicy::Locked) && PinnedBy(manifest).empty())
@@ -528,59 +859,203 @@ namespace anpcx
 		}
 
 		// The definitions that make CMake's own vcpkg run use the same settings.
-		std::vector<std::string> NativeDefinitions(const PrepareRequest& request)
+		Result<std::vector<std::string>> NativeDefinitions(const PrepareRequest& request)
 		{
 			std::vector<std::string> definitions;
-			for (const auto& [key, variable] :
-			     { std::pair{ "triplet", TripletVariable }, std::pair{ "host-triplet", std::string_view{ "VCPKG_HOST_TRIPLET" } },
-			       std::pair{ "overlay-ports", std::string_view{ "VCPKG_OVERLAY_PORTS" } },
-			       std::pair{ "overlay-triplets", std::string_view{ "VCPKG_OVERLAY_TRIPLETS" } } })
+			const auto add = [&](const std::string_view variable, const std::vector<std::string>& values) {
+				std::string joined;
+				for (const auto& value : values)
+				{
+					joined += joined.empty() ? "" : ";";
+					joined += value;
+				}
+				if (!values.empty())
+				{
+					definitions.push_back(std::string{ variable } + "=" + joined);
+				}
+			};
+			for (const auto& [key, variable] : { std::pair{ "triplet", TripletVariable },
+			                                     std::pair{ "host-triplet", std::string_view{ "VCPKG_HOST_TRIPLET" } } })
 			{
-				const auto found = request.settings.find(key);
-				if (found == request.settings.end())
-				{
-					continue;
-				}
-				std::string value;
-				for (const auto& entry : found->second)
-				{
-					value += value.empty() ? "" : ";";
-					value += std::string_view{ key }.starts_with("overlay") ? (request.root / entry).generic_string() : entry;
-				}
-				definitions.push_back(std::string{ variable } + "=" + value);
+				ANPCX_TRY(triplet, Triplet(request.settings, key));
+				add(variable, triplet.empty() ? std::vector<std::string>{} : std::vector{ triplet });
 			}
+			for (const auto& [key, variable] : { std::pair{ "overlay-ports", "VCPKG_OVERLAY_PORTS" },
+			                                     std::pair{ "overlay-triplets", "VCPKG_OVERLAY_TRIPLETS" } })
+			{
+				ANPCX_TRY(directories, Overlays(request, key));
+				std::vector<std::string> paths;
+				paths.reserve(directories.size());
+				for (const auto& directory : directories) { paths.push_back(directory.generic_string()); }
+				add(variable, paths);
+			}
+			ANPCX_TRY(arguments, SettingArguments(request.settings, "vcpkg", ReservedArguments));
+			add("VCPKG_INSTALL_OPTIONS", arguments);
 			return definitions;
 		}
 
-		Result<PackageEnvironment> PrepareNative(const PrepareRequest& request, const ToolchainRequest& own, const fs::path& manifest)
+		using Variables = std::map<std::string, std::string>;
+
+		// NAME=value or NAME:TYPE=value, as -D and CMakeCache.txt write them.
+		void ReadDefinition(Variables& variables, const std::string_view definition)
 		{
-			// The user's own vcpkg setup, by -D, environment or preset, is left as it is.
-			if (own.user.filename() == ToolchainName)
+			const auto equals = definition.find('=');
+			if (equals != std::string_view::npos)
 			{
-				return PackageEnvironment{};
+				variables.insert_or_assign(
+				    std::string{ definition.substr(0, definition.find_first_of(":=")) },
+				    std::string{ definition.substr(equals + 1) });
 			}
-			if (request.network == NetworkPolicy::Offline)
+		}
+
+		Variables CachedVariables(const PrepareRequest& request)
+		{
+			Variables variables;
+			const auto cache = ReadFile(request.buildDirectory / "CMakeCache.txt").value_or("");
+			for (const auto line : SplitLines(cache))
 			{
-				return Fail("--offline is not supported with vcpkg, which installs while the project configures", ErrorKind::NotImplemented);
+				if (!line.starts_with("#") && !line.starts_with("//"))
+				{
+					ReadDefinition(variables, Trim(line));
+				}
 			}
-			ANPCX_CHECK(CheckSettings(request.settings));
+			return variables;
+		}
+
+		std::vector<std::string> SplitList(const std::string_view list)
+		{
+			std::vector<std::string> values;
+			for (std::size_t start = 0, end = 0; start < list.size(); start = end + 1)
+			{
+				end = std::min(list.find(';', start), list.size());
+				if (end > start)
+				{
+					values.emplace_back(list.substr(start, end - start));
+				}
+			}
+			return values;
+		}
+
+		bool IsOn(const std::string& value)
+		{
+			return std::ranges::contains(std::array{ "ON", "TRUE", "1", "YES", "on", "true" }, value);
+		}
+
+		// Runs for a vcpkg.json project what CMake's own vcpkg run would: with what the last configure had, then the
+		// settings of anpcx.toml, then the user's -D, each over the one before.
+		Result<> InstallNative(const PrepareRequest& request, const ToolchainRequest& own, const fs::path& manifest)
+		{
+			auto variables = CachedVariables(request);
+			// A preset sets variables only CMake reads; before the first configure they are unknown.
+			if (!own.preset.empty() && variables.empty())
+			{
+				return Fail(
+				    "preset " + own.preset + " decides what vcpkg installs, and it has not been configured yet; run `anpcx build` first",
+				    ErrorKind::NotImplemented);
+			}
+			ANPCX_TRY(definitions, NativeDefinitions(request));
+			for (const auto& definition : definitions) { ReadDefinition(variables, definition); }
+			for (const auto& definition : own.definitions) { ReadDefinition(variables, definition); }
+			ANPCX_TRY(tool, FindTool(request));
+			const auto value = [&](const std::string& name) {
+				const auto found = variables.find(name);
+				return (found == variables.end()) ? std::string{} : found->second;
+			};
+			tool.triplet = value(std::string{ TripletVariable }).empty() ? tool.triplet : value(std::string{ TripletVariable });
+			tool.hostTriplet = value("VCPKG_HOST_TRIPLET").empty() ? tool.hostTriplet : value("VCPKG_HOST_TRIPLET");
+			tool.overlays.clear();
+			for (const auto& [variable, option] : { std::pair{ "VCPKG_OVERLAY_PORTS", "--overlay-ports=" },
+			                                        std::pair{ "VCPKG_OVERLAY_TRIPLETS", "--overlay-triplets=" } })
+			{
+				for (const auto& directory : SplitList(value(variable)))
+				{
+					tool.overlays.push_back(option + (manifest.parent_path() / directory).string());
+				}
+			}
+			tool.arguments = SplitList(value("VCPKG_INSTALL_OPTIONS"));
+			for (const auto& feature : SplitList(value("VCPKG_MANIFEST_FEATURES")))
+			{
+				tool.arguments.push_back("--x-feature=" + feature);
+			}
+			if (IsOn(value("VCPKG_MANIFEST_NO_DEFAULT_FEATURES")))
+			{
+				tool.arguments.emplace_back("--x-no-default-features");
+			}
+			const auto installed = value("VCPKG_INSTALLED_DIR");
+			return Install(
+			    tool, manifest.parent_path(),
+			    installed.empty() ? request.buildDirectory / "vcpkg_installed" : fs::path{ installed }, request.network);
+		}
+
+		// The preset's own toolchain, which vcpkg's replaces on the command line. The user's -D is passed by CMake.
+		void AppendChainload(std::vector<std::string>& definitions, const ToolchainRequest& own)
+		{
+			if (own.user.empty() && !IncludedToolchain(own, ToolchainName).empty())
+			{
+				definitions.push_back("VCPKG_CHAINLOAD_TOOLCHAIN_FILE=" + IncludedToolchain(own, ToolchainName).generic_string());
+			}
+		}
+
+		// vcpkg's toolchain for the project's own manifest; empty when a preset already uses it.
+		Result<ToolchainFile> NativeToolchain(const PrepareRequest& request, const ToolchainRequest& own, const fs::path& manifest)
+		{
+			ANPCX_CHECK(CheckSettings(request));
 			ANPCX_CHECK(CheckResolution(request));
 			ANPCX_CHECK(CheckPinned(request, manifest));
 			ANPCX_CHECK(RejectPresetToolchain(own, ToolchainName, "vcpkg.json needs vcpkg's"));
-			// A preset that already uses vcpkg's toolchain keeps it.
-			if (!own.presets.empty())
+			// A preset that already uses vcpkg's toolchain keeps it; another's is included in vcpkg's.
+			const auto included = IncludedToolchain(own, ToolchainName);
+			if (!own.presets.empty() && included.empty())
 			{
-				return PackageEnvironment{};
+				return ToolchainFile{};
 			}
 			const auto toolchain = FindVcpkgToolchain();
 			if (!toolchain)
 			{
 				return Fail("vcpkg.json needs vcpkg: set VCPKG_ROOT or put vcpkg on PATH, or pass --provider none");
 			}
-			return PackageEnvironment{ .integration =
-				                           ToolchainFile{ .path = *toolchain,
-				                                          .chainloadVariable = "VCPKG_CHAINLOAD_TOOLCHAIN_FILE",
-				                                          .definitions = NativeDefinitions(request) } };
+			ANPCX_TRY(definitions, NativeDefinitions(request));
+			AppendChainload(definitions, own);
+			return ToolchainFile{ .path = *toolchain,
+				                  .chainloadVariable = "VCPKG_CHAINLOAD_TOOLCHAIN_FILE",
+				                  .definitions = std::move(definitions) };
+		}
+
+		Result<PackageEnvironment> PrepareNative(const PrepareRequest& request, const ToolchainRequest& own, const fs::path& manifest)
+		{
+			// The user's own vcpkg setup, by -D, environment or preset, is left as it is.
+			const auto isOwnSetup = own.user.filename() == ToolchainName;
+			ToolchainFile integration;
+			if (!isOwnSetup)
+			{
+				ANPCX_TRY(added, NativeToolchain(request, own, manifest));
+				integration = std::move(added);
+			}
+			const auto isOffline = request.network == NetworkPolicy::Offline;
+			// CMake's own vcpkg run cannot be told the network policy, so anpcx installs first and turns that run off.
+			if (isOffline || (request.reuse == ReusePolicy::Refresh))
+			{
+				// Which vcpkg that is, anpcx does not know.
+				if (isOwnSetup)
+				{
+					return Fail("--offline and --refresh need the vcpkg that VCPKG_ROOT names; leave out CMAKE_TOOLCHAIN_FILE", ErrorKind::NotImplemented);
+				}
+				ANPCX_CHECK(InstallNative(request, own, manifest));
+			}
+			const auto marker = std::string{ OfflineMarker };
+			if (isOffline)
+			{
+				integration.definitions.insert(integration.definitions.end(), { "VCPKG_MANIFEST_INSTALL=OFF", marker + "=ON" });
+			}
+			else if (IsOn(CachedVariables(request)[marker])) // the cache keeps what an offline run defined
+			{
+				integration.definitions.insert(integration.definitions.end(), { "VCPKG_MANIFEST_INSTALL=ON", marker + "=OFF" });
+			}
+			if (integration.path.empty() && integration.definitions.empty())
+			{
+				return PackageEnvironment{};
+			}
+			return PackageEnvironment{ .integration = std::move(integration) };
 		}
 
 		using PackageKey = std::pair<std::string, std::string>; // name and triplet
@@ -912,15 +1387,15 @@ namespace anpcx
 		ANPCX_TRY(tool, FindTool(request));
 		ANPCX_TRY(installed, InstallDeclared(request, tool));
 		// Manifest mode is off, or CMake would install a second time.
-		return PackageEnvironment{
-			.integration = ToolchainFile{ .path = tool.root / "scripts/buildsystems" / ToolchainName,
-			                              .chainloadVariable = "VCPKG_CHAINLOAD_TOOLCHAIN_FILE",
-			                              .definitions = { "VCPKG_MANIFEST_MODE=OFF",
-			                                               "VCPKG_INSTALLED_DIR=" + installed.directory.generic_string(),
-			                                               std::string{ TripletVariable } + "=" + tool.triplet } },
-			.targets = std::move(installed.targets),
-			.status = installed.status
-		};
+		std::vector<std::string> definitions{ "VCPKG_MANIFEST_MODE=OFF",
+			                                  "VCPKG_INSTALLED_DIR=" + installed.directory.generic_string(),
+			                                  std::string{ TripletVariable } + "=" + tool.triplet };
+		AppendChainload(definitions, *own);
+		return PackageEnvironment{ .integration = ToolchainFile{ .path = tool.root / "scripts/buildsystems" / ToolchainName,
+			                                                     .chainloadVariable = "VCPKG_CHAINLOAD_TOOLCHAIN_FILE",
+			                                                     .definitions = std::move(definitions) },
+			                       .targets = std::move(installed.targets),
+			                       .status = installed.status };
 	}
 
 	Result<std::optional<SyncResult>> VcpkgProvider::Sync(const SyncRequest& request)
@@ -938,14 +1413,13 @@ namespace anpcx
 				                              .status = installed.status } };
 		}
 		const auto* const own = std::get_if<ToolchainRequest>(&request.integration);
-		if ((own != nullptr) && (!own->preset.empty() || (own->user.filename() == ToolchainName)))
+		if ((own != nullptr) && (own->user.filename() == ToolchainName))
 		{
-			return Fail("a preset or a toolchain of your own decides what vcpkg installs; `anpcx build` does it", ErrorKind::NotImplemented);
+			return Fail("a vcpkg toolchain of your own decides what vcpkg installs; `anpcx build` does it", ErrorKind::NotImplemented);
 		}
-		ANPCX_TRY(tool, FindTool(request));
 		ANPCX_CHECK(CheckPinned(request, native->file));
 		// Where CMake's vcpkg run looks, so that the next build finds it done.
-		ANPCX_CHECK(Install(tool, native->file.parent_path(), request.buildDirectory / "vcpkg_installed", request.network));
+		ANPCX_CHECK(InstallNative(request, (own != nullptr) ? *own : ToolchainRequest{}, native->file));
 		const auto manifest = Json::parse(ReadFile(native->file).value_or(""), nullptr, false, true);
 		const auto dependencies = manifest.is_object() ? manifest.value("dependencies", Json::array()) : Json::array();
 		return std::optional{ SyncResult{ .dependencies = dependencies.size(), .status = EnvironmentStatus::Installed } };
@@ -965,10 +1439,7 @@ namespace anpcx
 			// vcpkg has no lockfile: the baseline in the project's own files is the pin.
 			if (!isKeeping || PinnedBy(native->file).empty())
 			{
-				ANPCX_CHECK(Execute(
-				    { tool.program.string(), "x-update-baseline", "--add-initial-baseline",
-				      "--vcpkg-root=" + tool.root.string(), "--x-manifest-root=" + native->file.parent_path().string() },
-				    "x-update-baseline"));
+				ANPCX_CHECK(UpdateBaselines(tool, native->file, prepare.directory / "deps/vcpkg/update"));
 			}
 			const auto pinned = PinnedBy(native->file);
 			return pinned.empty() ?
@@ -984,17 +1455,33 @@ namespace anpcx
 		}
 		else
 		{
-			ANPCX_TRY(baseline, CurrentBaseline(tool, directory / "baseline"));
+			ANPCX_TRY(baseline, NewBaseline(prepare, tool, directory / "baseline"));
 			pins.baseline = baseline;
+			pins.settings = Resolving(prepare.settings);
 		}
 		// Only a resolution that works is written down.
-		ANPCX_TRY(text, ManifestText(std::get<DeclaredRequirements>(prepare.source).packages, pins.baseline));
+		ANPCX_TRY(text, ManifestText(std::get<DeclaredRequirements>(prepare.source).packages, pins.baseline, prepare.settings));
 		ANPCX_CHECK(WriteFile(directory / "vcpkg.json", text));
 		auto arguments = InstallArguments(tool, directory, directory / "installed", prepare.network);
 		arguments.emplace_back("--dry-run");
-		ANPCX_CHECK(Execute(arguments, "install --dry-run"));
+		ANPCX_CHECK(Execute(tool, arguments, "install --dry-run", prepare.network));
 		ANPCX_CHECK(WritePins(prepare.lockfile, pins));
 		return std::optional{ LockResult{ .lockfile = prepare.lockfile } };
+	}
+
+	Result<int> VcpkgProvider::Tool(const ProviderSettings& settings, const std::span<const std::string> arguments)
+	{
+		const auto toolchain = FindVcpkgToolchain();
+		const auto program =
+		    toolchain ? Which((toolchain->parent_path().parent_path().parent_path() / "vcpkg").string()) : std::nullopt;
+		if (!program)
+		{
+			return Fail("vcpkg is not found: set VCPKG_ROOT or put vcpkg on PATH");
+		}
+		ANPCX_TRY(environment, SettingEnvironment(settings, "vcpkg", ReservedVariables));
+		std::vector<std::string> command{ program->string() };
+		command.insert(command.end(), arguments.begin(), arguments.end());
+		return Run({ .arguments = command, .environment = environment });
 	}
 
 	bool VcpkgProvider::IsAvailable()

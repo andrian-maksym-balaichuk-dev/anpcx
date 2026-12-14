@@ -253,7 +253,15 @@ for argument in "$@"; do
   esac
 done
 if [ "$1" = x-update-baseline ]; then
-  printf '{"dependencies":["demo"],"builtin-baseline":"%s"}' "${FAKE_BASELINE:-first}" > "$manifest/vcpkg.json"
+  # Like vcpkg, only the baseline changes, but the file is written anew.
+  b=${FAKE_BASELINE:-first}
+  if grep -q builtin-baseline "$manifest/vcpkg.json"; then
+    edit="s/\(\"builtin-baseline\"[ ]*:[ ]*\)\"[^\"]*\"/\1\"$b\"/"
+  else
+    edit="1s/{[ ]*}/{\"builtin-baseline\":\"$b\"}/;t
+1s/{/{\"builtin-baseline\":\"$b\",/"
+  fi
+  sed "$edit" "$manifest/vcpkg.json" > "$manifest/new.json" && mv "$manifest/new.json" "$manifest/vcpkg.json"
   exit 0
 fi
 mkdir -p "$installed/vcpkg" "$installed/$triplet/share/demo"
@@ -288,11 +296,20 @@ exit 0
 			Tool(
 			    "conan",
 			    R"sh(
+# Asked before every install; not counted as a run of Conan.
+[ "$1 $2" = "profile show" ] && { echo "$FAKE_PROFILE"; exit 0; }
 echo "$@" >> ")sh" + Calls().string() +
 			        R"sh("
 [ -n "$FAKE_FAIL" ] && exit 1
 [ "$1" = profile ] && { [ -z "$FAKE_NO_FILES" ] && echo "[settings]" > "$CONAN_HOME/profiles/default"; exit 0; }
-[ "$1" = graph ] && [ -n "$FAKE_CONFLICT" ] && { printf '%s\n' "$FAKE_CONFLICT"; exit 1; }
+if [ "$1" = graph ] && [ -n "$FAKE_CONFLICT" ]; then
+  answer=$FAKE_CONFLICT
+  # With a second conflict, the two take turns.
+  if [ -n "$FAKE_OTHER_CONFLICT" ]; then
+    if [ -e "$CONAN_HOME/turn" ]; then rm "$CONAN_HOME/turn"; answer=$FAKE_OTHER_CONFLICT; else : > "$CONAN_HOME/turn"; fi
+  fi
+  printf '%s\n' "$answer"; exit 1
+fi
 for argument in "$@"; do
   case "$argument" in
     *conanfile.txt) recipe=$argument ;;

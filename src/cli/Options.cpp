@@ -1,5 +1,8 @@
 #include <cli/Options.h>
 
+#include <cli/Tools.h>
+#include <composition/Registry.h>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -266,6 +269,13 @@ namespace anpcx
 			else
 			{
 				options.words.push_back(argument);
+				// What follows a component's name is for its program, options and all.
+				if ((options.words.size() == 1) && FindTool(DefaultComponents(), argument))
+				{
+					const auto rest = arguments.subspan(i + 1);
+					options.passthrough.assign(rest.begin(), rest.end());
+					break;
+				}
 			}
 		}
 		return options;

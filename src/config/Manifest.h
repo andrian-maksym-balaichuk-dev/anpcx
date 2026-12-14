@@ -5,6 +5,9 @@
 #include <model/Ownership.h>
 #include <model/Target.h>
 
+#include <nlohmann/json.hpp>
+
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -15,10 +18,9 @@
 namespace anpcx
 {
 	/**
-	 * @brief One provider's table, which only that provider understands. Nested keys are joined with a dot, and a
-	 *        single value is a list of one: `settings.os = "Linux"` is { "settings.os", { "Linux" } }.
+	 * @brief One provider's table, which only that provider understands. It keeps TOML's types and nesting.
 	 */
-	using ProviderSettings = std::map<std::string, std::vector<std::string>>;
+	using ProviderSettings = nlohmann::json;
 
 	/**
 	 * @brief One [environments.<name>]: what differs from the rest of anpcx.toml. Empty means no difference.
@@ -31,6 +33,9 @@ namespace anpcx
 		std::string generator;
 		BuildType buildType{ BuildType::Default };
 	};
+
+	/** @brief The sections beside [providers.<id>] that hold a component's table, as [<category>.<id>]. */
+	inline constexpr std::array<std::string_view, 4> ToolCategories{ "systems", "generators", "caches", "compilers" };
 
 	/**
 	 * @brief The contents of anpcx.toml, or of a single file's metadata block.
@@ -51,6 +56,7 @@ namespace anpcx
 		BuildType buildType{ BuildType::Default };
 		ResolutionMode resolution{ ResolutionMode::Unspecified };
 		std::map<std::string, ProviderSettings> providers; /**< by provider identifier */
+		std::map<std::string, ProviderSettings> tools;     /**< other components', by "<category>.<id>" */
 		std::vector<Target> targets; /**< [target.<name>], by name; empty means one program from `sources` */
 		std::map<std::string, NamedEnvironment> environments;
 		BuildOwner buildOwner{ BuildOwner::Unspecified };                /**< `[project] mode` */

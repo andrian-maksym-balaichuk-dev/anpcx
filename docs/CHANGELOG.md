@@ -4,6 +4,19 @@
 - Added named environments: `[environments.<name>]` in `anpcx.toml` with `compiler`, `provider`, `system`,
   `generator` and `configuration`, chosen with `--env <name>`; `default` applies without it.
 - Added `--compiler <spec>` for one command.
+- `[providers.*]` keeps TOML's types and nesting, and takes `args` and `env`. vcpkg gained `ports` (features,
+  default-features, host, platform), `overrides`, `registries` and `default-registry`; Conan gained `profile-inputs`
+  and `conflict-attempts`. Each project with such a table configures once in a new build directory after the upgrade.
+- Added `[systems.<name>]`, `[generators.<name>]`, `[caches.<name>]` and `[compilers.<name>]`, with `env`, and
+  `args` for build systems.
+- Added `anpcx <name> ...` for every component: `anpcx conan remote add`, `anpcx cmake --version`.
+- `vcpkg.json` projects take `--offline`, `--frozen` and `--refresh`; `sync` uses the features, triplets and overlays
+  the last configure had.
+- Changed: `lock` and `update` change only the baseline in your `vcpkg.json`, and keep its formatting.
+- Changed: with Conan's default profile, a `CXX` of another compiler family is now an error.
+- Changed: a preset's own toolchain file is used together with the provider's instead of being refused.
+- Conan profiles with `include()` are reused; templated ones when `profile-inputs` says what they read.
+- Fixed: a conflict that needed more than seven attempts was reported as unsolvable.
 - Fixed: with a toolchain chosen by `toolchain use`, `clean` could remove another environment's build directories.
 
 ## 0.1.0 (2026-12-13)

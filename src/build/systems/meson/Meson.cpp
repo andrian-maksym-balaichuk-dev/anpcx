@@ -84,6 +84,7 @@ namespace anpcx
 				arguments.insert(arguments.end(), { option, native.path.string() });
 			}
 			for (const auto& definition : options.definitions) { arguments.push_back("-D" + definition); }
+			arguments.insert(arguments.end(), options.systemArguments.begin(), options.systemArguments.end());
 			return arguments;
 		}
 

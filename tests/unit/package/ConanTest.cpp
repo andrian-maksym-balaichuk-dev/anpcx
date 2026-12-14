@@ -1,5 +1,6 @@
 #include <TestSupport.h>
 
+#include <package/providers/conan/Compatibility.h>
 #include <package/providers/conan/Conan.h>
 #include <package/providers/conan/Conflict.h>
 #include <package/providers/conan/Graph.h>
@@ -523,10 +524,14 @@ TEST_F(Conan, GivenSettingsWhenInstalledThenConanGetsThemAndAChangeInstallsAgain
 	File("project/mine.profile", "[settings]\nos=Linux\n");
 	fs::remove(Root() / "home/profiles/default"); // neither profile is the default one
 	request.root = Root() / "project";
-	request.settings = { { "profile-host", { "mine.profile" } },   { "profile-build", { "named" } },
-		                 { "build-policy", { "never" } },          { "remotes", { "company", "conancenter" } },
-		                 { "settings.compiler.cppstd", { "17" } }, { "options.demo/*:shared", { "true" } },
-		                 { "conf.tools.build:jobs", { "4" } } };
+	request.settings = { { "profile-host", "mine.profile" },
+		                 { "profile-build", "named" },
+		                 { "build-policy", "never" },
+		                 { "remotes", { "company", "conancenter" } },
+		                 { "settings", { { "compiler", { { "cppstd", "17" } } } } },
+		                 { "options", { { "demo/*:shared", true } } },
+		                 { "conf", { { "tools.build:jobs", 4 } } },
+		                 { "args", { "--build-require" } } };
 
 	// When
 	const auto first = anpcx::InstallDependencies(request);
@@ -542,7 +547,8 @@ TEST_F(Conan, GivenSettingsWhenInstalledThenConanGetsThemAndAChangeInstallsAgain
 	EXPECT_EQ(edited->status, anpcx::EnvironmentStatus::Installed);
 	for (const auto& argument : { "-pr:h=" + (Root() / "project/mine.profile").string(), std::string{ "-pr:b=named" },
 	                              std::string{ "--build=never" }, std::string{ "-r=company -r=conancenter" },
-	                              std::string{ "-o demo/*:shared=True" }, std::string{ "-c tools.build:jobs=4" } })
+	                              std::string{ "-o demo/*:shared=True" }, std::string{ "-c tools.build:jobs=4" },
+	                              std::string{ "--build-require" } })
 	{
 		EXPECT_TRUE(calls.contains(argument)) << argument << "\n" << calls;
 	}
@@ -552,19 +558,19 @@ TEST_F(Conan, GivenSettingsWhenInstalledThenConanGetsThemAndAChangeInstallsAgain
 
 TEST_F(Conan, GivenSettingsConanCannotTakeWhenInstalledThenRefuses)
 {
-	for (const auto& settings : { anpcx::ProviderSettings{ { "profile", { "x" } } },
-	                              anpcx::ProviderSettings{ { "settings.build_type", { "Debug" } } },
-	                              anpcx::ProviderSettings{ { "profile-host", { "a", "b" } } } })
+	for (const auto* const text : { R"({"profile": "x"})", R"({"settings": {"build_type": "Debug"}})", R"({"profile-host": ["a", "b"]})",
+	                                R"({"args": ["--lockfile=x"]})", R"({"args": ["--lockfile-o=x"]})", R"({"args": ["-r=x"]})",
+	                                R"({"env": {"CONAN_HOME": "x"}})", R"({"conflict-attempts": 0})" })
 	{
 		// Given
 		auto request = Request();
-		request.settings = settings;
+		request.settings = anpcx::ProviderSettings::parse(text);
 
 		// When
 		const auto installed = anpcx::InstallDependencies(request);
 
 		// Then
-		ASSERT_FALSE(installed.has_value()) << settings.begin()->first;
+		ASSERT_FALSE(installed.has_value()) << text;
 		EXPECT_EQ(CallCount(), 0);
 	}
 }
@@ -775,4 +781,125 @@ TEST_F(Conan, GivenNothingToDependOnWhenInstalledThenNoMakeFileIsExpected)
 	ASSERT_TRUE(second.has_value()) << second.error().message;
 	EXPECT_TRUE(first->targets.empty());
 	EXPECT_EQ(second->status, anpcx::EnvironmentStatus::Reused);
+}
+
+TEST(Compatibility, GivenAProfilesCompilerWhenComparedThenOnlyAnotherFamilyIsAMismatch)
+{
+	// Given
+	const std::string apple{ "#define __apple_build_version__ 1\n#define __clang__ 1\n#define __clang_major__ 17\n" };
+	const std::string gcc{ "#define __GNUC__ 14\n" };
+	const std::string msvc{ "#define _MSC_VER 1944\n" };
+
+	// When
+	const auto same = anpcx::CompilerDifference(apple, "apple-clang", "17.0");
+	const auto older = anpcx::CompilerDifference(apple, "apple-clang", "16");
+	const auto llvm = anpcx::CompilerDifference(apple, "clang", "17");
+	const auto gnu = anpcx::CompilerDifference(gcc, "clang", "18");
+	const auto toolset = anpcx::CompilerDifference(msvc, "msvc", "193");
+
+	// Then
+	EXPECT_TRUE(same.mismatch.empty() && same.note.empty());
+	EXPECT_TRUE(older.mismatch.empty() && !older.note.empty());
+	EXPECT_FALSE(llvm.mismatch.empty());
+	EXPECT_FALSE(gnu.mismatch.empty());
+	EXPECT_TRUE(toolset.mismatch.empty() && !toolset.note.empty());
+	EXPECT_TRUE(anpcx::CompilerDifference(msvc, "clang", "18").mismatch.empty());
+}
+
+TEST_F(Conan, GivenADefaultProfileOfAnotherCompilerWhenInstalledThenRefusesUnlessTheProfileIsNamed)
+{
+	// Given
+	Tool("other-cxx", "echo '#define __GNUC__ 14'\n");
+	SetEnvironment("CXX", (Root() / "tools/other-cxx").string());
+	SetEnvironment("FAKE_PROFILE", R"({"host":{"settings":{"compiler":"apple-clang","compiler.version":"17"}}})");
+	auto request = Request();
+
+	// When
+	const auto refused = anpcx::InstallDependencies(request);
+	const auto calls = CallCount();
+	request.settings = { { "profile-host", "default" } };
+	const auto chosen = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_FALSE(refused.has_value());
+	EXPECT_TRUE(refused.error().message.contains("apple-clang")) << refused.error().message;
+	EXPECT_EQ(calls, 0);
+	EXPECT_TRUE(chosen.has_value()) << chosen.error().message;
+}
+
+TEST_F(Conan, GivenAProfileThatIncludesAnotherWhenTheIncludedOneChangesThenConanRunsAgain)
+{
+	// Given
+	File("home/profiles/base", "[settings]\nos=Linux\n");
+	File("home/profiles/default", "include(base)\n");
+	const auto request = Request();
+	const auto first = anpcx::InstallDependencies(request);
+	const auto again = anpcx::InstallDependencies(request);
+	const auto reused = CallCount();
+
+	// When
+	File("home/profiles/base", "[settings]\nos=Macos\n");
+	const auto edited = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(first.has_value() && again.has_value() && edited.has_value());
+	EXPECT_EQ(reused, 1);
+	EXPECT_EQ(CallCount(), 2);
+}
+
+TEST_F(Conan, GivenATemplatedProfileWhenItsInputsAreDeclaredThenTheyDecideReuse)
+{
+	// Given
+	File("home/profiles/default", "[settings]\nos={{ os.getenv('WANTED_OS') }}\n");
+	SetEnvironment("WANTED_OS", "Linux");
+	auto request = Request();
+	request.settings = { { "profile-inputs", { "env:WANTED_OS" } } };
+	const auto first = anpcx::InstallDependencies(request);
+	const auto again = anpcx::InstallDependencies(request);
+	const auto reused = CallCount();
+
+	// When
+	SetEnvironment("WANTED_OS", "Macos");
+	const auto changed = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(first.has_value() && again.has_value() && changed.has_value());
+	EXPECT_EQ(reused, 1);
+	EXPECT_EQ(CallCount(), 2);
+}
+
+TEST_F(ConanConflict, GivenConflictsThatBringBackAnEarlierRequestWhenInstalledThenStopsAsking)
+{
+	// Given
+	const auto request = Declared("1.0"); // exact, so it stays first and Conan keeps refusing
+	const auto clash = [](const std::string& by) {
+		return R"({"graph":{"error":{"type":"conflict","name":"fmt","branch1":{"src_ref":"None","require":{"require":"fmt/1.0"}},)"
+		       R"("branch2":{"src_ref":")" +
+		    by + R"(","require":{"require":"fmt/2.0"}}}}})";
+	};
+	SetEnvironment("FAKE_CONFLICT", clash("spdlog/2.0"));
+	SetEnvironment("FAKE_OTHER_CONFLICT", clash("spdlog/1.0"));
+	SetEnvironment("FAKE_FIRST", "fmt");
+
+	// When
+	const auto environment = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_FALSE(environment.has_value());
+	EXPECT_TRUE(environment.error().message.contains("no versions satisfy")) << environment.error().message;
+}
+
+TEST_F(ConanConflict, GivenABudgetOfOneAttemptWhenItClashesThenSaysTheBudgetRanOut)
+{
+	// Given
+	auto request = Declared("*");
+	request.settings = { { "conflict-attempts", 1 } };
+	SetEnvironment("FAKE_FIRST", "fmt");
+
+	// When
+	const auto environment = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_FALSE(environment.has_value());
+	EXPECT_TRUE(environment.error().message.contains("conflict-attempts")) << environment.error().message;
 }

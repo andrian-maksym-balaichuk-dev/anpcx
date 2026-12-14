@@ -605,3 +605,28 @@ INSTANTIATE_TEST_SUITE_P(
     ForeignGenerator,
     ::testing::Values(std::pair{ "Xcode", "app.xcodeproj" }, std::pair{ "Visual Studio 17 2022", "app.sln" }, std::pair{ "Visual Studio 18 2026", "app.slnx" }));
 // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
+
+TEST_F(Build, GivenAPresetWithAReadableToolchainWhenDependenciesNeedOneThenConanIncludesIt)
+{
+	// Given
+	CMakeApp("x", "if(NOT FROM_PRESET)\nmessage(FATAL_ERROR \"lost\")\nendif()\n");
+	File("conanfile.txt", "[requires]\ndemo/1.0\n");
+	File("mine.cmake", "set(FROM_PRESET 1)\n");
+	File("CMakePresets.json", R"({"version":6,"configurePresets":[{"name":"own","generator":"Ninja","toolchainFile":"mine.cmake"}]})");
+	File("home/profiles/default", "");
+	SetEnvironment("CONAN_HOME", (Root() / "home").string());
+	// Conan's toolchain includes the user's one, as `user_toolchain` makes it.
+	Tool(
+	    "conan",
+	    "for a in \"$@\"; do case $a in --output-folder=*) o=${a#*=};; *user_toolchain=*) u=${a#*=[\\\"}; "
+	    "u=${u%\\\"]};; esac; done\n"
+	    "[ -n \"$o\" ] && mkdir -p \"$o\" && echo \"include(\\\"$u\\\")\" > \"$o/conan_toolchain.cmake\" && : > "
+	    "\"$o/conandeps.mk\"\n"
+	    "echo '{\"graph\":{\"nodes\":{\"0\":{\"dependencies\":{}}}}}'\n");
+
+	// When
+	const auto report = Run({ .preset = "own", .toolOutput = anpcx::OutputRouting::Stderr });
+
+	// Then
+	ASSERT_TRUE(report.has_value()) << report.error().message;
+}

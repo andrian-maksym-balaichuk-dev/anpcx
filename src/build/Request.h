@@ -58,6 +58,7 @@ namespace anpcx
 		std::string target;
 		std::filesystem::path buildDirectory; /**< a directory the user owns; anpcx never wipes it */
 		std::vector<std::string> definitions;
+		std::vector<std::string> systemArguments;           /**< `args` of the build system's table, for configuring */
 		OutputRouting toolOutput{ OutputRouting::Inherit }; /**< `Stderr` keeps stdout for JSON or the program run */
 		bool isExplainOnly{ false }; /**< say what a build would redo; configure and compile nothing */
 		bool isExplaining{ false };  /**< record why each thing was chosen, for `why` */

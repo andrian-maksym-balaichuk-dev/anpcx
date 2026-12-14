@@ -52,6 +52,12 @@ namespace anpcx
 			descriptor.markers = Markers;
 			descriptor.manifestName = "conanfile or anpcx.toml";
 			descriptor.homeVariable = "CONAN_HOME";
+			static constexpr std::array<std::string_view, 13> Settings{
+				"profile-host", "profile-build", "profile-inputs", "build-policy",   "conflict-attempts", "remotes",
+				"settings",     "options",       "conf",           "build-settings", "build-options",     "build-conf",
+				"args"
+			};
+			descriptor.settings = Settings;
 			descriptor.produces = { IntegrationKind::Toolchain, IntegrationKind::MachineFile, IntegrationKind::CompilerFlags };
 			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::NeedsBuildType, ProviderTrait::Offline,
 				                  ProviderTrait::Refresh };
@@ -73,6 +79,10 @@ namespace anpcx
 		 * @copydoc ProviderEntry::graph
 		 */
 		[[nodiscard]] static Result<std::optional<DependencyGraph>> Graph(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::tool
+		 */
+		[[nodiscard]] static Result<int> Tool(const ProviderSettings& settings, std::span<const std::string> arguments);
 		/**
 		 * @copydoc ProviderEntry::isAvailable
 		 */

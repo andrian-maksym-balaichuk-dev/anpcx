@@ -97,8 +97,8 @@ namespace anpcx
 	struct PrepareRequest
 	{
 		DependencySource source;
-		ProviderSettings settings;            /**< the provider's own table in anpcx.toml */
-		std::filesystem::path root;           /**< what relative paths in those settings start from */
+		ProviderSettings settings = ProviderSettings::object(); /**< the provider's own table in anpcx.toml */
+		std::filesystem::path root;                             /**< what relative paths in those settings start from */
 		std::filesystem::path buildDirectory; /**< where the build system will configure; empty when it has none */
 		std::filesystem::path directory;      /**< anpcx's own files for this resolution */
 		std::filesystem::path output;         /**< generated files, when the environment cannot be shared */

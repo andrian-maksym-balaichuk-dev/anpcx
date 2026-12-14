@@ -16,9 +16,10 @@
 | Benchmarks | PARTIAL | fmt only, warm caches, busy desktop; cold builds not measured since the 0.1.0 fixes |
 | vcpkg with CMake | PARTIAL | `anpcx.toml` projects with sync, lock, update and offline; `vcpkg.json` projects without offline. Tested on macOS arm64 only |
 | Meson with Conan or no dependencies | PARTIAL | build, run, test |
+| Component tables, `anpcx <name>`, native vcpkg `--offline` | PARTIAL | real Conan 2.26.2 and vcpkg 2026-11-30 on macOS arm64 only; a local git registry and a local `conan_server` were tried. Generator, cache and compiler tables with stand-in tools only |
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
 | Xmake, Make, Bazel | NOT STARTED | detected only |
-| `config`, vcpkg with Meson and single files, vcpkg features and registries in `anpcx.toml`, managing Conan remotes and profiles | NOT STARTED | |
+| `config`, vcpkg with Meson and single files, managing Conan profiles | NOT STARTED | |
 | `tree`, `why` | PARTIAL | tried on macOS arm64 only. `why --rebuild` is CMake only, and names files only with Ninja |
 | `bench`, `optimize` | PARTIAL | tried on macOS arm64 only |
 | `toolchain` | PARTIAL | a real Ninja install on macOS arm64; an LLVM or CMake download has not been tried, nor Linux or Windows |
@@ -33,17 +34,11 @@
 - Private vulnerability reporting has to be turned on in the repository's settings; [SECURITY.md](SECURITY.md) relies on it.
 
 ## Known limits
-- Conan: when requirements clash, anpcx asks again at most 7 times, moving ranges last and then trying older releases of
-  packages without a version. A clash that needs more than that is reported.
-- `lock` and `update` in a `vcpkg.json` project let vcpkg write that file, which also reformats it.
 - toml++ has not been compiled on Linux or Windows yet, nor has the vcpkg provider.
-- A Conan profile with `include()` or templates is never reused: anpcx runs Conan each time.
 - On Windows a self-update renames the running program aside first; killed between the two renames, the program is only
   in `anpcx.exe.previous`.
 - In the one build in which Ninja compacts its log, the steps of that build are not reported.
 - The `INCLUDE`, `CL` and `_CL_` directories that single files now watch on Windows have not been tried there.
-- A Conan default profile that names a different compiler than `CXX` is not detected.
-- With Conan dependencies, a preset that sets its own toolchain is rejected; pass the file as `-DCMAKE_TOOLCHAIN_FILE` so both apply.
 - `anpcx cache clean` waits until programs started by `anpcx run` from the cache exit.
 - A changed file inside a Conan package is noticed only if the package manifest changes too.
 - `anpcx run` on a `--build-dir` configured without anpcx needs one reconfigure to list executables.
@@ -59,3 +54,7 @@
 - Windows: arguments and file names outside the system's code page need Windows 10 1903 or later and a build with cl or
   clang-cl, which get the UTF-8 manifest; a MinGW build does not.
 - The macOS and Windows binaries are not signed.
+- A templated Conan profile is reused only when `profile-inputs` says what it reads.
+- Conan's default profile is compared with the compiler by family; libstdc++ against libc++ and MSVC's runtime are not.
+- A `vcpkg.json` preset has to be configured once before `sync`, `--offline` or `--refresh`: only CMake reads what it sets.
+- `--offline` with a git registry relies on vcpkg's cache of it; anpcx blocks git's network transports for that run.

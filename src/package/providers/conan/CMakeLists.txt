@@ -1,4 +1,4 @@
-anpcx_add_module(conan Conan.cpp Conflict.cpp Graph.cpp)
+anpcx_add_module(conan Conan.cpp Compatibility.cpp Conflict.cpp Graph.cpp)
 target_link_libraries(anpcx_conan
     PUBLIC anpcx::package
     PRIVATE anpcx::artifact anpcx::toolchain nlohmann_json::nlohmann_json)

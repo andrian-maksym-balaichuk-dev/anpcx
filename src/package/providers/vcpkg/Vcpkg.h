@@ -74,9 +74,13 @@ namespace anpcx
 			descriptor.manifestName = "vcpkg.json or anpcx.toml";
 			descriptor.note = "vcpkg.json is used with CMake when VCPKG_ROOT is set or vcpkg is on PATH";
 			descriptor.buildVariables = BuildVariables;
+			static constexpr std::array<std::string_view, 9> Settings{
+				"triplet",    "host-triplet",     "overlay-ports", "overlay-triplets", "ports", "overrides",
+				"registries", "default-registry", "args"
+			};
+			descriptor.settings = Settings;
 			descriptor.produces = { IntegrationKind::Toolchain };
-			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::Offline, ProviderTrait::Refresh,
-				                  ProviderTrait::NativeInBuild };
+			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::Offline, ProviderTrait::Refresh };
 			return descriptor;
 		}
 		/**
@@ -95,6 +99,10 @@ namespace anpcx
 		 * @copydoc ProviderEntry::graph
 		 */
 		[[nodiscard]] static Result<std::optional<DependencyGraph>> Graph(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::tool
+		 */
+		[[nodiscard]] static Result<int> Tool(const ProviderSettings& settings, std::span<const std::string> arguments);
 		/**
 		 * @copydoc ProviderEntry::isAvailable
 		 */

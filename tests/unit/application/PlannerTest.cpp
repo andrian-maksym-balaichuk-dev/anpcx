@@ -104,24 +104,6 @@ TEST_F(Planner, GivenAProviderThatCannotServeASingleFileWhenPlannedThenRefuses)
 	EXPECT_EQ(built.error().kind, anpcx::ErrorKind::NotImplemented) << built.error().message;
 }
 
-TEST_F(Planner, GivenOfflineWhenTheProviderNeedsTheNetworkThenItIsRefusedHoweverItWasChosen)
-{
-	// Given
-	CMakeApp();
-	File("vcpkg.json", "{}");
-	const anpcx::BuildPolicies offline{ .network = anpcx::NetworkPolicy::Offline };
-
-	// When
-	const auto named = anpcx::MakePlan(All(), Here(), { .components = { .provider = "vcpkg" }, .policies = offline });
-	const auto detected = anpcx::MakePlan(All(), Here(), { .policies = offline });
-
-	// Then
-	ASSERT_FALSE(named.has_value());
-	EXPECT_EQ(named.error().kind, anpcx::ErrorKind::NotImplemented);
-	ASSERT_FALSE(detected.has_value());
-	EXPECT_EQ(detected.error().kind, anpcx::ErrorKind::NotImplemented);
-}
-
 TEST_F(Planner, GivenAManifestTheSystemCannotUseWhenPlannedThenItIsOnlyLeftOutOnRequest)
 {
 	// Given
@@ -172,8 +154,7 @@ TEST_F(Planner, GivenARequestThatCannotWorkWhenSyncingOrLockingThenNothingIsWrit
 	File("conanfile.txt", "");
 
 	// When
-	const auto synced = anpcx::SynchronizeProject(
-	    All(), Here(), { .components = { .provider = "vcpkg" }, .policies = { .network = anpcx::NetworkPolicy::Offline } });
+	const auto synced = anpcx::SynchronizeProject(All(), Here(), { .components = { .provider = "apt" } });
 	const auto locked =
 	    anpcx::LockProject(All(), Here(), { .policies = { .lock = anpcx::LockPolicy::Locked } }, anpcx::PinPolicy::Keep);
 
@@ -201,7 +182,7 @@ TEST_F(Planner, GivenAPresetNamingTheProvidersToolchainWhenRejectingThenOnlyOthe
 	EXPECT_FALSE(refused.has_value());
 }
 
-TEST_F(Planner, GivenAPolicyTheProviderCannotKeepWhenPlannedThenRefuses)
+TEST_F(Planner, GivenAVcpkgManifestWhenOfflineOrRefreshIsAskedThenItIsPlanned)
 {
 	// Given
 	CMakeApp();
@@ -212,8 +193,8 @@ TEST_F(Planner, GivenAPolicyTheProviderCannotKeepWhenPlannedThenRefuses)
 	const auto refreshed = anpcx::MakePlan(All(), Here(), { .policies = { .reuse = anpcx::ReusePolicy::Refresh } });
 
 	// Then
-	EXPECT_FALSE(offline.has_value());
-	EXPECT_FALSE(refreshed.has_value());
+	EXPECT_TRUE(offline.has_value());
+	EXPECT_TRUE(refreshed.has_value());
 }
 
 TEST_F(Planner, GivenSeveralCandidatesWhenDetectedThenTheOthersAreNamed)
