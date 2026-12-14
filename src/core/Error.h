@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -26,5 +27,7 @@ namespace anpcx
 		ErrorKind kind{ ErrorKind::Environment };
 		std::string code;                      /**< stable name for programs; empty means the kind's own */
 		std::vector<std::string> suggestion;   /**< a command that may help, as an argument vector */
+		std::string file;                    /**< the file at fault; may be empty */
+		std::size_t line{ 0 };               /**< its line, from 1; 0 when unknown */
 	};
 }

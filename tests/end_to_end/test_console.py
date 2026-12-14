@@ -19,19 +19,83 @@ def tree(root):
     return {str(p.relative_to(root)): p.stat().st_mtime_ns for p in root.rglob("*")}
 
 
-@pytest.mark.parametrize("arguments", [
-    ["version"], ["support"], ["inspect"], ["doctor"], ["plan"], ["build"], ["profile", "build"],
-    ["why", "--configuration"], ["sync"], ["lock"], ["update"], ["tree"], ["clean"], ["cache", "clean"],
-])
-def test_every_json_command_prints_one_versioned_document(anpcx, ok, tmp_path, arguments):
+# The keys every document of a command has, beside "schema", and their types.
+SCHEMAS = {
+    "version": {"version": str},
+    "support": {"providers": list, "systems": list, "generators": list, "compilerCaches": list, "compilers": list,
+                "host": str},
+    "inspect": {},
+    "doctor": {"tools": dict},
+    "plan": {"project": str, "system": str, "provider": str, "generator": str, "compiler": str, "compilerCache": str,
+             "buildType": str, "notes": list},
+    "build": {"buildDirectory": str, "configured": bool, "dependenciesInstalled": bool, "dependencySeconds": float,
+              "configureSeconds": float, "buildSeconds": float, "compilerCache": (str, type(None)),
+              "cacheHits": (int, type(None)), "cacheMisses": (int, type(None)), "peakChildMemoryKiB": int,
+              "steps": (list, type(None))},
+    "why --configuration": {"decisions": list, "rebuild": list},
+    "sync": {"dependencies": (int, type(None)), "buildType": (str, type(None))},
+    "lock": {"lockfile": (str, type(None))},
+    "tree": {"nodes": list},
+    "clean": {"removed": list, "dryRun": bool},
+    "cache clean": {"cache": str, "dryRun": bool, "kept": int},
+    "optimize": {"recommendations": list},
+    "toolchain list": {"toolchains": list},
+}
+SCHEMAS["profile build"] = SCHEMAS["build"]
+SCHEMAS["update"] = SCHEMAS["lock"]
+
+
+@pytest.mark.parametrize("command", SCHEMAS)
+def test_every_json_command_prints_one_versioned_document(anpcx, ok, tmp_path, command):
     ok("init", "app")
 
     # doctor says 3 when a tool it needs is missing, and still prints its document.
-    result = anpcx(*arguments, "--json", cwd=tmp_path / "app")
+    result = anpcx(*command.split(), "--json", cwd=tmp_path / "app")
 
-    assert result.returncode in (0, 3) if arguments == ["doctor"] else result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["schema"] == 1
+    assert result.returncode == 0 or (command == "doctor" and result.returncode == 3), result.stderr
+    parsed = json.loads(result.stdout)
+    assert parsed.pop("schema") == 1
     assert "\x1b" not in result.stdout
+    for key, kind in SCHEMAS[command].items():
+        assert isinstance(parsed[key], kind), (key, parsed.get(key))
+    if SCHEMAS[command]:
+        assert set(parsed) == set(SCHEMAS[command]), "a key was added or removed: check JsonSchema"
+
+
+@pytest.mark.parametrize("arguments", [["help"], ["cmake", "--version"], []])
+def test_nothing_but_a_document_reaches_stdout_when_json_is_asked(anpcx, arguments):
+    result = anpcx("--json", *arguments)
+
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["error"]["code"] == "usage"
+
+
+def test_an_error_in_anpcx_toml_names_its_line(anpcx, tmp_path):
+    (tmp_path / "anpcx.toml").write_text('[project]\nname = "a"\nnonsense = 1\n')
+
+    error = document(anpcx, "build", code=3)["error"]
+
+    assert error["code"] == "invalid-manifest" and error["location"] == {"file": "anpcx.toml", "line": 3}, error
+
+
+def test_a_pair_and_a_target_that_do_not_exist_have_codes(anpcx, ok, tmp_path):
+    ok("init", "app")
+    app = tmp_path / "app"
+    (app / "vcpkg.json").write_text("{}")
+    (app / "meson.build").write_text("project('x', 'cpp')\n")
+    pair = document(anpcx, "build", "--mode", "legacy", "--system", "meson", "--provider", "vcpkg", cwd=app, code=4)
+
+    assert pair["error"]["code"] == "incompatible-components", pair
+    (app / "meson.build").unlink()
+    missing = anpcx("run", "--target", "nothing", cwd=app)
+    assert missing.returncode != 0 and "nothing" in missing.stderr
+
+
+@pytest.mark.parametrize("shell", ["fish", "powershell"])
+def test_the_scripts_that_cannot_be_loaded_here_name_the_same_words(ok, shell):
+    script, reference = ok("completions", shell), ok("completions", "bash").split("'")[1].split()
+    for word in reference:
+        assert word.removeprefix("--") in script, word
 
 
 @pytest.mark.parametrize("arguments, exit_code, code", [

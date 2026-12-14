@@ -158,12 +158,16 @@ namespace anpcx
 		case ErrorKind::NotImplemented: kind = "not-implemented"; break;
 		default: assert(false); break;
 		}
-		return Document({ { "error",
-		                    { { "code", error.code.empty() ? std::string{ kind } : error.code },
-		                      { "kind", kind },
-		                      { "exitCode", std::to_underlying(error.kind) },
-		                      { "message", error.message },
-		                      { "suggestion", error.suggestion } } } });
+		Json body{ { "code", error.code.empty() ? std::string{ kind } : error.code },
+			       { "kind", kind },
+			       { "exitCode", std::to_underlying(error.kind) },
+			       { "message", error.message },
+			       { "suggestion", error.suggestion } };
+		if (!error.file.empty())
+		{
+			body["location"] = { { "file", error.file }, { "line", error.line } };
+		}
+		return Document({ { "error", std::move(body) } });
 	}
 
 	std::string ToJson(const SupportReport& report)

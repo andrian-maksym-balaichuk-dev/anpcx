@@ -279,7 +279,9 @@ namespace anpcx
 			{
 				return {};
 			}
-			return Fail(std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name }, ErrorKind::NotImplemented);
+			return Fail({ .message = std::string{ refused } + " is not supported with " + std::string{ provider.descriptor.name },
+			              .kind = ErrorKind::NotImplemented,
+			              .code = "incompatible-components" });
 		}
 
 		// Registration order is the documented preference; the other candidates are named.
@@ -391,7 +393,7 @@ namespace anpcx
 			{
 				message += "; --provider none leaves " + std::string{ descriptor.manifestName } + " to the build";
 			}
-			return Fail(message, ErrorKind::NotImplemented);
+			return Fail({ .message = message, .kind = ErrorKind::NotImplemented, .code = "incompatible-components" });
 		}
 	}
 
@@ -1011,7 +1013,9 @@ namespace anpcx
 			ANPCX_TRY(named, Named(components, id));
 			if (!isUsable(*named))
 			{
-				return Fail(std::string{ named->descriptor.name } + " does not serve single files", ErrorKind::NotImplemented);
+				return Fail({ .message = std::string{ named->descriptor.name } + " does not serve single files",
+				              .kind = ErrorKind::NotImplemented,
+				              .code = "incompatible-components" });
 			}
 			provider = named;
 		}

@@ -1049,7 +1049,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				                                                  "sync",    "tree",  "update",   "why" };
 			const auto isListing = (name == "toolchain") && (options.words.size() == 2) && (options.words.back() == "list");
 			// An unknown name is reported as that, not as this.
-			const auto isKnown = std::ranges::contains(Commands, name, &Entry::name);
+			// `help` and a component's own command have no document either.
+			const auto isKnown = (name == "help") || std::ranges::contains(Commands, name, &Entry::name) ||
+			    FindTool(DefaultComponents(), name).has_value();
 			if ((options.format == OutputFormat::Json) && isKnown && !std::ranges::contains(Documents, name) && !isListing &&
 			    !isCacheClean)
 			{
@@ -1096,12 +1098,17 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return {};
 		}
 
-		void PrintHelp()
+		Result<int> PrintHelp(const OutputFormat format)
 		{
+			if (format == OutputFormat::Json)
+			{
+				return Fail("--json is not available for this command", ErrorKind::Usage);
+			}
 			std::print("{}", Help);
 			std::string names;
 			for (const auto& tool : Tools(DefaultComponents())) { names.append(" ").append(tool.id); }
 			std::println("\n<name> is one of:{}", names);
+			return 0;
 		}
 	}
 
@@ -1124,8 +1131,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 	{
 		if (options.words.empty() || (options.words.front() == "help"))
 		{
-			PrintHelp();
-			return 0;
+			return PrintHelp(options.format);
 		}
 		const auto name = options.words.front();
 		if (name == "version")

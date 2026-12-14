@@ -48,9 +48,17 @@ namespace anpcx
 			return Trim(line);
 		}
 
+		std::unexpected<Error> FailAtLine(const std::size_t line, const std::string_view message)
+		{
+			return Fail({ .message = std::format("anpcx.toml:{}: {}", line, message),
+			              .code = "invalid-manifest",
+			              .file = "anpcx.toml",
+			              .line = line });
+		}
+
 		std::unexpected<Error> FailAt(const toml::node& node, const std::string_view message)
 		{
-			return Fail(std::format("anpcx.toml:{}: {}", node.source().begin.line, message));
+			return FailAtLine(node.source().begin.line, message);
 		}
 
 		std::unexpected<Error> Unsupported(const std::string_view key, const toml::node& node)
@@ -518,7 +526,7 @@ namespace anpcx
 			if (!parsed)
 			{
 				const auto& error = parsed.error();
-				return Fail(std::format("anpcx.toml:{}: {}", error.source().begin.line, error.description()));
+				return FailAtLine(error.source().begin.line, error.description());
 			}
 			Manifest manifest;
 			for (const auto& [name, node] : parsed.table())
