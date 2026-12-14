@@ -34,6 +34,8 @@
 - `anpcx.toml` projects take header-only vcpkg ports that name no target, such as `stb`.
 - vcpkg serves single files and Meson projects with dependencies in `anpcx.toml`, through the ports' pkg-config
   files. `ports.<name>.modules` names what a single file links a port by.
+- `ports.<name>.targets` names the CMake targets of a port, instead of the first its usage text suggests.
+- A `conanfile.py` that uses `CMakeDeps` gets `MakeDeps` too; before, such a build failed.
 - `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings, and
   `test = true` for `anpcx test`.
 - `anpcx init` in a CMake or Meson project adds an `anpcx.toml` beside it, and the project builds as before.

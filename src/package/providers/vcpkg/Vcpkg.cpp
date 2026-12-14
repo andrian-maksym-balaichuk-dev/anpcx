@@ -110,9 +110,12 @@ namespace anpcx
 					return BadSetting("vcpkg", "ports." + name + " is a table, and its host is true or false");
 				}
 				const auto isText = [](const Json& item) { return item.is_string(); };
-				if (port.contains("modules") && (!port.at("modules").is_array() || !std::ranges::all_of(port.at("modules"), isText)))
+				for (const auto* const list : { "modules", "targets" })
 				{
-					return BadSetting("vcpkg", "ports." + name + ".modules is a list of pkg-config module names");
+					if (port.contains(list) && (!port.at(list).is_array() || port.at(list).empty() || !std::ranges::all_of(port.at(list), isText)))
+					{
+						return BadSetting("vcpkg", "ports." + name + "." + list + " is a list of names");
+					}
 				}
 			}
 			return {};
@@ -323,7 +326,9 @@ namespace anpcx
 				ANPCX_TRY(version, ParseVcpkgVersion(package));
 				auto dependency = ports.value(package.name, Json::object());
 				dependency["name"] = package.name;
-				dependency.erase("modules"); // anpcx's own: what a plain compiler links the port by
+				// anpcx's own: what the port is linked by.
+				dependency.erase("modules");
+				dependency.erase("targets");
 				if (version.isMinimum)
 				{
 					dependency["version>="] = version.value;
@@ -666,6 +671,8 @@ namespace anpcx
 			std::error_code error;
 			fs::remove_all(modules, error); // anpcx's own, and a port may have left
 			const auto settings = request.settings.value("ports", Json::object());
+			const auto status = ReadFile(installed / "vcpkg/status").value_or("");
+			const auto graph = ParseVcpkgStatus(status, tool.triplet, {});
 			std::string include;
 			for (const auto c : (installed / tool.triplet / "include").generic_string())
 			{
@@ -678,11 +685,12 @@ namespace anpcx
 				{
 					continue;
 				}
-				// shortcut: the version is not read from the port, add it when a project asks dependency() for one
+				const auto node = std::ranges::find(graph.nodes, package.name, &DependencyNode::name);
 				ANPCX_CHECK(WriteFile(
 				    modules / (package.name + ".pc"),
 				    "Name: " + package.name + "\nDescription: headers of vcpkg's " + package.name +
-				        "\nVersion: 0\nCflags: -I" + include + "\n"));
+				        "\nVersion: " + ((node == graph.nodes.end()) ? std::string{ "0" } : node->version) +
+				        "\nCflags: -I" + include + "\n"));
 			}
 			return {};
 		}
@@ -808,7 +816,18 @@ namespace anpcx
 					    "vcpkg's " + package.name + " names no CMake target to link; a project with its own CMakeLists.txt and vcpkg.json can use it",
 					    ErrorKind::NotImplemented);
 				}
-				for (auto target : found)
+				// The usage text's first suggestion, unless the port's table names others of the same package.
+				auto chosen = found;
+				if (const auto named = ports.value(package.name, Json::object()).value("targets", Arguments{}); !named.empty())
+				{
+					chosen.assign(named.size(), found.front());
+					for (std::size_t i{ 0 }; i < named.size(); ++i)
+					{
+						chosen[i].target = named[i];
+						chosen[i].includeVariable.clear(); // a target of the package's own
+					}
+				}
+				for (auto target : chosen)
 				{
 					target.package = package.name;
 					targets.push_back(std::move(target));

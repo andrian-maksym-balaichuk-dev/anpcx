@@ -110,3 +110,76 @@ def test_requirements_that_disagree_are_resolved_by_conan(ok, tmp_path):
     ok("add", "fmt@11.0.2", cwd=app)  # an older spdlog accepts it
     assert "fmt/11.0.2" in (app / "anpcx.lock").read_text()
     ok("sync", "--locked", "--refresh", cwd=app)
+
+
+CONANFILE = """from conan import ConanFile
+from conan.tools.cmake import CMakeDeps, CMakeToolchain
+
+
+class App(ConanFile):
+    settings = "os", "compiler", "build_type", "arch"
+
+    def requirements(self):
+        if self.settings.os in ("Macos", "Linux", "Windows"):
+            self.requires("fmt/[>=10 <13]")
+
+    def generate(self):
+        CMakeDeps(self).generate()
+        toolchain = CMakeToolchain(self)
+        toolchain.preprocessor_definitions["ANSWER"] = "42"
+        toolchain.generate()
+"""
+
+
+def test_a_conanfile_py_consumer_keeps_its_own_logic(ok, anpcx, tmp_path):
+    (tmp_path / "conanfile.py").write_text(CONANFILE)
+    (tmp_path / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.25)\nproject(app CXX)\nfind_package(fmt CONFIG REQUIRED)\n"
+        "add_executable(app main.cpp)\ntarget_link_libraries(app PRIVATE fmt::fmt)\nenable_testing()\n"
+        "add_test(NAME app COMMAND app)\n")
+    (tmp_path / "main.cpp").write_text(
+        '#include <fmt/core.h>\nint main() { fmt::print("fmt says {}\\n", ANSWER); }\n')
+
+    assert "fmt says 42" in ok("run")
+    ok("test")
+    ok("lock")
+    # A Python recipe can read anything, so Conan runs it every time; locked and offline it still does.
+    assert RAN_CONAN in ok("build", "--locked", "--offline")
+    (tmp_path / "conanfile.py").write_text(CONANFILE.replace('"42"', '"43"'))
+    assert "fmt says 43" in ok("run", "--offline"), "the recipe changed"
+
+
+def test_targets_of_every_kind_take_a_dependency_and_stay_locked_offline(ok, tmp_path):
+    (tmp_path / "anpcx.toml").write_text("""[project]
+name = "kinds"
+[dependencies]
+fmt = "*"
+[target.st]
+type = "static"
+sources = ["st.cpp"]
+link = ["fmt"]
+[target.sh]
+type = "shared"
+sources = ["sh.cpp"]
+[target.obj]
+type = "object"
+sources = ["obj.cpp"]
+[target.iface]
+type = "interface"
+interface-defines = ["IFACE=40"]
+[target.app]
+sources = ["main.cpp"]
+link = ["st", "sh", "obj", "iface", "fmt"]
+test = true
+""")
+    (tmp_path / "st.cpp").write_text(
+        '#include <fmt/format.h>\nint st() { return static_cast<int>(fmt::format("{}", 1).size()); }\n')
+    (tmp_path / "sh.cpp").write_text('#ifdef _WIN32\n__declspec(dllexport)\n#endif\nint sh() { return 1; }\n')
+    (tmp_path / "obj.cpp").write_text("int obj() { return 0; }\n")
+    (tmp_path / "main.cpp").write_text(
+        '#include <fmt/core.h>\nint st(); int sh(); int obj();\n'
+        'int main() { fmt::print("sum {}\\n", IFACE + st() + sh() + obj()); }\n')
+
+    assert "sum 42" in ok("run", "--target", "app")
+    ok("test", "--locked", "--offline")
+    assert RAN_CONAN not in ok("sync", "--locked", "--offline")

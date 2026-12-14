@@ -45,7 +45,6 @@
   hand needs one such configure first; anpcx does not do it in your directory.
 - Conan runs from anpcx take turns per Conan home; a `conan` you start yourself is not coordinated.
 - Environments replaced by `--refresh` stay on disk until `anpcx cache clean`.
-- Tests for `anpcx.toml` projects are thin; `conanfile.py` consumers are not covered.
 - A CMake or Meson project is rebuilt when Ninja or Make says so: a new header that is found before the one in use is
   not noticed there. ccache's direct mode has the same limit. Single files are checked for both.
 - A single file is not rebuilt when a header appears that `__has_include` asked for through a macro with another

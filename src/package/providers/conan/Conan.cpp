@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <optional>
 #include <print>
@@ -667,6 +668,19 @@ namespace anpcx
 			return Fail(std::string{ what } + " failed (see its output above)", ErrorKind::Failed);
 		}
 
+		// Whether the recipe names a generator itself; "CMakeDeps" does not name "MakeDeps".
+		bool Names(const std::string_view recipe, const std::string_view generator)
+		{
+			for (auto at = recipe.find(generator); at != std::string_view::npos; at = recipe.find(generator, at + 1))
+			{
+				if ((at == 0) || (std::isalnum(static_cast<unsigned char>(recipe[at - 1])) == 0))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		std::vector<std::string> InstallArguments(const Job& request, const std::string& recipe, const fs::path& conan)
 		{
 			std::vector<std::string> arguments{ conan.string(), "install", request.recipe.string(),
@@ -679,7 +693,7 @@ namespace anpcx
 			    std::vector{ "CMakeDeps", "CMakeToolchain", "MakeDeps" };
 			for (const auto* const generator : generators)
 			{
-				if (!recipe.contains(generator))
+				if (!Names(recipe, generator))
 				{
 					arguments.insert(arguments.end(), { "-g", generator });
 				}

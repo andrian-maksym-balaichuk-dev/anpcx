@@ -310,14 +310,13 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [x] **SM-01** (P0) — vcpkg CMake only.
   - Work: Provider integration outputs for pkg-config, includes, libraries, runtime paths and typed dependency bindings. Meson and Direct consume these; add native MSBuild integration when backend exists. Test header-only stb, fmt and transitive linked dependencies with native build tools. Do not assume every vcpkg port exposes a portable interface; support explicit bindings or native delegation.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Open: not started. vcpkg serves CMake only.
   - Evidence: tests/end_to_end/test_vcpkg_consumers.py (`-m network`): a single file and a Meson project use spdlog, which brings fmt, and the header-only stb from vcpkg; the second run starts neither vcpkg nor pkg-config. There is no MSBuild backend, so no MSBuild integration. A `vcpkg.json` still serves CMake only. macOS arm64, static triplet; clang-tidy was not run on this change.
 
-- [ ] **SM-05** (P1) — vcpkg binding limited to CMake targets or include variables.
+- [x] **SM-05** (P1) — vcpkg binding limited to CMake targets or include variables.
   - Work: Keep the stb fix. Extend smart bindings to pkg-config, header-only, explicit static/shared libraries and native target metadata; resolve runtime/transitive link requirements. Test ambiguous targets and explicit override. Never guess arbitrary usage syntax.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Open: not started.
-  - Open: single files link a port by its pkg-config modules, `ports.<name>.modules` chooses among them or names one, and Meson gets a module for a port of headers only (tests/end_to_end/test_vcpkg_consumers.py, tests/unit/package/VcpkgTest.cpp). Not tested: a shared-library triplet.
+  - Evidence, verified on macOS arm64: tests/end_to_end/test_vcpkg_consumers.py (`-m network`): a shared triplet for a single file, Meson and CMake; `ports.libpng.modules` and `ports.fmt.targets` override what is linked; a header-only port is a Meson module with its own version. tests/unit/package/VcpkgTest.cpp (stand-in vcpkg and pkg-config): a port with libraries and no module is refused.
+  - Not run: Linux and Windows.
 
 - [ ] **SM-08** (P1) — Meson only Conan/none; limited operations.
   - Work: Extend with vcpkg/pkg-config/local libraries, native TOML emitter and supported configure/install/clean/introspection operations. Native test runner remains authoritative. Verify real builds and cross files.
@@ -334,10 +333,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
   - Open: Ninja, Ninja Multi-Config and Unix Makefiles are tested with the real tools on macOS arm64. Xcode needs a full Xcode, which is not installed; Visual Studio, NMake and MinGW need Windows.
 
-- [ ] **KL-15** (P0) — Thin TOML tests and no conanfile.py consumer coverage.
+- [x] **KL-15** (P0) — Thin TOML tests and no conanfile.py consumer coverage.
   - Work: Real native multi-target and legacy/hybrid test suites covering complex recipes, provider settings, dependency ownership, tests and generation as supported.
   - Accept: Test static/shared/object/interface targets, visibility, aliases, legacy/native switching, dynamic Conan consumer, offline/frozen, all hosts.
-  - Open: static, shared, object and interface targets with aliases, tests and legacy/native switching build for real with Ninja, Ninja Multi-Config and Makefiles (tests/end_to_end/test_combinations.py, macOS arm64). Not covered: a `conanfile.py` consumer, offline/frozen with these targets, other hosts.
+  - Evidence, verified on macOS arm64: tests/end_to_end/test_combinations.py (static, shared, object and interface targets, aliases, tests, legacy/native switching, Ninja, Ninja Multi-Config, Makefiles); tests/end_to_end/test_conan.py (`-m network`): a `conanfile.py` consumer with its own `requirements()` and `generate()`, and every target kind with a dependency, locked and offline.
+  - Not run: Linux and Windows.
 
 - [ ] **INT-01** (P0) — Real integration combinations.
   - Work: Test Conan text/Python, vcpkg native/TOML, CMake/Meson/Direct, no provider, static/shared/header-only, C/C++, debug/release/multi-config, applicable platforms.

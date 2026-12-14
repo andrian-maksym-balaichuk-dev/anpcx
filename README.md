@@ -130,6 +130,7 @@ overlay-ports = ["ports"]
 overlay-triplets = ["triplets"]
 ports.fmt = { features = [], default-features = false }   # also host, platform
 # ports.libpng.modules = ["libpng16"]   # single files: the pkg-config modules to link, instead of all of them
+# ports.fmt.targets = ["fmt::fmt-header-only"]   # CMake: instead of the first the port suggests
 overrides = [{ name = "zlib", version = "1.3.1" }]
 default-registry = { kind = "git", repository = "https://example.com/registry", baseline = "<commit>" }
 registries = []             # as in vcpkg-configuration.json
@@ -232,7 +233,7 @@ change the one list of dependencies that all environments share.
 | CMake projects (incl. nested, presets, own build directory) | yes |
 | `anpcx.toml` projects | yes: executables and libraries, tests of executables |
 | Single C and C++ files | yes |
-| Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; `conanfile.py` is not covered by tests |
+| Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; a `conanfile.py` is run on every build |
 | vcpkg (`vcpkg.json`, `anpcx.toml`) | `vcpkg.json` with CMake; `anpcx.toml` dependencies also with Meson and single files |
 | Meson (`meson.build`) | with Conan, vcpkg or no dependencies; build, run, test |
 | Make, Bazel, Xmake, Autotools, GN | detected only |
