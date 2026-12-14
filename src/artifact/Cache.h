@@ -3,6 +3,7 @@
 #include <core/Result.h>
 #include <platform/FileLock.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -33,6 +34,14 @@ namespace anpcx
 	[[nodiscard]] Result<std::optional<FileLock>> HoldCache();
 
 	/**
+	 * @brief Holds `cache clean` off one directory of the cache, while what is in it runs.
+	 *
+	 * @param entry A directory under `scripts` or `projects`; the lock file stands beside it.
+	 * @return The lease, or why it cannot be taken.
+	 */
+	[[nodiscard]] Result<FileLock> HoldEntry(const std::filesystem::path& entry);
+
+	/**
 	 * @brief Measures the regular files in the cache.
 	 *
 	 * @return Their size in bytes.
@@ -40,9 +49,10 @@ namespace anpcx
 	[[nodiscard]] std::uintmax_t CacheBytes();
 
 	/**
-	 * @brief Deletes what anpcx put into the cache, once nothing is using it.
+	 * @brief Deletes what anpcx put into the cache, once nothing is building from it. Entries whose program is running
+	 *        are kept.
 	 *
-	 * @return An error when the cache cannot be locked or a part of it cannot be deleted; the other parts are gone then.
+	 * @return How many were kept, or an error when the cache cannot be locked or a part of it cannot be deleted; the other parts are gone then.
 	 */
-	[[nodiscard]] Result<> ClearCache();
+	[[nodiscard]] Result<std::size_t> ClearCache();
 }

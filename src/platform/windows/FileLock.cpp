@@ -23,7 +23,11 @@ namespace anpcx
 		    OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		FileLock lock{ reinterpret_cast<std::intptr_t>(file) }; // NOLINT
 		OVERLAPPED whole{};
-		const DWORD flags = (mode == Mode::Shared) ? 0 : LOCKFILE_EXCLUSIVE_LOCK;
+		DWORD flags = (mode == Mode::Shared) ? 0 : LOCKFILE_EXCLUSIVE_LOCK;
+		if (mode == Mode::TryExclusive)
+		{
+			flags |= LOCKFILE_FAIL_IMMEDIATELY;
+		}
 		if ((lock.m_handle == None) || (LockFileEx(file, flags, 0, MAXDWORD, MAXDWORD, &whole) == 0))
 		{
 			return Fail("cannot lock " + path.string());

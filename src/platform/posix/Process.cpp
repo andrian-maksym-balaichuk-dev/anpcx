@@ -106,6 +106,10 @@ namespace anpcx
 				return Fail("pipe failed");
 			}
 			posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], STDOUT_FILENO);
+			if (command.areErrorsCaptured)
+			{
+				posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], STDERR_FILENO);
+			}
 			posix_spawn_file_actions_addclose(&actions, pipeEnds[0]);
 			posix_spawn_file_actions_addclose(&actions, pipeEnds[1]);
 		}

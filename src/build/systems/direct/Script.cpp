@@ -5,6 +5,7 @@
 #include <build/systems/direct/Inputs.h>
 #include <config/Manifest.h>
 #include <core/Hash.h>
+#include <core/Text.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Host.h>
@@ -70,6 +71,35 @@ namespace anpcx
 			return flags;
 		}
 
+		// Where the compiler looks without being told; GCC and Clang print it. Empty when it does not say.
+		Arguments SystemDirectories(const CompileRequest& request)
+		{
+			Arguments command{ request.compiler.string(), "-E", "-v", "-x", (request.language == Language::C) ? "c" : "c++" };
+			command.insert(command.end(), request.compileFlags.begin(), request.compileFlags.end());
+			command.emplace_back(NullDevice);
+			std::string printed;
+			Arguments directories;
+			if (!Run({ .arguments = command, .capture = &printed, .areErrorsCaptured = true }))
+			{
+				return directories;
+			}
+			auto isListed = false;
+			for (const auto raw : SplitLines(printed))
+			{
+				const auto line = Trim(raw);
+				if (line.starts_with("End of search list"))
+				{
+					break;
+				}
+				if (isListed && !line.ends_with("(framework directory)"))
+				{
+					directories.emplace_back(line);
+				}
+				isListed = isListed || line.starts_with("#include <...> search starts here");
+			}
+			return directories;
+		}
+
 		// Publishes what the compiler left in `staging`: the binary and, from Apple's -g, its debug bundle.
 		Result<> Publish(const fs::path& staging, const fs::path& binary)
 		{
@@ -116,7 +146,14 @@ namespace anpcx
 			auto command = compiler.compile(request);
 			Environment environment;
 			const auto statisticsLog = staging / "cache.log";
-			if (cache.entry != nullptr)
+			// Its direct mode misses a new header that is found before the one used last time, so a cache that cannot
+			// turn it off is left out.
+			if ((cache.entry != nullptr) && cache.entry->noDirectVariable.empty())
+			{
+				report.notes.push_back(
+				    std::string{ cache.entry->descriptor.name } + " is not used for single files: it may return an object made before a header was shadowed");
+			}
+			else if (cache.entry != nullptr)
 			{
 				command.insert(command.begin(), cache.program.string());
 				report.compilerCache = std::string{ cache.entry->descriptor.id.value };
@@ -124,11 +161,7 @@ namespace anpcx
 				{
 					environment[std::string{ cache.entry->statisticsVariable }] = statisticsLog.string();
 				}
-				// Direct mode misses a new header that is found before the one used last time.
-				if (!cache.entry->noDirectVariable.empty())
-				{
-					environment[std::string{ cache.entry->noDirectVariable }] = "1";
-				}
+				environment[std::string{ cache.entry->noDirectVariable }] = "1";
 			}
 			std::string printed;
 			ANPCX_TRY(
@@ -150,6 +183,11 @@ namespace anpcx
 			}
 			inputs.headers =
 			    compiler.headers(compiler.areHeadersOnStdout ? printed : ReadFile(request.dependencyFile).value_or(""));
+
+			if (compiler.driver == CompilerDriver::Gnu)
+			{
+				inputs.systemDirectories = SystemDirectories(request);
+			}
 
 			request.source = object;
 			request.output = staging / binary.filename();
@@ -227,8 +265,8 @@ namespace anpcx
 		{
 			return Fail("no compiler was chosen for " + single->file.string());
 		}
-		// Kept by the caller while the binary runs, so that `cache clean` waits for it.
 		ANPCX_TRY(inUse, HoldCache());
+		static_cast<void>(inUse); // held for this call only; the binary gets a lease of its own
 
 		// One directory per file holds its lockfile and binaries.
 		const auto directory = CacheRoot() / "scripts" / Sha256(source.file.file.string()).substr(0, IdentityLength);
@@ -238,6 +276,8 @@ namespace anpcx
 		{
 			return Fail("cannot create " + directory.string() + ": " + error.message());
 		}
+		// Kept by the caller while the binary runs, so that `cache clean` leaves this file's directory.
+		ANPCX_TRY(running, HoldEntry(directory));
 		// Runs of one file share a conanfile and lockfile here, and need compiling only once.
 		ANPCX_TRY(lock, FileLock::Acquire(directory / "lock"));
 		static_cast<void>(lock); // held to the end of the scope
@@ -253,7 +293,7 @@ namespace anpcx
 			                          .linkFlags = flags.link };
 
 		// Bump the number when what a binary or its record holds changes.
-		auto identity = "anpcx script 1" + std::string{ HostName() } + '\0' + request.compiler.stamp + '\0' + single->content;
+		auto identity = "anpcx script 2" + std::string{ HostName() } + '\0' + request.compiler.stamp + '\0' + single->content;
 		// The cache is not part of it: turning it off builds the same binary.
 		auto arguments = compiler.compile(compile);
 		const auto link = compiler.link(compile);
@@ -266,7 +306,7 @@ namespace anpcx
 		const auto key = Sha256(identity).substr(0, IdentityLength);
 		BuildResult report{ .buildDirectory = directory,
 			                .executable = directory / ("app-" + key + std::string{ ExecutableSuffix }),
-			                .lease = std::move(inUse) };
+			                .lease = std::move(running) };
 		const auto record = directory / ("app-" + key + ".json");
 		if (fs::is_regular_file(report.executable, error) && AreInputsUnchanged(ReadFile(record).value_or("")))
 		{

@@ -377,7 +377,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
 			}
-			ANPCX_CHECK(ClearCache());
+			ANPCX_TRY(kept, ClearCache());
+			if (kept > 0)
+			{
+				std::println("kept {} in use by a running program; clean again when it has ended", kept);
+			}
 			std::println("cleared {} (the caches of the tools themselves are left to them)", CacheRoot().string());
 			return 0;
 		}
@@ -636,6 +640,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("--preset, --target, --build-dir, --system and --generator do not apply to a single file", ErrorKind::Usage);
 			}
 			ANPCX_TRY(report, BuildFile(DefaultComponents(), Operands(options).front(), options.packages, build));
+			PrintNotes(report.notes);
 			return RunProgram(report.executable, options.passthrough);
 		}
 

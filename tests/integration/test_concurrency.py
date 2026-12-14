@@ -94,21 +94,18 @@ int main(int, char** argv) {
 """
 
 
-def test_cache_clean_waits_for_a_running_script(executable, environment, tmp_path):
+def test_cache_clean_keeps_a_running_script_and_does_not_wait(executable, environment, tmp_path):
     (tmp_path / "waits.cpp").write_text(WAITS)
     options = {"cwd": tmp_path, "env": environment, "stdout": subprocess.PIPE, "text": True}
     with subprocess.Popen([executable, "run", "waits.cpp"], **options) as running:
         try:
             assert running.stdout.readline() == "started\n"
-            with subprocess.Popen([executable, "cache", "clean"], **options) as cleaning:
-                try:
-                    with pytest.raises(subprocess.TimeoutExpired):
-                        cleaning.wait(timeout=1)
-                    (tmp_path / "go").touch()
-                    assert running.wait(timeout=60) == 0
-                    assert cleaning.wait(timeout=60) == 0
-                finally:
-                    cleaning.kill()
+            cleaned = subprocess.run([executable, "cache", "clean"], timeout=60, check=True, **options)
+            assert "kept 1 in use" in cleaned.stdout
+            (tmp_path / "go").touch()
+            assert running.wait(timeout=60) == 0  # its binary was still there
+            after = subprocess.run([executable, "cache", "clean"], timeout=60, check=True, **options)
+            assert "in use" not in after.stdout
         finally:
             running.kill()
 

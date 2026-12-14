@@ -595,10 +595,14 @@ namespace anpcx
 			}
 			if (isLogged)
 			{
-				// shortcut: the build in which Ninja compacts its log reports no steps; keep the old log to diff if it matters.
 				if (const auto appended = ReadAppended(stepLog, mark))
 				{
 					report.steps = generator->steps("", *appended);
+				}
+				// Ninja replaced the log to compact it: what is new is what the old one did not have.
+				else if (const auto before = ReadMarked(mark))
+				{
+					report.steps = generator->steps(*before, ReadFile(stepLog).value_or(""));
 				}
 			}
 			if (isMeasured)

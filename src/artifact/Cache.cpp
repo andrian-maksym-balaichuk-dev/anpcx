@@ -3,6 +3,10 @@
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
 
+#include <algorithm>
+#include <string_view>
+#include <vector>
+
 namespace anpcx
 {
 	namespace fs = std::filesystem;
@@ -52,21 +56,66 @@ namespace anpcx
 		return bytes;
 	}
 
-	Result<> ClearCache()
+	namespace
+	{
+		constexpr std::string_view LeaseSuffix{ ".lease" };
+	}
+
+	Result<FileLock> HoldEntry(const fs::path& entry)
+	{
+		auto lease = entry;
+		lease += LeaseSuffix;
+		return FileLock::Acquire(lease, FileLock::Mode::Shared);
+	}
+
+	Result<std::size_t> ClearCache()
 	{
 		ANPCX_TRY(inUse, FileLock::Acquire(CacheUseLock()));
 		static_cast<void>(inUse); // held to the end of the scope
-		// The lock file stays: another process may be waiting on it.
 		std::string problem;
-		for (const auto* const sub : { "scripts", "envs", "projects", "compilers" })
-		{
+		std::size_t kept{ 0 };
+		const auto remove = [&](const fs::path& path) {
 			std::error_code error;
-			fs::remove_all(CacheRoot() / sub, error);
+			fs::remove_all(path, error);
 			if (error && problem.empty())
 			{
-				problem = "cannot clean " + (CacheRoot() / sub).string() + ": " + error.message();
+				problem = "cannot clean " + path.string() + ": " + error.message();
 			}
+		};
+		for (const auto* const sub : { "scripts", "projects" })
+		{
+			std::vector<fs::path> entries;
+			std::error_code error;
+			for (fs::directory_iterator it{ CacheRoot() / sub, error }, end; !error && (it != end); it.increment(error))
+			{
+				const auto isLease = it->path().extension() == LeaseSuffix;
+				entries.push_back(isLease ? fs::path{ it->path() }.replace_extension() : it->path());
+			}
+			// Nobody can be waiting on a lease: taking one needs the use lock.
+			std::ranges::sort(entries);
+			entries.erase(std::ranges::unique(entries).begin(), entries.end());
+			for (const auto& entry : entries)
+			{
+				auto lease = entry;
+				lease += LeaseSuffix;
+				const auto unused = FileLock::Acquire(lease, FileLock::Mode::TryExclusive);
+				if (unused)
+				{
+					remove(entry);
+					remove(lease);
+				}
+				else
+				{
+					++kept;
+				}
+			}
+			fs::remove(CacheRoot() / sub, error); // only when nothing was kept
 		}
-		return problem.empty() ? Result<>{} : Fail(problem);
+		for (const auto* const sub : { "envs", "compilers" }) { remove(CacheRoot() / sub); }
+		if (!problem.empty())
+		{
+			return Fail(problem);
+		}
+		return kept;
 	}
 }

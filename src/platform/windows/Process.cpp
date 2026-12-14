@@ -153,7 +153,7 @@ namespace anpcx
 		startup.cb = sizeof(startup);
 		startup.dwFlags = STARTF_USESTDHANDLES;
 		startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-		startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+		startup.hStdError = (writeEnd && command.areErrorsCaptured) ? writeEnd.get() : GetStdHandle(STD_ERROR_HANDLE);
 		startup.hStdOutput = writeEnd ?
 		    writeEnd.get() :
 		    GetStdHandle((command.output == OutputRouting::Stderr) ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);

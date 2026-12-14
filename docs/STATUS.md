@@ -37,9 +37,9 @@
 - toml++ has not been compiled on Linux or Windows yet, nor has the vcpkg provider.
 - On Windows a self-update renames the running program aside first; killed between the two renames, the program is only
   in `anpcx.exe.previous`.
-- In the one build in which Ninja compacts its log, the steps of that build are not reported.
+- On Windows, the build in which Ninja compacts its log reports no steps.
 - The `INCLUDE`, `CL` and `_CL_` directories that single files now watch on Windows have not been tried there.
-- `anpcx cache clean` waits until programs started by `anpcx run` from the cache exit.
+- `anpcx cache clean` waits for builds in progress; what a running program was started from is kept.
 - A changed file inside a Conan package is noticed only if the package manifest changes too.
 - `anpcx run` on a `--build-dir` configured without anpcx needs one reconfigure to list executables.
 - Conan runs from anpcx take turns per Conan home; a `conan` you start yourself is not coordinated.
@@ -47,9 +47,9 @@
 - Tests for `anpcx.toml` projects are thin; `conanfile.py` consumers are not covered.
 - A CMake or Meson project is rebuilt when Ninja or Make says so: a new header that is found before the one in use is
   not noticed there. ccache's direct mode has the same limit. Single files are checked for both.
-- A single file is not rebuilt when a header appears in one of the compiler's own directories other than
-  `/usr/local/include`, or when one that `__has_include` asked for appears.
-- With sccache a single file may get an object from before a header was shadowed; its own direct mode is not turned off.
+- A single file is not rebuilt when a header appears that `__has_include` asked for through a macro with another
+  name. With `cl`, the compiler's own directories are those in `INCLUDE`.
+- Single files are not cached by sccache.
 - Windows: batch files are not run as tools, so a `.bat` or `.cmd` wrapper of a compiler or of Conan is refused.
 - Windows: arguments and file names outside the system's code page need Windows 10 1903 or later and a build with cl or
   clang-cl, which get the UTF-8 manifest; a MinGW build does not.

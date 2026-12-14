@@ -4,7 +4,9 @@
 #include <platform/FileLock.h>
 
 #include <cstdint>
+#include <iosfwd>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,6 +28,8 @@ namespace anpcx
 	{
 		std::uintmax_t size{ 0 };
 		std::string tail; /**< its last bytes */
+		/** The file itself, still readable after another replaces it; empty on Windows, where holding it would stop that. */
+		std::shared_ptr<std::ifstream> held;
 	};
 
 	/**
@@ -44,6 +48,14 @@ namespace anpcx
 	 * @return The new part; empty optional when the file was rewritten instead.
 	 */
 	[[nodiscard]] std::optional<std::string> ReadAppended(const std::filesystem::path& path, const FileMark& mark);
+
+	/**
+	 * @brief Reads the marked file again, even when another file has taken its name since.
+	 *
+	 * @param mark Its earlier end.
+	 * @return The contents; empty optional when the file was not kept.
+	 */
+	[[nodiscard]] std::optional<std::string> ReadMarked(const FileMark& mark);
 
 	/**
 	 * @brief Writes atomically; leaves the file and its time alone when the content already matches.

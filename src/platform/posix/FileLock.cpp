@@ -15,7 +15,11 @@ namespace anpcx
 		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,android-cloexec-open): open is the POSIX interface
 		FileLock lock{ open(path.c_str(), O_CREAT | O_RDWR, 0644) };
 		const auto descriptor = static_cast<int>(lock.m_handle);
-		const auto operation = (mode == Mode::Shared) ? LOCK_SH : LOCK_EX;
+		auto operation = (mode == Mode::Shared) ? LOCK_SH : LOCK_EX;
+		if (mode == Mode::TryExclusive)
+		{
+			operation |= LOCK_NB;
+		}
 		auto status = -1;
 		if (descriptor >= 0)
 		{

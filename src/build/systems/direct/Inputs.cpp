@@ -63,8 +63,46 @@ namespace anpcx
 			return values;
 		}
 
+		// Adds the names a file asks `__has_include` about. Wrappers such as FMT_HAS_INCLUDE are read as well.
+		// False when one of the project's own probes takes its name from a macro, so it cannot be followed.
+		bool AppendProbes(Words& probes, const std::string_view text, const bool isOwn)
+		{
+			for (std::size_t at{ 0 }; (at = text.find('(', at)) != std::string_view::npos; ++at)
+			{
+				auto before = text.substr(0, at);
+				before = before.substr(0, before.find_last_not_of(" \t") + 1);
+				if (before.ends_with("_next") || before.ends_with("_NEXT"))
+				{
+					before.remove_suffix(5);
+				}
+				if (before.ends_with("__"))
+				{
+					before.remove_suffix(2);
+				}
+				if (!before.ends_with("has_include") && !before.ends_with("HAS_INCLUDE"))
+				{
+					continue;
+				}
+				const auto start = text.find_first_not_of(" \t", at + 1);
+				const auto open = (start == std::string_view::npos) ? '\0' : text[start];
+				if ((open != '<') && (open != '"'))
+				{
+					if (isOwn)
+					{
+						return false;
+					}
+					continue;
+				}
+				const auto end = text.find((open == '<') ? '>' : '"', start + 1);
+				if (end != std::string_view::npos)
+				{
+					probes.emplace_back(text.substr(start + 1, end - start - 1));
+				}
+			}
+			return true;
+		}
+
 		// Where an include may be looked up before the place it was found in.
-		// shortcut: of the compiler's own directories only /usr/local/include is known; ask the compiler if others matter.
 		Words IncludeDirectories(const BinaryInputs& inputs)
 		{
 			// The last three are cl's and clang-cl's spellings.
@@ -98,6 +136,8 @@ namespace anpcx
 					directories.push_back(fs::path{ header }.parent_path().string());
 				}
 			}
+			// Added last: their headers do not include what lies beside them by name, and there are many.
+			directories.insert(directories.end(), inputs.systemDirectories.begin(), inputs.systemDirectories.end());
 			if (CurrentHost() != HostOS::Windows)
 			{
 				directories.emplace_back("/usr/local/include");
@@ -236,9 +276,30 @@ namespace anpcx
 		}
 		RecordLibraries(files, inputs.linkFlags);
 		RecordTrace(files, inputs.linkTrace);
-		const auto directories = IncludeDirectories(inputs);
+		auto directories = IncludeDirectories(inputs);
+		// What was only asked about is looked for like a header: appearing or vanishing changes what is found.
+		const auto own = inputs.source.parent_path().string();
+		auto wanted = headers;
+		for (const auto& header : headers)
+		{
+			const auto isSystem = std::ranges::any_of(
+			    inputs.systemDirectories, [&](const auto& directory) { return header.starts_with(directory); });
+			const auto probed = wanted.size();
+			if (!AppendProbes(wanted, ReadFile(header).value_or(""), !isSystem && header.starts_with(own)))
+			{
+				return std::nullopt;
+			}
+			if (!isSystem && (wanted.size() != probed))
+			{
+				directories.push_back(fs::path{ header }.parent_path().string()); // "x" is looked for beside the file
+			}
+		}
+		std::ranges::sort(wanted);
+		wanted.erase(std::ranges::unique(wanted).begin(), wanted.end());
+		std::ranges::sort(directories);
+		directories.erase(std::ranges::unique(directories).begin(), directories.end());
 		return Json{
-			{ "files", files }, { "headers", headers }, { "directories", directories }, { "candidates", Candidates(directories, headers) }
+			{ "files", files }, { "headers", wanted }, { "directories", directories }, { "candidates", Candidates(directories, wanted) }
 		}.dump(-1, ' ', false, Json::error_handler_t::replace);
 	}
 

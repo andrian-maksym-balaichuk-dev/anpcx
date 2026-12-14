@@ -15,6 +15,7 @@ namespace anpcx
 	{
 		std::filesystem::path source;
 		std::vector<std::string> headers; /**< from the compiler; empty when it named none */
+		std::vector<std::string> systemDirectories; /**< what the compiler searches by itself */
 		std::vector<std::string> compileFlags;
 		std::vector<std::string> linkFlags;
 		std::string linkTrace;                     /**< the linker's list of the files it read; may be empty */

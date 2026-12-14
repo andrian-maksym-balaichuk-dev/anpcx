@@ -66,13 +66,14 @@ All coordination is by advisory file locks, so it holds between independent anpc
 
 | Lock | Held | Protects |
 |---|---|---|
-| `<cache>/use.lock` | shared by build, single file and `sync`, and while `run` and `test` execute; exclusive by `cache clean` | cached files in use |
+| `<cache>/use.lock` | shared by build, single file and `sync`; exclusive by `cache clean` | cached files being built from |
+| `<cache>/{scripts,projects}/<id>.lease` | shared while `run` and `test` execute; tried exclusively by `cache clean`, which keeps what is held | a running program's files |
 | `.anpcx/lock` | build, `sync`, `lock`, `update`, `clean`, `add`, `remove` | one project's state and manifest |
 | `<cache>/envs/<key>.lock` | while filling an environment | one install per set of inputs |
 | `$CONAN_HOME/anpcx.lock` | around each Conan run | Conan's cache, which is not safe for concurrent use |
 | `<cache>/scripts/<id>/lock` | while building one single file | its conanfile, lockfile and binary |
 
-Locks are taken in this order: `use.lock`, then either `.anpcx/lock` → `envs/<key>.lock` →
+Locks are taken in this order: `use.lock`, the entry's lease, then either `.anpcx/lock` → `envs/<key>.lock` →
 `$CONAN_HOME/anpcx.lock`, or `scripts/<id>/lock` → `envs/<key>.lock` → `$CONAN_HOME/anpcx.lock`.
 A lock that cannot be taken stops the command. The one exception is the shared `use.lock`: if it
 cannot be opened, `cache clean` cannot take it either.

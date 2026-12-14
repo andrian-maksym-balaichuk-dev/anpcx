@@ -20,7 +20,8 @@ namespace anpcx
 		enum class Mode : std::uint8_t
 		{
 			Exclusive,
-			Shared
+			Shared,
+			TryExclusive /**< exclusive, but fails at once when the lock is held */
 		};
 
 		/**

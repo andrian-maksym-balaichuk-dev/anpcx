@@ -1,5 +1,6 @@
 #include <platform/FileSystem.h>
 
+#include <platform/Host.h>
 #include <platform/Native.h>
 
 #include <algorithm>
@@ -38,13 +39,27 @@ namespace anpcx
 	{
 		std::error_code error;
 		const auto size = fs::file_size(path, error);
-		std::ifstream input{ path, std::ios::binary };
-		if (error || !input)
+		auto input = std::make_shared<std::ifstream>(path, std::ios::binary);
+		if (error || !*input)
 		{
 			return {};
 		}
-		auto tail = ReadFrom(input, size - std::min(size, MarkedBytes));
-		return { .size = size, .tail = std::move(tail) };
+		auto tail = ReadFrom(*input, size - std::min(size, MarkedBytes));
+		if (CurrentHost() == HostOS::Windows)
+		{
+			input.reset();
+		}
+		return { .size = size, .tail = std::move(tail), .held = std::move(input) };
+	}
+
+	std::optional<std::string> ReadMarked(const FileMark& mark)
+	{
+		if (!mark.held)
+		{
+			return std::nullopt;
+		}
+		mark.held->clear(); // reading to the end set its flags
+		return ReadFrom(*mark.held, 0);
 	}
 
 	std::optional<std::string> ReadAppended(const fs::path& path, const FileMark& mark)

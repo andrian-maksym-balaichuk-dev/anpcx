@@ -29,6 +29,7 @@ namespace anpcx
 		std::vector<std::string> arguments;
 		Environment environment;         /**< added to the inherited environment */
 		std::string* capture{ nullptr }; /**< receives stdout; must outlive Run */
+		bool areErrorsCaptured{ false }; /**< stderr goes to `capture` as well */
 		OutputRouting output{ OutputRouting::Inherit };
 		std::filesystem::path input; /**< read as the child's stdin; empty to inherit */
 	};

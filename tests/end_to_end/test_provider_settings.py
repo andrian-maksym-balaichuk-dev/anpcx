@@ -346,3 +346,29 @@ def test_update_moves_only_a_registrys_baseline_in_an_authored_configuration(ok,
     ok("sync")
     ok("sync", "--frozen")
     assert "Version: 1.1\n" in next((tmp_path / ".anpcx").rglob("vcpkg/status")).read_text()
+
+
+@needs_conan
+def test_a_package_header_edited_in_place_reaches_single_files_and_cmake(anpcx, ok, conan, tmp_path):
+    recipe = tmp_path / "pkg"
+    recipe.mkdir()
+    (recipe / "value.h").write_text("#define VALUE 1\n")
+    (recipe / "conanfile.py").write_text(
+        "from conan import ConanFile\nfrom conan.tools.files import copy\n"
+        "class V(ConanFile):\n    name = 'value'\n    version = '1.0'\n    exports_sources = 'value.h'\n"
+        "    def package(self):\n        copy(self, 'value.h', self.source_folder, self.package_folder + '/include')\n"
+        "    def package_info(self):\n        self.cpp_info.bindirs = []\n        self.cpp_info.libdirs = []\n")
+    conan("create", str(recipe))
+    source = '#include <cstdio>\n#include <value.h>\nint main() { std::printf("%d\\n", VALUE); }\n'
+    (tmp_path / "one.cpp").write_text(source)
+    app = project(tmp_path / "app", '[dependencies]\nvalue = "1.0"\n[providers.conan]\nremotes = []\n')
+    (app / "src/main.cpp").write_text(source)
+
+    def values():
+        return [anpcx("run", "one.cpp", "--with", "value@1.0").stdout, anpcx("run", cwd=app).stdout]
+
+    assert values() == ["1\n", "1\n"]
+    header = next((tmp_path / "conan/p").rglob("p/include/value.h"))
+    header.write_text("#define VALUE 2\n")  # the manifest still describes the old content
+
+    assert values() == ["2\n", "2\n"]

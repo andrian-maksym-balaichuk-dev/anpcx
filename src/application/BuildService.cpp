@@ -88,9 +88,12 @@ namespace anpcx
 			ANPCX_CHECK(RecordEnvironment(*project, plan.options));
 		}
 		ANPCX_TRY(result, plan.system->build(request));
-		if (inUse)
+		// What runs afterwards is in the cache only when the project's state is.
+		if (const auto* const project = ProjectOf(plan.source);
+		    (project != nullptr) && (project->state.parent_path() == CacheRoot() / "projects"))
 		{
-			result.lease = std::move(inUse);
+			ANPCX_TRY(running, HoldEntry(project->state));
+			result.lease = std::move(running);
 		}
 		result.dependencyTime = preparation.spent;
 		result.dependencies = preparation.status;

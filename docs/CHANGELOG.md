@@ -16,6 +16,11 @@
 - Changed: with Conan's default profile, a `CXX` of another compiler family is now an error.
 - Changed: a preset's own toolchain file is used together with the provider's instead of being refused.
 - Conan profiles with `include()` are reused; templated ones when `profile-inputs` says what they read.
+- Changed: `cache clean` no longer waits for a program `run` started from the cache; it keeps that one and says so.
+- Changed: single files are not compiled through sccache, which cannot be told to check for shadowed headers.
+- Fixed: a single file was reused although a header appeared or vanished that it asked about with `__has_include`, or
+  one appeared in the compiler's own directories. Cached single files are built once again after the upgrade.
+- Fixed: the build in which Ninja compacted its log reported no steps (not on Windows).
 - Fixed: a conflict that needed more than seven attempts was reported as unsolvable.
 - Fixed: with a toolchain chosen by `toolchain use`, `clean` could remove another environment's build directories.
 
