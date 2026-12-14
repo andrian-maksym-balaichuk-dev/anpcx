@@ -75,13 +75,31 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 | `toolchain install\|remove\|update` | LLVM, Ninja and CMake from their GitHub releases, checked against the published SHA-256 |
 | `self version\|update\|rollback` | `update` needs a build with a release key; releases are not published yet |
 | `profile build` | time per phase, slowest steps, cache hits, peak memory |
-| `cache stats` / `cache clean`, `doctor`, `env` | housekeeping |
+| `cache stats` / `cache clean`, `doctor`, `env` | housekeeping; `clean` and `cache clean` take `--dry-run` |
+| `completions bash\|zsh\|fish\|powershell` | a completion script, e.g. `eval "$(anpcx completions bash)"`; fish and PowerShell are untested |
 | `<name> ...` | the tool of that component, everything after its name as written, with the `env` of its table in `anpcx.toml`: `anpcx conan remote login`, `anpcx vcpkg search fmt`, `anpcx cmake --version`. `anpcx --help` lists the names |
 
 With vcpkg, `tree` and `why` install first, because vcpkg reports only what it installed.
 
 Managed tools live in `~/.local/share/anpcx` (`ANPCX_DATA_DIR` overrides it).
 `anpcx --help` lists the options.
+
+## Scripts and CI
+
+With `--json` a command prints one document on stdout and nothing else there; tools write to stderr. Every document
+has `schema`, which changes when a key is removed or changes meaning. A failure is a document too:
+
+```json
+{"schema": 1, "error": {"code": "no-project", "kind": "environment", "exitCode": 3,
+                        "message": "no project here: ...", "suggestion": ["anpcx", "init"]}}
+```
+
+```bash
+anpcx sync --locked --json                      # fails instead of changing anpcx.lock
+anpcx build --locked --release --json > build.json || jq -r .error.code build.json
+```
+
+anpcx never prompts. Exit codes are listed in `anpcx --help`.
 
 ## anpcx.toml
 

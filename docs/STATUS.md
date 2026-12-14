@@ -17,6 +17,7 @@
 | vcpkg with CMake | PARTIAL | `anpcx.toml` projects with sync, lock, update and offline; `vcpkg.json` projects without offline. Tested on macOS arm64 only |
 | Meson with Conan or no dependencies | PARTIAL | build, run, test |
 | Component tables, `anpcx <name>`, native vcpkg `--offline` | PARTIAL | real Conan 2.26.2 and vcpkg 2026-11-30 on macOS arm64 only; a local git registry and a local `conan_server` were tried. Generator, cache and compiler tables with stand-in tools only |
+| Shell completions | PARTIAL | bash and zsh loaded on macOS arm64; fish and PowerShell untested |
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
 | Xmake, Make, Bazel | NOT STARTED | detected only |
 | `config`, vcpkg with Meson and single files, managing Conan profiles | NOT STARTED | |
@@ -24,7 +25,6 @@
 | `bench`, `optimize` | PARTIAL | tried on macOS arm64 only |
 | `toolchain` | PARTIAL | a real Ninja install on macOS arm64; an LLVM or CMake download has not been tried, nor Linux or Windows |
 | `self update`, `rollback` | UNVERIFIED | only against a signed local fixture; there is no release, no signing key, and Windows replacement has not run |
-| Shell completions | NOT STARTED | |
 
 ## Release blockers
 - The whole CI workflow has to pass on the release commit, above all on Windows.

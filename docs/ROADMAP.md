@@ -326,14 +326,17 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **SM-12** (P1) — Other compilers/generators untested.
   - Work: Register/verify Visual Studio and Xcode generators, Ninja Multi-Config, Unix/NMake/MinGW Makefiles where applicable; native GCC/Clang/Apple Clang/MSVC/clang-cl/MinGW and custom toolchain delegation. Test actual tools rather than stand-ins.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Open: Ninja, Ninja Multi-Config and Unix Makefiles are tested with the real tools on macOS arm64. Xcode needs a full Xcode, which is not installed; Visual Studio, NMake and MinGW need Windows.
 
 - [ ] **KL-15** (P0) — Thin TOML tests and no conanfile.py consumer coverage.
   - Work: Real native multi-target and legacy/hybrid test suites covering complex recipes, provider settings, dependency ownership, tests and generation as supported.
   - Accept: Test static/shared/object/interface targets, visibility, aliases, legacy/native switching, dynamic Conan consumer, offline/frozen, all hosts.
+  - Open: static, shared, object and interface targets with aliases, tests and legacy/native switching build for real with Ninja, Ninja Multi-Config and Makefiles (tests/end_to_end/test_combinations.py, macOS arm64). Not covered: a `conanfile.py` consumer, offline/frozen with these targets, other hosts.
 
 - [ ] **INT-01** (P0) — Real integration combinations.
   - Work: Test Conan text/Python, vcpkg native/TOML, CMake/Meson/Direct, no provider, static/shared/header-only, C/C++, debug/release/multi-config, applicable platforms.
   - Accept: Registry capabilities match tested combinations; unsupported pairs fail before side effects.
+  - Open: four pairs that do not exist fail without writing (tests/end_to_end/test_combinations.py). The full matrix of providers, build systems and configurations is not covered.
 
 - [ ] **INT-02** (P1) — Inspect, tree, why, bench and optimize.
   - Work: Validate each on every supported backend where evidence exists; distinguish inspect from install, scope rebuild explanation and optimization changes.
@@ -361,10 +364,12 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **UI-03** (P0) — Structured diagnostics.
   - Work: Stable error codes/categories, source locations, typed context, actionable suggested argv; preserve original external failure and stderr.
   - Accept: Success/failure tests, invalid flags, incompatible targets, missing tools and native compiler failures.
+  - Open: every `--json` failure has a stable code, its exit code and a suggested command; unknown options and commands, a missing project or tool and a failed build have their own codes (tests/end_to_end/test_console.py, macOS arm64). Not done: source locations and typed context as fields, codes for the remaining failures, the support of incompatible pairs as a code.
 
 - [ ] **UI-04** (P0) — JSON and noninteractive contract.
   - Work: Versioned final JSON for applicable commands including errors, consistent exit codes, dry-run, no implicit prompts; explicit approval for side effects; honest dry-run unavailable when native evaluation would execute code.
   - Accept: Schema tests and CI examples; no ANSI/no extra stdout; preview never deletes or changes authored files.
+  - Open: one versioned document for the commands that list it in `anpcx help`, errors included; `--json` elsewhere is refused; `--dry-run` for `clean` and `cache clean` (tests/end_to_end/test_console.py). Not done: `add`, `remove`, `init` and the `toolchain` and `self` actions have no document or preview.
 
 - [ ] **UI-05** (P1) — Progress and JSONL events.
   - Work: Typed lazy event stream, delayed progress for longer operations, throttled updates, no background animation for short commands; cancellation and unknown progress.
@@ -381,6 +386,7 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **UI-06** (P1) — Completions and configuration tools.
   - Work: Bash/Zsh/Fish/PowerShell completion, config get/set/validate with transactional edits; discover provider settings and versions.
   - Accept: Shell tests, invalid setting suggestions, unchanged comments/keys retained where practical.
+  - Open: `anpcx completions` for bash and zsh, loaded in the real shells; the fish and PowerShell scripts are untested (neither shell is installed). `config get/set/validate` is not started.
 
 - [ ] **AI-03** (P1) — Agent onboarding and integration.
   - Work: Generate optional AGENTS.md/skill instructions with compact command recipes, capabilities and trust policy; CI examples.

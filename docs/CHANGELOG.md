@@ -16,6 +16,12 @@
 - Changed: with Conan's default profile, a `CXX` of another compiler family is now an error.
 - Changed: a preset's own toolchain file is used together with the provider's instead of being refused.
 - Conan profiles with `include()` are reused; templated ones when `profile-inputs` says what they read.
+- Added `anpcx completions bash|zsh|fish|powershell` and `--dry-run` for `clean` and `cache clean`.
+- Added JSON errors: with `--json` a failure is a document on stdout with a stable `code`, `exitCode`, `message` and
+  `suggestion`. `sync`, `lock`, `update`, `clean`, `cache clean` and `version` take `--json`.
+- Changed: every `--json` document is an object with `schema`. The lists of `toolchain list`, `optimize` and
+  `bench --compare` moved under `toolchains`, `recommendations` and `reports`, and `doctor`'s under `tools`.
+- Changed: `--json` on a command that has no document is a usage error instead of being ignored.
 - Changed: `cache clean` no longer waits for a program `run` started from the cache; it keeps that one and says so.
 - Changed: single files are not compiled through sccache, which cannot be told to check for shadowed headers.
 - Fixed: a single file was reused although a header appeared or vanished that it asked about with `__has_include`, or
