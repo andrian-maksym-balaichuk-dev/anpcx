@@ -85,3 +85,14 @@ def test_a_pair_that_does_not_exist_fails_before_anything_is_written(anpcx, tmp_
 
     assert result.returncode in (2, 3, 4), result.stderr
     assert sorted(p.name for p in tmp_path.iterdir() if p.name != "cache") == before
+
+
+def test_a_vcpkg_manifest_with_meson_is_refused_before_anything_is_written(anpcx, tmp_path):
+    (tmp_path / "meson.build").write_text("project('x', 'cpp')\n")
+    (tmp_path / "vcpkg.json").write_text('{"dependencies": ["fmt"]}')
+    before = sorted(p.name for p in tmp_path.iterdir())
+
+    result = anpcx("build", cwd=tmp_path)
+
+    assert result.returncode == 4, result.stderr
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name != "cache") == before

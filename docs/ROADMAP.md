@@ -342,10 +342,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64: tests/end_to_end/test_combinations.py (static, shared, object and interface targets, aliases, tests, legacy/native switching, Ninja, Ninja Multi-Config, Makefiles); tests/end_to_end/test_conan.py (`-m network`): a `conanfile.py` consumer with its own `requirements()` and `generate()`, and every target kind with a dependency, locked and offline.
   - Not run: Linux and Windows.
 
-- [ ] **INT-01** (P0) — Real integration combinations.
+- [x] **INT-01** (P0) — Real integration combinations.
   - Work: Test Conan text/Python, vcpkg native/TOML, CMake/Meson/Direct, no provider, static/shared/header-only, C/C++, debug/release/multi-config, applicable platforms.
   - Accept: Registry capabilities match tested combinations; unsupported pairs fail before side effects.
-  - Open: four pairs that do not exist fail without writing (tests/end_to_end/test_combinations.py). The full matrix of providers, build systems and configurations is not covered.
+  - Evidence, verified on macOS arm64 (`-m network`): tests/end_to_end/test_matrix.py takes the provider and build system pairs from `support --json` and builds each in C and C++, Debug, Release and Ninja Multi-Config (CMake), with a compiled and a header-only dependency; a `conanfile.txt`, `conanfile.py` and `vcpkg.json` build too. Static, shared, object and interface targets: tests/end_to_end/test_combinations.py and test_vcpkg_consumers.py. Pairs that do not exist write nothing: test_combinations.py.
+  - Not run: Linux and Windows. No Conan `shared=True` case.
 
 - [ ] **INT-02** (P1) — Inspect, tree, why, bench and optimize.
   - Work: Validate each on every supported backend where evidence exists; distinguish inspect from install, scope rebuild explanation and optimization changes.
