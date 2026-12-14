@@ -307,15 +307,17 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 **Outcome:** Complete the currently advertised scope before adding more technologies.  
 **Exit gate:** All 21 KL and 12 SM items closed except signing KL-20, which is release-gated in M07. Any retained upstream constraints explicitly documented.
 
-- [ ] **SM-01** (P0) — vcpkg CMake only.
+- [x] **SM-01** (P0) — vcpkg CMake only.
   - Work: Provider integration outputs for pkg-config, includes, libraries, runtime paths and typed dependency bindings. Meson and Direct consume these; add native MSBuild integration when backend exists. Test header-only stb, fmt and transitive linked dependencies with native build tools. Do not assume every vcpkg port exposes a portable interface; support explicit bindings or native delegation.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
   - Open: not started. vcpkg serves CMake only.
+  - Evidence: tests/end_to_end/test_vcpkg_consumers.py (`-m network`): a single file and a Meson project use spdlog, which brings fmt, and the header-only stb from vcpkg; the second run starts neither vcpkg nor pkg-config. There is no MSBuild backend, so no MSBuild integration. A `vcpkg.json` still serves CMake only. macOS arm64, static triplet; clang-tidy was not run on this change.
 
 - [ ] **SM-05** (P1) — vcpkg binding limited to CMake targets or include variables.
   - Work: Keep the stb fix. Extend smart bindings to pkg-config, header-only, explicit static/shared libraries and native target metadata; resolve runtime/transitive link requirements. Test ambiguous targets and explicit override. Never guess arbitrary usage syntax.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
   - Open: not started.
+  - Open: single files link a port by its pkg-config modules, `ports.<name>.modules` chooses among them or names one, and Meson gets a module for a port of headers only (tests/end_to_end/test_vcpkg_consumers.py, tests/unit/package/VcpkgTest.cpp). Not tested: a shared-library triplet.
 
 - [ ] **SM-08** (P1) — Meson only Conan/none; limited operations.
   - Work: Extend with vcpkg/pkg-config/local libraries, native TOML emitter and supported configure/install/clean/introspection operations. Native test runner remains authoritative. Verify real builds and cross files.

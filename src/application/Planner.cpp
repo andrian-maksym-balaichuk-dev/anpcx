@@ -374,6 +374,18 @@ namespace anpcx
 				    ErrorKind::NotImplemented);
 			}
 			const auto consumes = plan.system->descriptor.consumes;
+			if ((project.dependencies == DependencyOwner::Provider) && descriptor.traits.Has(ProviderTrait::NativeNeedsToolchain) &&
+			    (consumes != IntegrationKind::Toolchain) && HasMarker(project.root, descriptor.markers))
+			{
+				const std::string manifest{ descriptor.manifestName };
+				auto message = manifest + " is used with CMake only; declare the dependencies in anpcx.toml for " +
+				    std::string{ plan.system->descriptor.name };
+				if (options.components.provider.empty())
+				{
+					message += ", or --provider none leaves " + manifest + " to the build";
+				}
+				return Fail({ .message = message, .kind = ErrorKind::NotImplemented, .code = "incompatible-components" });
+			}
 			if (descriptor.produces.Has(consumes))
 			{
 				ANPCX_CHECK(CheckPolicies(*provider, options.policies));

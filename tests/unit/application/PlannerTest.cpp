@@ -95,9 +95,16 @@ TEST_F(Planner, GivenAProviderThatCannotServeASingleFileWhenPlannedThenRefuses)
 {
 	// Given
 	const auto file = File("main.cpp", "int main() {}\n");
+	std::vector<anpcx::ProviderEntry> providers{ All().providers.begin(), All().providers.end() };
+	for (auto& provider : providers)
+	{
+		provider.descriptor.produces = { anpcx::IntegrationKind::Toolchain };
+	}
+	auto components = All();
+	components.providers = providers;
 
 	// When
-	const auto built = anpcx::BuildFile(All(), file, { "fmt" }, { .components = { .provider = "vcpkg" } });
+	const auto built = anpcx::BuildFile(components, file, { "fmt" }, { .components = { .provider = "vcpkg" } });
 
 	// Then
 	ASSERT_FALSE(built.has_value());

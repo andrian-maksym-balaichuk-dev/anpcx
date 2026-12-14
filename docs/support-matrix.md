@@ -17,7 +17,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
 | Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct |
-| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake |
+| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct |
 
 ## Build systems
 

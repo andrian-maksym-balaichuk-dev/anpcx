@@ -15,12 +15,12 @@
 | Multi-process safety | PARTIAL | concurrent runs and a killed build or install are tested; a full disk is not |
 | Benchmarks | PARTIAL | fmt only, warm caches, busy desktop; cold builds not measured since the 0.1.0 fixes |
 | vcpkg with CMake | PARTIAL | `anpcx.toml` projects with sync, lock, update and offline; `vcpkg.json` projects without offline. Tested on macOS arm64 only |
-| Meson with Conan or no dependencies | PARTIAL | build, run, test |
+| Meson with Conan, vcpkg or no dependencies | PARTIAL | build, run, test |
 | Component tables, `anpcx <name>`, native vcpkg `--offline` | PARTIAL | real Conan 2.26.2 and vcpkg 2026-11-30 on macOS arm64 only; a local git registry and a local `conan_server` were tried. Generator, cache and compiler tables with stand-in tools only |
 | Shell completions | PARTIAL | bash and zsh loaded on macOS arm64; fish and PowerShell untested |
 | Trademark search | NOT STARTED | the databases could not be queried automatically |
 | Xmake, Make, Bazel | NOT STARTED | detected only |
-| `config`, vcpkg with Meson and single files, managing Conan profiles | NOT STARTED | |
+| `config`, `vcpkg.json` with Meson, managing Conan profiles | NOT STARTED | |
 | `tree`, `why` | PARTIAL | tried on macOS arm64 only. `why --rebuild` is CMake only, and names files only with Ninja |
 | `bench`, `optimize` | PARTIAL | tried on macOS arm64 only |
 | `toolchain` | PARTIAL | a real Ninja install on macOS arm64; an LLVM or CMake download has not been tried, nor Linux or Windows |

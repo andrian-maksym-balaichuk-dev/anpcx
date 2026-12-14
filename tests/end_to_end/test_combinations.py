@@ -71,7 +71,6 @@ def test_the_projects_own_build_and_the_native_one_are_both_there(anpcx, ok, kin
 
 @pytest.mark.parametrize("arguments", [
     ["--system", "xmake"],
-    ["--system", "meson", "--provider", "vcpkg"],
     ["--provider", "nonsense"],
     ["--generator", "Ninja", "--system", "meson"],
 ])
@@ -86,11 +85,3 @@ def test_a_pair_that_does_not_exist_fails_before_anything_is_written(anpcx, tmp_
 
     assert result.returncode in (2, 3, 4), result.stderr
     assert sorted(p.name for p in tmp_path.iterdir() if p.name != "cache") == before
-
-
-def test_a_single_file_takes_no_package_manager_that_cannot_give_flags(anpcx, tmp_path):
-    (tmp_path / "one.cpp").write_text("int main() {}\n")
-
-    result = anpcx("run", "one.cpp", "--with", "fmt", "--provider", "vcpkg")
-
-    assert result.returncode != 0 and result.stderr, result.stdout

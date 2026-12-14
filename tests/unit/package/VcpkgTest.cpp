@@ -642,3 +642,48 @@ TEST_F(Declared, GivenSettingsOfTheWrongShapeWhenPreparedThenRefuses)
 		EXPECT_FALSE(environment.has_value()) << text;
 	}
 }
+
+TEST_F(Declared, GivenAPortOfHeadersWhenMesonAsksThenItHasAModuleByItsName)
+{
+	// Given
+	auto request = Request();
+	request.integration = anpcx::MachineFileRequest{};
+
+	// When
+	const auto prepared = anpcx::VcpkgProvider::Prepare(request);
+
+	// Then
+	ASSERT_TRUE(prepared.has_value()) << prepared.error().message;
+	const auto* const file = std::get_if<anpcx::MachineFile>(&prepared->integration);
+	ASSERT_NE(file, nullptr);
+	EXPECT_TRUE(anpcx::ReadFile(file->path).value_or("").contains("pkg_config_path"));
+	EXPECT_TRUE(anpcx::ReadFile(file->path.parent_path() / "pkgconfig/demo.pc").value_or("").contains("Cflags: -I"));
+}
+
+#ifndef _WIN32 // the stand-ins are shell scripts
+TEST_F(Declared, GivenAPortWithLibrariesWhenAPlainCompilerAsksThenItsModuleIsLinked)
+{
+	// Given
+	auto request = Request();
+	request.integration = anpcx::CompilerFlagsRequest{};
+	const auto list = request.directory / "deps/vcpkg/x64-test/installed/vcpkg/info/demo_1_x64-test.list";
+	File(fs::relative(list, Root()), "x64-test/lib/libdemo.a\n");
+	Tool("pkg-config", "case \"$*\" in *--libs*) echo '-L/lib -ldemo' ;; *) echo \"-DNAME=a\\\\ b '-DOTHER=c d'\" ;; esac\n");
+
+	// When
+	const auto unnamed = anpcx::VcpkgProvider::Prepare(request);
+	request.settings["ports"]["demo"]["modules"] = { "demo" };
+	const auto named = anpcx::VcpkgProvider::Prepare(request);
+
+	// Then
+	ASSERT_FALSE(unnamed.has_value());
+	EXPECT_TRUE(unnamed.error().message.contains("ports.demo.modules")) << unnamed.error().message;
+	ASSERT_TRUE(named.has_value()) << named.error().message;
+	const auto* const flags = std::get_if<anpcx::CompilerFlags>(&named->integration);
+	ASSERT_NE(flags, nullptr);
+	EXPECT_TRUE(std::ranges::contains(flags->compile, "-DNAME=a b"));
+	EXPECT_TRUE(std::ranges::contains(flags->compile, "-DOTHER=c d"));
+	EXPECT_TRUE(std::ranges::contains(flags->link, "-ldemo"));
+	EXPECT_TRUE(flags->link.back().starts_with("-Wl,-rpath,"));
+}
+#endif

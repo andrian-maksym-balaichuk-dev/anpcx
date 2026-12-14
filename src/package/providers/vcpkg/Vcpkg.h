@@ -79,8 +79,9 @@ namespace anpcx
 				"registries", "default-registry", "args"
 			};
 			descriptor.settings = Settings;
-			descriptor.produces = { IntegrationKind::Toolchain };
-			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::Offline, ProviderTrait::Refresh };
+			descriptor.produces = { IntegrationKind::Toolchain, IntegrationKind::MachineFile, IntegrationKind::CompilerFlags };
+			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::Offline, ProviderTrait::Refresh,
+			                       ProviderTrait::NativeNeedsToolchain };
 			return descriptor;
 		}
 		/**

@@ -81,12 +81,13 @@ def test_an_error_in_anpcx_toml_names_its_line(anpcx, tmp_path):
 def test_a_pair_and_a_target_that_do_not_exist_have_codes(anpcx, ok, tmp_path):
     ok("init", "app")
     app = tmp_path / "app"
-    (app / "vcpkg.json").write_text("{}")
-    (app / "meson.build").write_text("project('x', 'cpp')\n")
-    pair = document(anpcx, "build", "--mode", "legacy", "--system", "meson", "--provider", "vcpkg", cwd=app, code=4)
+    own = tmp_path / "own"
+    own.mkdir()
+    (own / "vcpkg.json").write_text("{}")
+    (own / "meson.build").write_text("project('x', 'cpp')\n")
+    pair = document(anpcx, "build", cwd=own, code=4)
 
     assert pair["error"]["code"] == "incompatible-components", pair
-    (app / "meson.build").unlink()
     missing = anpcx("run", "--target", "nothing", cwd=app)
     assert missing.returncode != 0 and "nothing" in missing.stderr
 

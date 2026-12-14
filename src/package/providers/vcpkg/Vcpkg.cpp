@@ -109,6 +109,11 @@ namespace anpcx
 				{
 					return BadSetting("vcpkg", "ports." + name + " is a table, and its host is true or false");
 				}
+				const auto isText = [](const Json& item) { return item.is_string(); };
+				if (port.contains("modules") && (!port.at("modules").is_array() || !std::ranges::all_of(port.at("modules"), isText)))
+				{
+					return BadSetting("vcpkg", "ports." + name + ".modules is a list of pkg-config module names");
+				}
 			}
 			return {};
 		}
@@ -318,6 +323,7 @@ namespace anpcx
 				ANPCX_TRY(version, ParseVcpkgVersion(package));
 				auto dependency = ports.value(package.name, Json::object());
 				dependency["name"] = package.name;
+				dependency.erase("modules"); // anpcx's own: what a plain compiler links the port by
 				if (version.isMinimum)
 				{
 					dependency["version>="] = version.value;
@@ -495,11 +501,223 @@ namespace anpcx
 			return Sha256(key);
 		}
 
+		// Words of pkg-config's output, which escapes spaces the way a shell would read them.
+		Arguments Words(const std::string_view text)
+		{
+			Arguments words;
+			std::string word;
+			auto quote = '\0';
+			for (std::size_t i{ 0 }; i < text.size(); ++i)
+			{
+				const auto c = text[i];
+				if ((c == '\\') && (i + 1 < text.size()) && (quote != '\''))
+				{
+					word += text[++i];
+				}
+				else if (quote != '\0')
+				{
+					if (c == quote)
+					{
+						quote = '\0';
+					}
+					else
+					{
+						word += c;
+					}
+				}
+				else if ((c == '"') || (c == '\''))
+				{
+					quote = c;
+				}
+				else if ((c == ' ') || (c == '\n') || (c == '\r') || (c == '\t'))
+				{
+					if (!word.empty())
+					{
+						words.push_back(std::exchange(word, {}));
+					}
+				}
+				else
+				{
+					word += c;
+				}
+			}
+			if (!word.empty())
+			{
+				words.push_back(std::move(word));
+			}
+			return words;
+		}
+
+		// The debug libraries of an installation have their own directory.
+		fs::path Libraries(const fs::path& installed, const std::string& triplet, const BuildType type)
+		{
+			return (type == BuildType::Debug) ? installed / triplet / "debug/lib" : installed / triplet / "lib";
+		}
+
+		// What a port says it installed: the names of its pkg-config modules, and whether it has libraries.
+		struct Port
+		{
+			Arguments modules;
+			bool hasLibraries{ false };
+		};
+
+		Port ReadPort(const fs::path& installed, const std::string& triplet, const std::string& name)
+		{
+			Port port;
+			std::error_code error;
+			const auto suffix = "_" + triplet + ".list";
+			for (fs::directory_iterator it{ installed / "vcpkg/info", error }, end; !error && (it != end); it.increment(error))
+			{
+				const auto file = it->path().filename().string();
+				if (!file.starts_with(name + "_") || !file.ends_with(suffix))
+				{
+					continue;
+				}
+				const auto list = ReadFile(it->path()).value_or("");
+				for (const auto raw : SplitLines(list))
+				{
+					const fs::path path{ Trim(raw) };
+					const auto extension = path.extension();
+					if (extension == ".pc")
+					{
+						if (path.generic_string().find("/debug/") == std::string::npos)
+						{
+							port.modules.push_back(path.stem().string());
+						}
+					}
+					else
+					{
+						port.hasLibraries = port.hasLibraries || (extension == ".a") || (extension == ".so") ||
+						    (extension == ".dylib") || (extension == ".lib");
+					}
+				}
+			}
+			return port;
+		}
+
+		// What a plain compiler command needs, as the ports' own pkg-config files say it.
+		Result<CompilerFlags>
+		ReadFlags(const PrepareRequest& request, const Setup& tool, const fs::path& installed)
+		{
+			const auto settings = request.settings.value("ports", Json::object());
+			Arguments modules;
+			for (const auto& package : std::get<DeclaredRequirements>(request.source).packages)
+			{
+				const auto setting = settings.value(package.name, Json::object());
+				if (setting.value("host", false))
+				{
+					continue;
+				}
+				auto port = ReadPort(installed, tool.triplet, package.name);
+				if (setting.contains("modules"))
+				{
+					port.modules = setting.at("modules").get<Arguments>();
+				}
+				else if (port.modules.empty() && port.hasLibraries)
+				{
+					return Fail(
+					    "vcpkg's " + package.name + " has no pkg-config file to link it by; name one in [providers.vcpkg] ports." +
+					        package.name + ".modules, or use a CMake project",
+					    ErrorKind::NotImplemented);
+				}
+				modules.insert(modules.end(), port.modules.begin(), port.modules.end());
+			}
+			// Headers, which is all that a header-only port has.
+			CompilerFlags flags{ .compile = { "-isystem", (installed / tool.triplet / "include").string() } };
+			if (modules.empty())
+			{
+				return flags;
+			}
+			auto program = Which("pkg-config");
+			program = program ? program : Which("pkgconf");
+			if (!program)
+			{
+				return Fail({ .message = "vcpkg's libraries are linked through pkg-config, which is not on PATH",
+				              .code = "tool-not-found" });
+			}
+			const auto libraries = Libraries(installed, tool.triplet, request.buildType);
+			const Environment environment{ { "PKG_CONFIG_LIBDIR",
+				                             (libraries / "pkgconfig").string() + ((CurrentHost() == HostOS::Windows) ? ";" : ":") +
+				                                 (installed / tool.triplet / "share/pkgconfig").string() },
+				                           { "PKG_CONFIG_PATH", "" } };
+			for (const auto* const wanted : { "--cflags", "--libs" })
+			{
+				Arguments command{ program->string(), "--static", wanted };
+				command.insert(command.end(), modules.begin(), modules.end());
+				std::string output;
+				ANPCX_TRY(code, Run({ .arguments = command, .environment = environment, .capture = &output }));
+				if (code != 0)
+				{
+					return Fail("pkg-config could not resolve vcpkg's libraries (see its output above)", ErrorKind::Failed);
+				}
+				auto& target = (std::string_view{ wanted } == "--cflags") ? flags.compile : flags.link;
+				for (auto& word : Words(output)) { target.push_back(std::move(word)); }
+			}
+			if (std::ranges::any_of(flags.link, [](const std::string& word) { return word.starts_with("-L"); }))
+			{
+				flags.link.push_back("-Wl,-rpath," + libraries.string()); // for shared triplets
+			}
+			return flags;
+		}
+
+		// Meson finds a dependency by its pkg-config name, which a port of headers only does not have.
+		Result<> WriteHeaderModules(const PrepareRequest& request, const Setup& tool, const fs::path& installed, const fs::path& modules)
+		{
+			std::error_code error;
+			fs::remove_all(modules, error); // anpcx's own, and a port may have left
+			const auto settings = request.settings.value("ports", Json::object());
+			std::string include;
+			for (const auto c : (installed / tool.triplet / "include").generic_string())
+			{
+				include += (c == ' ') ? std::string{ "\\ " } : std::string{ c };
+			}
+			for (const auto& package : std::get<DeclaredRequirements>(request.source).packages)
+			{
+				const auto port = ReadPort(installed, tool.triplet, package.name);
+				if (settings.value(package.name, Json::object()).value("host", false) || !port.modules.empty() || port.hasLibraries)
+				{
+					continue;
+				}
+				// shortcut: the version is not read from the port, add it when a project asks dependency() for one
+				ANPCX_CHECK(WriteFile(
+				    modules / (package.name + ".pc"),
+				    "Name: " + package.name + "\nDescription: headers of vcpkg's " + package.name +
+				        "\nVersion: 0\nCflags: -I" + include + "\n"));
+			}
+			return {};
+		}
+
+		// Tells Meson where the installation's pkg-config and CMake files are.
+		Result<fs::path> WriteMachineFile(
+		    const PrepareRequest& request, const Setup& tool, const fs::path& directory, const fs::path& installed, const std::string& key)
+		{
+			const auto quoted = [](const fs::path& path) {
+				std::string text{ "'" };
+				for (const auto c : path.generic_string())
+				{
+					text += ((c == '\'') || (c == '\\')) ? std::string{ '\\', c } : std::string{ c };
+				}
+				return text + "'";
+			};
+			const auto root = installed / tool.triplet;
+			const auto headers = directory / "pkgconfig";
+			ANPCX_CHECK(WriteHeaderModules(request, tool, installed, headers));
+			const auto file = directory / "anpcx-vcpkg.ini";
+			// The key is there so that other dependencies make Meson configure again.
+			ANPCX_CHECK(WriteFile(
+			    file, "# " + key + "\n[built-in options]\npkg_config_path = [" +
+			        quoted(Libraries(installed, tool.triplet, request.buildType) / "pkgconfig") + ", " +
+			        quoted(root / "share/pkgconfig") + ", " + quoted(headers) + "]\ncmake_prefix_path = [" + quoted(root) + "]\n"));
+			return file;
+		}
+
 		// Where the dependencies of anpcx.toml are, and how CMake links them.
 		struct Installed
 		{
 			fs::path directory;
 			std::vector<DependencyTarget> targets;
+			CompilerFlags flags;  // only when a plain compiler was asked about
+			fs::path machineFile; // only for Meson
 			EnvironmentStatus status{ EnvironmentStatus::Reused };
 		};
 
@@ -513,7 +731,7 @@ namespace anpcx
 			return list;
 		}
 
-		std::optional<std::vector<DependencyTarget>> LoadRecord(const fs::path& file, const std::string& key, const fs::path& status)
+		std::optional<Installed> LoadRecord(const fs::path& file, const std::string& key, const fs::path& status)
 		try
 		{
 			const auto record = Json::parse(ReadFile(file).value_or(""), nullptr, false);
@@ -531,7 +749,8 @@ namespace anpcx
 				      .package = entry.at(3),
 				      .includeVariable = entry.at(4) });
 			}
-			return targets;
+			return Installed{ .targets = std::move(targets),
+				              .flags = { .compile = record.at("compile"), .link = record.at("link") } };
 		}
 		catch (const Json::exception&) // a damaged record is a cache miss
 		{
@@ -607,12 +826,17 @@ namespace anpcx
 			Installed installed{ .directory = directory / "installed" };
 			const auto record = directory / "anpcx-deps.json";
 			const auto status = installed.directory / "vcpkg/status";
-			const auto key = InputKey(tool, text);
+			const auto kind = KindOf(request.integration);
+			// What is recorded also depends on who asked and, for the libraries, on the build type.
+			const auto key = InputKey(
+			    tool, text + request.settings.value("ports", Json::object()).dump() + std::string{ ToString(request.buildType) } +
+			        std::to_string(std::to_underlying(kind)));
 			const auto isReusable = (request.reuse == ReusePolicy::Reuse) && IsTracked(tool);
 			auto known = isReusable ? LoadRecord(record, key, status) : std::nullopt;
 			if (known)
 			{
-				installed.targets = std::move(*known);
+				installed.targets = std::move(known->targets);
+				installed.flags = std::move(known->flags);
 			}
 			else
 			{
@@ -621,11 +845,28 @@ namespace anpcx
 				fs::remove(record, error);
 				ANPCX_CHECK(WriteFile(directory / "vcpkg.json", text));
 				ANPCX_CHECK(Install(tool, directory, installed.directory, request.network));
-				ANPCX_TRY(targets, FindTargets(request, tool, directory, installed.directory));
-				installed.targets = std::move(targets);
+				if (kind == IntegrationKind::Toolchain)
+				{
+					ANPCX_TRY(targets, FindTargets(request, tool, directory, installed.directory));
+					installed.targets = std::move(targets);
+				}
+				else if (kind == IntegrationKind::CompilerFlags)
+				{
+					ANPCX_TRY(flags, ReadFlags(request, tool, installed.directory));
+					installed.flags = std::move(flags);
+				}
 				installed.status = EnvironmentStatus::Installed;
-				const Json description{ { "key", key }, { "status", FileStamp(status) }, { "targets", ToJson(installed.targets) } };
+				const Json description{ { "key", key },
+					                    { "status", FileStamp(status) },
+					                    { "targets", ToJson(installed.targets) },
+					                    { "compile", installed.flags.compile },
+					                    { "link", installed.flags.link } };
 				ANPCX_CHECK(WriteFile(record, description.dump()));
+			}
+			if (kind == IntegrationKind::MachineFile)
+			{
+				ANPCX_TRY(file, WriteMachineFile(request, tool, directory, installed.directory, key));
+				installed.machineFile = std::move(file);
 			}
 			if (request.lockPolicy == LockPolicy::Update)
 			{
@@ -1372,20 +1613,34 @@ namespace anpcx
 	Result<PackageEnvironment> VcpkgProvider::Prepare(const PrepareRequest& request)
 	{
 		const auto* const own = std::get_if<ToolchainRequest>(&request.integration);
-		if (HasNothingToInstall(request) || (own == nullptr))
+		if (HasNothingToInstall(request))
 		{
 			return PackageEnvironment{};
 		}
 		if (const auto* const native = std::get_if<NativeManifest>(&request.source))
 		{
+			if (own == nullptr)
+			{
+				return Fail({ .message = "vcpkg.json is used with CMake only; dependencies declared in anpcx.toml also work with Meson",
+				              .kind = ErrorKind::NotImplemented,
+				              .code = "incompatible-components" });
+			}
 			return PrepareNative(request, *own, native->file);
 		}
-		if (own->user.filename() == ToolchainName)
+		if ((own != nullptr) && (own->user.filename() == ToolchainName))
 		{
 			return Fail("anpcx.toml projects use the vcpkg that VCPKG_ROOT names; leave out CMAKE_TOOLCHAIN_FILE", ErrorKind::Usage);
 		}
 		ANPCX_TRY(tool, FindTool(request));
 		ANPCX_TRY(installed, InstallDeclared(request, tool));
+		if (KindOf(request.integration) == IntegrationKind::CompilerFlags)
+		{
+			return PackageEnvironment{ .integration = std::move(installed.flags), .status = installed.status };
+		}
+		if (own == nullptr)
+		{
+			return PackageEnvironment{ .integration = MachineFile{ .path = installed.machineFile }, .status = installed.status };
+		}
 		// Manifest mode is off, or CMake would install a second time.
 		std::vector<std::string> definitions{ "VCPKG_MANIFEST_MODE=OFF",
 			                                  "VCPKG_INSTALLED_DIR=" + installed.directory.generic_string(),

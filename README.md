@@ -129,6 +129,7 @@ host-triplet = "x64-linux"
 overlay-ports = ["ports"]
 overlay-triplets = ["triplets"]
 ports.fmt = { features = [], default-features = false }   # also host, platform
+# ports.libpng.modules = ["libpng16"]   # single files: the pkg-config modules to link, instead of all of them
 overrides = [{ name = "zlib", version = "1.3.1" }]
 default-registry = { kind = "git", repository = "https://example.com/registry", baseline = "<commit>" }
 registries = []             # as in vcpkg-configuration.json
@@ -232,8 +233,8 @@ change the one list of dependencies that all environments share.
 | `anpcx.toml` projects | yes: executables and libraries, tests of executables |
 | Single C and C++ files | yes |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; `conanfile.py` is not covered by tests |
-| vcpkg (`vcpkg.json`, `anpcx.toml`) | with CMake only |
-| Meson (`meson.build`) | with Conan or no dependencies; build, run, test |
+| vcpkg (`vcpkg.json`, `anpcx.toml`) | `vcpkg.json` with CMake; `anpcx.toml` dependencies also with Meson and single files |
+| Meson (`meson.build`) | with Conan, vcpkg or no dependencies; build, run, test |
 | Make, Bazel, Xmake, Autotools, GN | detected only |
 | macOS, Linux, Windows | yes, on arm64 and x86-64; Windows with fewer guarantees |
 
@@ -256,7 +257,7 @@ change the one list of dependencies that all environments share.
   names is an error, because the packages would have another ABI. Another major version is only noted.
 - **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build` and a conanfile over
   `vcpkg.json`. A vcpkg toolchain you pass yourself, by `-D`, environment or preset, is left as it is.
-  A manifest that cannot be used (vcpkg missing, or vcpkg with Meson) is an error; `--provider none`
+  A manifest that cannot be used (vcpkg missing, or `vcpkg.json` with Meson) is an error; `--provider none`
   leaves dependencies to the build, and then `--offline`, `--locked` and `--refresh` are refused, as they
   are for a `--build-dir` anpcx did not configure.
 - **Presets:** `inherits` and `include` are followed, source, preset name and environment macros are expanded; build presets are not read. A
