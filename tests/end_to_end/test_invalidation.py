@@ -46,20 +46,23 @@ def test_a_probe_alone_is_followed_without_including_it(anpcx, tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a Clang option")
-def test_a_header_new_in_a_compilers_own_directory_rebuilds(anpcx, tmp_path):
+@pytest.mark.parametrize("name", ["value.h", "sub/value.h"])
+def test_a_header_new_in_a_compilers_own_directory_rebuilds(anpcx, tmp_path, name):
     early, late = tmp_path / "early", tmp_path / "late"
     early.mkdir()
     late.mkdir()
-    (late / "value.h").write_text("#define VALUE 1\n")
+    (late / name).parent.mkdir(exist_ok=True)
+    (late / name).write_text("#define VALUE 1\n")
     (tmp_path / "one.cpp").write_text(
-        '#include <cstdio>\n#include <value.h>\nint main() { std::printf("%d\\n", VALUE); }\n')
+        f'#include <cstdio>\n#include <{name}>\nint main() {{ std::printf("%d\\n", VALUE); }}\n')
     # Not an option anpcx reads: it learns of the directories only from the compiler.
     flags = f"-cxx-isystem {early} -cxx-isystem {late}"
     if "clang" not in subprocess.run(["c++", "--version"], capture_output=True, text=True).stdout:
         pytest.skip("needs Clang")
     assert prints(anpcx, "one.cpp", CXXFLAGS=flags) == "1"
 
-    (early / "value.h").write_text("#define VALUE 2\n")
+    (early / name).parent.mkdir(exist_ok=True)  # "sub" did not exist there
+    (early / name).write_text("#define VALUE 2\n")
     assert prints(anpcx, "one.cpp", CXXFLAGS=flags) == "2"
 
 

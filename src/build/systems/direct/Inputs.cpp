@@ -102,6 +102,43 @@ namespace anpcx
 			return true;
 		}
 
+		// The compiler's own directories are large, so they are not searched by name: a header new in one of them
+		// changes the time of a folder there. Stamps the folders in which one of `headers` could appear.
+		void RecordSystemFolders(Json& files, const Words& systemDirectories, const Words& headers)
+		{
+			std::set<fs::path> below{ fs::path{} };
+			for (const auto& header : headers)
+			{
+				const fs::path path{ header };
+				if (path.is_relative())
+				{
+					below.insert(path.parent_path()); // only asked about
+					continue;
+				}
+				for (const auto& directory : systemDirectories)
+				{
+					if (header.starts_with(directory))
+					{
+						below.insert(path.lexically_relative(directory).parent_path());
+					}
+				}
+			}
+			for (const auto& directory : systemDirectories)
+			{
+				for (auto folder : below)
+				{
+					// A missing folder can only be made in the deepest one that exists.
+					std::error_code error;
+					while (!folder.empty() && !fs::is_directory(fs::path{ directory } / folder, error))
+					{
+						folder = folder.parent_path();
+					}
+					const auto path = folder.empty() ? directory : (fs::path{ directory } / folder).string();
+					files[path] = ChangeStamp(path);
+				}
+			}
+		}
+
 		// Where an include may be looked up before the place it was found in.
 		Words IncludeDirectories(const BinaryInputs& inputs)
 		{
@@ -136,8 +173,6 @@ namespace anpcx
 					directories.push_back(fs::path{ header }.parent_path().string());
 				}
 			}
-			// Added last: their headers do not include what lies beside them by name, and there are many.
-			directories.insert(directories.end(), inputs.systemDirectories.begin(), inputs.systemDirectories.end());
 			if (CurrentHost() != HostOS::Windows)
 			{
 				directories.emplace_back("/usr/local/include");
@@ -165,6 +200,8 @@ namespace anpcx
 		Json Candidates(const Words& directories, const Words& headers)
 		{
 			std::set<std::string> found;
+			// A header's own place needs no second look: its stamp is checked before this.
+			const std::set<std::string_view> read{ headers.begin(), headers.end() };
 			for (const auto& directory : directories)
 			{
 				std::set<std::string, std::less<>> names;
@@ -178,9 +215,13 @@ namespace anpcx
 					for (std::string_view tail{ header }; !names.empty() && !tail.empty();)
 					{
 						const auto slash = tail.find_first_of("/\\");
-						if (names.contains(Folded(tail.substr(0, slash))) && fs::is_regular_file(fs::path{ directory } / tail, error))
+						if (names.contains(Folded(tail.substr(0, slash))))
 						{
-							found.insert((fs::path{ directory } / tail).string());
+							auto path = (fs::path{ directory } / tail).string();
+							if (read.contains(path) || fs::is_regular_file(path, error))
+							{
+								found.insert(std::move(path));
+							}
 						}
 						tail = (slash == std::string_view::npos) ? std::string_view{} : tail.substr(slash + 1);
 					}
@@ -298,6 +339,7 @@ namespace anpcx
 		wanted.erase(std::ranges::unique(wanted).begin(), wanted.end());
 		std::ranges::sort(directories);
 		directories.erase(std::ranges::unique(directories).begin(), directories.end());
+		RecordSystemFolders(files, inputs.systemDirectories, wanted);
 		return Json{
 			{ "files", files }, { "headers", wanted }, { "directories", directories }, { "candidates", Candidates(directories, wanted) }
 		}.dump(-1, ' ', false, Json::error_handler_t::replace);
