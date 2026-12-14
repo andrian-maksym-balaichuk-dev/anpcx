@@ -1,6 +1,7 @@
 """Independent anpcx processes sharing one project and one cache."""
 import concurrent.futures
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -227,3 +228,44 @@ def test_a_killed_programs_entry_is_cleaned_next_time(executable, environment, t
 
     assert "kept 1 in use" in kept.stdout, kept.stdout
     assert "kept" not in again.stdout and not (tmp_path / "cache/scripts").exists(), again.stdout
+
+
+PACKAGE = """from conan import ConanFile
+
+
+class Demo(ConanFile):
+    name = "demo"
+    version = "1.0"
+
+    def package_info(self):
+        self.cpp_info.defines = ["DEMO"]
+"""
+
+
+@pytest.mark.skipif(not shutil.which("conan"), reason="Conan is not installed")
+def test_conan_homes_stay_whole_under_concurrent_processes(anpcx, environment, tmp_path):
+    # anpcx and `anpcx conan` share one home; a conan started by hand has its own. Nothing is downloaded.
+    shared, own = tmp_path / "shared", tmp_path / "own"
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/conanfile.py").write_text(PACKAGE)
+    for home in (shared, own):
+        for command in (("profile", "detect"), ("remote", "remove", "*"), ("export", str(tmp_path / "pkg"))):
+            subprocess.run(["conan", *command], env=environment | {"CONAN_HOME": str(home)}, check=True,
+                           capture_output=True)
+    projects = [tmp_path / f"p{i}" for i in range(2)]
+    for project in projects:
+        project.mkdir()
+        (project / "conanfile.txt").write_text("[requires]\ndemo/1.0\n[generators]\nCMakeDeps\nCMakeToolchain\n")
+        (project / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.25)\nproject(p NONE)\n")
+    install = ("install", "--requires=demo/1.0", "--build=missing")
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        results = [pool.submit(anpcx, "sync", cwd=project, CONAN_HOME=str(shared)) for project in projects]
+        results.append(pool.submit(anpcx, "conan", *install, CONAN_HOME=str(shared)))
+        results.append(pool.submit(subprocess.run, ["conan", *install], env=environment | {"CONAN_HOME": str(own)},
+                                   cwd=tmp_path, capture_output=True, text=True))
+        results = [result.result() for result in results]
+    assert [r.returncode for r in results] == [0] * 4, [r.stderr for r in results]
+    for home in (shared, own):
+        check = subprocess.run(["conan", "cache", "check-integrity", "*"], env=environment | {"CONAN_HOME": str(home)},
+                               capture_output=True, text=True)
+        assert check.returncode == 0, check.stderr

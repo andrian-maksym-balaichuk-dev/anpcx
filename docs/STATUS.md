@@ -44,7 +44,8 @@
 - Conan package validation uses local file identities and change times. A changed file with an old timestamp can require a package restore.
 - CMake lists executables only after a configure that asked for it, so `anpcx run` on a `--build-dir` configured by
   hand needs one such configure first; anpcx does not do it in your directory.
-- Conan runs from anpcx take turns per Conan home; a `conan` you start yourself is not coordinated.
+- Conan's cache is not safe for concurrent use. anpcx runs, `anpcx conan …` included, take turns per Conan home;
+  a `conan` you start yourself takes no lock, so use `anpcx conan` or give it its own `CONAN_HOME`.
 - A replaced environment is removed by a later install once it has been unused for 7 days
   (`ANPCX_ENV_RETENTION_DAYS`); environments of lockfiles no longer used stay until `anpcx cache clean`.
 - Native builds follow their backend's header tracking by default. Managed Ninja builds can opt into

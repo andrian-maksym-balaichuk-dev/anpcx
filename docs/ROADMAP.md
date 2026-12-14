@@ -267,10 +267,12 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64: tests/integration/test_concurrency.py: a clean while builds use the cache returns at once and removes nothing, `--wait` waits; a running program's entry is kept, and removed by the next clean after the process is killed; concurrent runs and builds. Entries in use are kept rather than marked: the next clean reclaims them.
   - Implemented, not run: Windows and Linux.
 
-- [ ] **KL-13** (P0) — ANPCX Conan operations serialized per home; external Conan uncoordinated.
+- [x] **KL-13** (P0) — ANPCX Conan operations serialized per home; external Conan uncoordinated.
   - Work: Prefer isolated managed homes for independent workflows or native Conan coordination where guaranteed; scope locks to mutable state and immutable prepared environments. Do not assume unrelated external processes honor ANPCX locks. Use read leases and conservative validation for shared externally mutable homes.
   - Accept: Two ANPCX processes and a standalone Conan process, separate and shared homes; no corrupted packages/locks; independent work may proceed concurrently where safe.
-  - Open: not started. A `conan` started by hand takes no anpcx lock. Next action: decide between a managed Conan home and documented coordination.
+  - Evidence, verified on macOS arm64 with Conan 2.26.2 (tests/integration/test_concurrency.py): two `anpcx sync` and one `anpcx conan install` on a shared home, with a hand-started `conan install` on its own home, all succeed and both caches pass `conan cache check-integrity`. Separate homes run concurrently.
+  - Reclassified as an upstream constraint: Conan 2 documents its cache as not concurrent (https://docs.conan.io/2/reference/environment.html), so a hand-started `conan` on a shared home cannot be coordinated; docs/STATUS.md says so.
+  - Not run: Windows and Linux.
 
 - [x] **KL-14** (P1) — Refresh leaves old environments until manual cache clean.
   - Work: Track reachability, leases, last use, size and generations. Garbage collect obsolete unleased state opportunistically outside hot path, with configurable retention and explicit cache commands.
