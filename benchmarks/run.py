@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Time anpcx against the tools it drives. Writes every sample to benchmarks/results/<os>/.
 
-usage: benchmarks/run.py path/to/anpcx [--runs 30]
+usage: benchmarks/run.py path/to/anpcx [--baseline path/to/other/anpcx] [--runs 30] [--only TEXT]
+With --baseline, both binaries run the same scenarios on their own copies of the fixtures, in one random order.
 The first run downloads fmt from ConanCenter into a throwaway Conan home.
 """
 import argparse
 import datetime
+import hashlib
 import json
+import math
 import os
 import pathlib
 import platform
@@ -17,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from baseline import cpu
 
 RECIPE = "[requires]\nfmt/12.1.0\n"
 PROGRAM = '#include <fmt/core.h>\nint main() { fmt::print("{}\\n", 42); }\n'
@@ -59,10 +64,38 @@ def summarise(samples):
     }
 
 
+def compare(candidate, baseline):
+    """Median difference in ms and the two-sided p of a Mann-Whitney U test (normal approximation)."""
+    first = [s["ms"] for s in candidate if s["exit"] == 0]
+    second = [s["ms"] for s in baseline if s["exit"] == 0]
+    if not first or not second:
+        return None
+    ordered = sorted([(v, 0) for v in first] + [(v, 1) for v in second])
+    total, index, ties, ranks = len(ordered), 0, 0, 0.0
+    while index < total:
+        end = index
+        while end < total and ordered[end][0] == ordered[index][0]:
+            end += 1
+        ties += (end - index) ** 3 - (end - index)
+        ranks += sum((index + end + 1) / 2 for i in range(index, end) if ordered[i][1] == 0)
+        index = end
+    n, m = len(first), len(second)
+    u = ranks - n * (n + 1) / 2
+    variance = n * m / 12 * (total + 1 - ties / (total * (total - 1)))
+    p = math.erfc(max(0.0, abs(u - n * m / 2) - 0.5) / math.sqrt(2 * variance)) if variance else 1.0
+    delta = statistics.median(first) - statistics.median(second)
+    verdict = "same" if p >= 0.01 else "slower" if delta > 0 else "faster"
+    return {"delta_ms": round(delta, 3), "p": p, "verdict": verdict}
+
+
 def version(tool):
     if not shutil.which(tool):
         return None
     return subprocess.run([tool, "--version"], capture_output=True, text=True).stdout.splitlines()[0]
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def source():
@@ -73,53 +106,54 @@ def source():
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain"))}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("anpcx", type=pathlib.Path)
-    parser.add_argument("--runs", type=int, default=30)
-    parser.add_argument("--results", type=pathlib.Path, default=pathlib.Path(__file__).parent / "results")
-    options = parser.parse_args()
-    anpcx = str(options.anpcx.resolve(strict=True))
+def identify(binary):
+    """What a report needs to know about one anpcx binary."""
+    digest = sha256(binary.read_bytes())
+    manifest = binary.parent / "baseline.json"
+    if manifest.exists():
+        recorded = json.loads(manifest.read_text())
+        if recorded["binary_sha256"] == digest:
+            return recorded | {"version": version(str(binary)), "source_from": "baseline manifest"}
+    # Right only for a binary built from this checkout as it is now.
+    return source() | {"binary_sha256": digest, "version": version(str(binary)), "source_from": "this checkout"}
 
-    with tempfile.TemporaryDirectory(prefix="anpcx-bench-") as temporary:
-        work = pathlib.Path(temporary).resolve()
-        env = os.environ | {"CONAN_HOME": str(work / "conan"), "ANPCX_CACHE_DIR": str(work / "cache"),
-                            "CCACHE_DIR": str(work / "ccache")}
-        for name in ("CXXFLAGS", "CFLAGS", "LDFLAGS", "CMAKE_GENERATOR"):
-            env.pop(name, None)
-        app, other = work / "app", work / "other"
-        for directory in (app, other):
-            directory.mkdir()
+
+class Fixture:
+    """One binary's projects, caches and scenarios, so that two binaries never share any state."""
+
+    def __init__(self, anpcx, work, env):
+        self.anpcx, self.work = anpcx, work
+        self.env = env | {"CONAN_HOME": str(work / "conan"), "ANPCX_CACHE_DIR": str(work / "cache"),
+                          "CCACHE_DIR": str(work / "ccache")}
+        self.app, self.other = work / "app", work / "other"
+        for directory in (self.app, self.other):
+            directory.mkdir(parents=True)
             (directory / "conanfile.txt").write_text(RECIPE)
             (directory / "CMakeLists.txt").write_text(PROJECT)
             (directory / "main.cpp").write_text(PROGRAM)
         (work / "with_fmt.cpp").write_text(PROGRAM)
         (work / "plain.cpp").write_text(PLAIN)
+        self.native, self.edited, self.cold = work / "native", work / "edited", work / "cold"
+        for directory, name in ((self.native, "native"), (self.edited, "edited"), (self.cold, "cold")):
+            (directory / "src").mkdir(parents=True)
+            (directory / "anpcx.toml").write_text(f'[project]\nname = "{name}"\n')
+            (directory / "src/main.cpp").write_text(PLAIN)
+        self.edits = 0
 
-        def setup(command, cwd=work):
-            subprocess.run(command, cwd=cwd, env=env, check=True, capture_output=True, timeout=1800)
-
-        setup(["conan", "profile", "detect"])
-        # The baseline is the command anpcx itself gives Conan for this project, so both sides do the same work.
-        real, calls, wrapper = shutil.which("conan"), work / "calls", work / "wrapper"
-        wrapper.mkdir()
-        (wrapper / "conan").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{calls}"\nexec "{real}" "$@"\n')
-        (wrapper / "conan").chmod(0o755)
-        recording = env | {"PATH": f"{wrapper}{os.pathsep}{env['PATH']}"}
-        setup([anpcx, "build"], app)
-        subprocess.run([anpcx, "sync", "--refresh"], cwd=app, env=recording, check=True, capture_output=True,
+    def setup(self, command, cwd=None, env=None):
+        subprocess.run(command, cwd=cwd or self.work, env=env or self.env, check=True, capture_output=True,
                        timeout=1800)
-        arguments = [a for a in calls.read_text().splitlines() if not a.startswith(("--output-folder=", "--lockfile-out="))]
-        conan = ["conan", *arguments, "--lockfile-out=" + str(work / "direct.lock")]
-        setup(conan + ["--output-folder=" + str(work / "direct")], app)
-        setup([anpcx, "sync"], other)
-        setup([anpcx, "run", "with_fmt.cpp", "--with", "fmt@12.1.0"])
-        setup([anpcx, "run", "plain.cpp"])
-        native = work / "native"
-        (native / "src").mkdir(parents=True)
-        (native / "anpcx.toml").write_text('[project]\nname = "native"\n')
-        (native / "src/main.cpp").write_text(PLAIN)
-        setup([anpcx, "build"], native)
+
+    def prepare(self, tools):
+        """Fills the caches and returns (name, command, directory, preparation, environment) for each scenario."""
+        anpcx, work, app, other, native = self.anpcx, self.work, self.app, self.other, self.native
+        self.setup(["conan", "profile", "detect"])
+        self.setup([anpcx, "build"], app)
+        self.setup([anpcx, "sync"], other)
+        self.setup([anpcx, "run", "with_fmt.cpp", "--with", "fmt@12.1.0"])
+        self.setup([anpcx, "run", "plain.cpp"])
+        self.setup([anpcx, "build"], native)
+        self.setup([anpcx, "build"], self.edited)
         build = app / ".anpcx/build/default"
         if not build.is_dir():
             build = next((app / ".anpcx/build").iterdir())
@@ -129,41 +163,122 @@ def main():
             (other / "anpcx.lock").unlink(missing_ok=True)
             shutil.rmtree(work / "direct-other", ignore_errors=True)
 
-        # name, command, directory, preparation
+        def edit():
+            self.edits += 1
+            (self.edited / "src/main.cpp").write_text(PLAIN + f"// {self.edits}\n")
+
+        def clean():
+            shutil.rmtree(self.cold / ".anpcx", ignore_errors=True)
+
         scenarios = [
             ("startup: anpcx --version", [anpcx, "--version"], work, None),
-            ("no-op build: ninja", ["ninja", "-C", str(build)], app, None),
-            ("no-op build: cmake --build", ["cmake", "--build", str(build)], app, None),
             ("no-op build: anpcx build", [anpcx, "build"], app, None),
             ("no-op build: anpcx.toml project", [anpcx, "build"], native, None),
-            ("unchanged deps: conan install", conan + ["--output-folder=" + str(work / "direct")], app, None),
             ("unchanged deps: anpcx sync", [anpcx, "sync"], app, None),
-            ("new project, cached deps: conan install", conan + ["--output-folder=" + str(work / "direct-other")],
-             other, forget),
             ("new project, cached deps: anpcx sync", [anpcx, "sync"], other, forget),
             ("cached single file: anpcx run", [anpcx, "run", "plain.cpp"], work, None),
             ("cached single file with fmt: anpcx run", [anpcx, "run", "with_fmt.cpp", "--with", "fmt@12.1.0"], work,
              None),
+            ("incremental build: anpcx.toml project", [anpcx, "build"], self.edited, edit),
+            ("cold build: anpcx.toml project", [anpcx, "build", "--no-cache"], self.cold, clean),
         ]
-        samples = {name: [] for name, *_ in scenarios}
+        if tools:
+            scenarios += self.tool_scenarios(build, forget)
+        return [(*s, self.env) for s in scenarios]
+
+    def tool_scenarios(self, build, forget):
+        """The same work done with the tools directly."""
+        anpcx, work, app, other = self.anpcx, self.work, self.app, self.other
+        # The baseline is the command anpcx itself gives Conan for this project, so both sides do the same work.
+        real, calls, wrapper = shutil.which("conan"), work / "calls", work / "wrapper"
+        wrapper.mkdir()
+        (wrapper / "conan").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{calls}"\nexec "{real}" "$@"\n')
+        (wrapper / "conan").chmod(0o755)
+        recording = self.env | {"PATH": f"{wrapper}{os.pathsep}{self.env['PATH']}"}
+        self.setup([anpcx, "sync", "--refresh"], app, recording)
+        arguments = [a for a in calls.read_text().splitlines()
+                     if not a.startswith(("--output-folder=", "--lockfile-out="))]
+        conan = ["conan", *arguments, "--lockfile-out=" + str(work / "direct.lock")]
+        self.setup(conan + ["--output-folder=" + str(work / "direct")], app)
+        return [
+            ("no-op build: ninja", ["ninja", "-C", str(build)], app, None),
+            ("no-op build: cmake --build", ["cmake", "--build", str(build)], app, None),
+            ("unchanged deps: conan install", conan + ["--output-folder=" + str(work / "direct")], app, None),
+            ("new project, cached deps: conan install", conan + ["--output-folder=" + str(work / "direct-other")],
+             other, forget),
+        ]
+
+
+def spawns(command, cwd, prepare, env, log):
+    """How many processes anpcx itself started in one run; None for a binary too old to say."""
+    record = pathlib.Path(env["ANPCX_CACHE_DIR"]).parent / "spawns"
+    record.unlink(missing_ok=True)
+    if prepare:
+        prepare()
+    measure(command, cwd, env | {"ANPCX_SPAWN_LOG": str(record)}, log)
+    return len(record.read_text().splitlines()) if record.exists() else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("anpcx", type=pathlib.Path)
+    parser.add_argument("--baseline", type=pathlib.Path)
+    parser.add_argument("--runs", type=int, default=30)
+    parser.add_argument("--only", action="append", help="only scenarios whose name contains this; may be repeated")
+    parser.add_argument("--results", type=pathlib.Path, default=pathlib.Path(__file__).parent / "results")
+    options = parser.parse_args()
+    binaries = {"candidate": options.anpcx.resolve(strict=True)}
+    if options.baseline:
+        binaries["baseline"] = options.baseline.resolve(strict=True)
+
+    with tempfile.TemporaryDirectory(prefix="anpcx-bench-") as temporary:
+        work = pathlib.Path(temporary).resolve()
+        env = dict(os.environ)
+        for name in ("CXXFLAGS", "CFLAGS", "LDFLAGS", "CMAKE_GENERATOR", "ANPCX_SPAWN_LOG"):
+            env.pop(name, None)
+        scenarios = []
+        for label, binary in binaries.items():
+            fixture = Fixture(str(binary), work / label, env)
+            for scenario in fixture.prepare(tools=label == "candidate"):
+                if not options.only or any(text in scenario[0] for text in options.only):
+                    scenarios.append((label, *scenario))
+
+        samples = {label: {} for label in binaries}
+        for label, name, *_ in scenarios:
+            samples[label][name] = []
         order = [s for s in scenarios for _ in range(options.runs)]
         seed = random.randrange(2**32)
-        random.Random(seed).shuffle(order)  # interleaved, so drift hits every scenario alike
+        random.Random(seed).shuffle(order)  # interleaved, so drift hits every scenario and binary alike
         with open(work / "output.log", "w") as log:
-            for name, command, cwd, prepare in order:
+            for label, name, command, cwd, prepare, environment in order:
                 if prepare:
                     prepare()
-                samples[name].append(measure(command, cwd, env, log))
+                samples[label][name].append(measure(command, cwd, environment, log))
+            # Counted apart from the timed runs, so counting costs them nothing.
+            processes = {label: {} for label in binaries}
+            for label, name, command, cwd, prepare, environment in scenarios:
+                if command[0] == str(binaries[label]):
+                    processes[label][name] = spawns(command, cwd, prepare, environment, log)
+        for label, counts in processes.items():
+            if not any(counts.values()):  # it never wrote the record, so it cannot
+                processes[label] = {name: None for name in counts}
 
         system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+        fixtures = (RECIPE + PROGRAM + PLAIN + PROJECT).encode()
         report = {
             "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "machine": {"os": platform.platform(), "arch": platform.machine(), "cpus": os.cpu_count(),
-                        "load_average_after": os.getloadavg()},
+                        "cpu": cpu(), "load_average_after": os.getloadavg()},
             "tools": {tool: version(tool) for tool in ("conan", "cmake", "ninja", "ccache", "c++")},
-            "anpcx": version(anpcx), "source": source(), "cache_state": "warm; private Conan, ccache and anpcx caches",
+            "binaries": {label: identify(binary) for label, binary in binaries.items()},
+            "fixture_sha256": sha256(fixtures),
+            "cache_state": "warm; private Conan, ccache and anpcx caches",
             "order_seed": seed,
-            "summary": {name: summarise(values) for name, values in samples.items()},
+            "summary": {label: {n: summarise(v) for n, v in values.items()} for label, values in samples.items()},
+            "processes": processes,
+            "comparison": {name: compare(values, samples["baseline"][name])
+                           for name, values in samples["candidate"].items()
+                           if name in samples.get("baseline", {})},
             "samples": samples,
         }
         directory = options.results / system
@@ -171,17 +286,25 @@ def main():
         output = directory / (report["date"].replace(":", "") + ".json")
         output.write_text(json.dumps(report, indent=1) + "\n")
 
-    print("| Scenario | median ms | p90 ms | p95 ms | min | max | peak RSS MiB | runs | failed |")
+    print("| Scenario | binary | median ms | p95 ms | stdev | peak RSS MiB | processes | runs | failed |")
     print("|---|---|---|---|---|---|---|---|---|")
-    for name, s in report["summary"].items():
-        if s["runs"]:
-            p95 = "-" if s["p95_ms"] is None else f"{s['p95_ms']:.1f}"
-            print(f"| {name} | {s['median_ms']:.1f} | {s['p90_ms']:.1f} | {p95} | {s['min_ms']:.1f} |"
-                  f" {s['max_ms']:.1f} | {s['median_peak_rss_kib'] / 1024:.0f} | {s['runs']} | {s['failed']} |")
-        else:
-            print(f"| {name} | - | - | - | - | - | - | 0 | {s['failed']} |")
+    for label, summary in report["summary"].items():
+        for name, s in summary.items():
+            started = report["processes"][label].get(name)
+            started = "-" if started is None else started
+            if s["runs"]:
+                p95 = "-" if s["p95_ms"] is None else f"{s['p95_ms']:.2f}"
+                print(f"| {name} | {label} | {s['median_ms']:.2f} | {p95} | {s['stdev_ms']:.2f} |"
+                      f" {s['median_peak_rss_kib'] / 1024:.0f} | {started} | {s['runs']} | {s['failed']} |")
+            else:
+                print(f"| {name} | {label} | - | - | - | - | {started} | 0 | {s['failed']} |")
+    if report["comparison"]:
+        print("\n| Scenario | candidate - baseline, ms | p | verdict |\n|---|---|---|---|")
+        for name, c in report["comparison"].items():
+            if c:
+                print(f"| {name} | {c['delta_ms']:+.3f} | {c['p']:.2g} | {c['verdict']} |")
     print(f"\nraw samples: {output}")
-    return 1 if any(s["failed"] for s in report["summary"].values()) else 0
+    return 1 if any(s["failed"] for summary in report["summary"].values() for s in summary.values()) else 0
 
 
 if __name__ == "__main__":

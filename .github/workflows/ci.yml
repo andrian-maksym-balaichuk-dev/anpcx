@@ -61,7 +61,7 @@ jobs:
       - run: |
           cmake --preset ${{ matrix.preset }} -DANPCX_BUILD_TESTS=ON
           cmake --build --preset ${{ matrix.preset }}
-          ctest --test-dir out/${{ matrix.preset }} --output-on-failure -L "$TEST_LABEL"
+          ctest --test-dir out/${{ matrix.preset }} --output-on-failure --no-tests=error -L "$TEST_LABEL"
 
   linux:
     name: Linux arm64
@@ -75,7 +75,7 @@ jobs:
       - run: |
           cmake --preset debug
           cmake --build --preset debug
-          ctest --preset debug -L "$TEST_LABEL"
+          ctest --preset debug --no-tests=error -L "$TEST_LABEL"
 
   macos:
     name: macOS ${{ matrix.arch }}
@@ -95,7 +95,7 @@ jobs:
       - run: |
           cmake --preset debug
           cmake --build --preset debug
-          ctest --preset debug -L "$TEST_LABEL"
+          ctest --preset debug --no-tests=error -L "$TEST_LABEL"
 
   windows:
     name: Windows ${{ matrix.arch }} ${{ matrix.compiler }}
@@ -132,7 +132,7 @@ jobs:
       - run: |
           cmake --preset ${{ matrix.preset }}
           cmake --build --preset ${{ matrix.preset }}
-          ctest --preset ${{ matrix.preset }} -L "$TEST_LABEL"
+          ctest --preset ${{ matrix.preset }} --no-tests=error -L "$TEST_LABEL"
 
   distributions:
     name: Linux distributions

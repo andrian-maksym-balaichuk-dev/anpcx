@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <fstream>
 #include <system_error>
 
 namespace anpcx
@@ -116,6 +117,10 @@ namespace anpcx
 
 	Result<int> Run(const Command& command)
 	{
+		if (const auto log = GetEnvironment("ANPCX_SPAWN_LOG"); !log.empty()) // benchmarks count processes
+		{
+			std::ofstream{ log, std::ios::app } << command.arguments.front() << '\n';
+		}
 		const auto& name = command.arguments.front();
 		const auto program = Which(name);
 		if (!program)

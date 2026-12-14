@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
+#include <fstream>
 #include <spawn.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -84,6 +85,10 @@ namespace anpcx
 
 	Result<int> Run(const Command& command)
 	{
+		if (const auto log = GetEnvironment("ANPCX_SPAWN_LOG"); !log.empty()) // benchmarks count processes
+		{
+			std::ofstream{ log, std::ios::app } << command.arguments.front() << '\n';
+		}
 		auto arguments = command.arguments;
 		// Nothing to add: the child inherits `environ` as it is, with no copy.
 		auto variables = command.environment.empty() ? std::vector<std::string>{} : MergeEnvironment(command.environment);

@@ -8,6 +8,22 @@
    Docker; logs in `out/test-results/`).
 5. Open a pull request that says what changed and why. Performance claims need benchmark numbers.
 
+## Supported hosts and where they are checked
+
+| Host | Compiler | CI job | When |
+|---|---|---|---|
+| Linux x86-64 | GCC 14 | Essential (debug, release) | every pull request |
+| Linux x86-64 | Clang 19 | Analysis (asan, tidy) | by hand |
+| Linux arm64 | GCC 14 | Linux arm64 | by hand |
+| Linux, 4 distributions | GCC, Clang | Linux distributions | by hand |
+| macOS arm64, x86-64 | Apple Clang | macOS | by hand |
+| Windows x86-64 | cl, clang-cl | Windows | by hand |
+| Windows arm64 | cl | Windows | by hand |
+
+A release needs every row to pass on its commit. A job that did not run is not evidence: [STATUS.md](STATUS.md)
+keeps such a host as unverified. The CI runs do not include the tests marked `network`, which use real Conan and
+vcpkg.
+
 ## Releasing
 
 1. Set the version in `CMakeLists.txt` and `conanfile.py`, and write its section in [CHANGELOG.md](CHANGELOG.md). That section

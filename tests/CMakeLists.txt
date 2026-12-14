@@ -54,9 +54,12 @@ endforeach()
 find_program(ANPCX_PYTHON NAMES python3 python REQUIRED) # the one on PATH, where pytest was installed
 add_test(NAME anpcx.Architecture COMMAND ${ANPCX_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/architecture.py)
 add_test(NAME anpcx.SupportTable COMMAND ${ANPCX_PYTHON} ${PROJECT_SOURCE_DIR}/tools/support_table.py $<TARGET_FILE:anpcx_app> --check)
+add_test(NAME anpcx.BenchmarkReport COMMAND ${ANPCX_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/benchmark_report.py)
+add_test(NAME anpcx.Roadmap COMMAND ${ANPCX_PYTHON} -B ${PROJECT_SOURCE_DIR}/tools/roadmap_progress.py ${PROJECT_SOURCE_DIR}/docs/ROADMAP.md)
 add_test(NAME anpcx.EndToEnd COMMAND ${ANPCX_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/end_to_end)
 add_test(NAME anpcx.Integration COMMAND ${ANPCX_PYTHON} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/integration)
-set_tests_properties(anpcx.Architecture anpcx.SupportTable PROPERTIES LABELS contract)
+set_tests_properties(anpcx.Architecture anpcx.SupportTable anpcx.BenchmarkReport anpcx.Roadmap
+    PROPERTIES LABELS contract)
 set_tests_properties(anpcx.EndToEnd PROPERTIES LABELS end_to_end)
 set_tests_properties(anpcx.Integration PROPERTIES LABELS integration)
 set_tests_properties(anpcx.EndToEnd anpcx.Integration PROPERTIES
