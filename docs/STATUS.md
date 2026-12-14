@@ -39,7 +39,8 @@
   in `anpcx.exe.previous`.
 - Native Windows runs are pending for Ninja log replacement, cl and clang-cl include tracking, MSVC debug
   information and vcpkg reuse with a pinned Visual Studio installation.
-- `anpcx cache clean` waits for builds in progress; what a running program was started from is kept.
+- `anpcx cache clean` removes nothing while a build uses the cache (`--wait` waits); what a running program was
+  started from is kept until a later clean.
 - Conan package validation uses local file identities and change times. A changed file with an old timestamp can require a package restore.
 - CMake lists executables only after a configure that asked for it, so `anpcx run` on a `--build-dir` configured by
   hand needs one such configure first; anpcx does not do it in your directory.

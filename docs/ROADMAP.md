@@ -261,10 +261,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Accept: Kill/fail at each mutation; normal command remains available or stable launcher automatically recovers; concurrent use and rollback on native Windows.
   - Blocked: the replacement rules to design for can only be tried on Windows.
 
-- [ ] **KL-10** (P1) — cache clean waits for running cached programs.
+- [x] **KL-10** (P1) — cache clean waits for running cached programs.
   - Work: Lease-aware nonblocking GC: remove unleased generations, mark leased ones pending deletion and reclaim on lease release or next cleanup. Support explicit wait option.
   - Accept: Running cached application unaffected; default clean completes promptly; concurrent build/run/clean and process crash recover safely.
-  - Open: `cache clean` keeps a running program's directory and no longer waits for it (tests/integration/test_concurrency.py, macOS arm64). It still waits for builds in progress; no `--wait` option; crash recovery untested; Windows untested.
+  - Evidence, verified on macOS arm64: tests/integration/test_concurrency.py: a clean while builds use the cache returns at once and removes nothing, `--wait` waits; a running program's entry is kept, and removed by the next clean after the process is killed; concurrent runs and builds. Entries in use are kept rather than marked: the next clean reclaims them.
+  - Implemented, not run: Windows and Linux.
 
 - [ ] **KL-13** (P0) — ANPCX Conan operations serialized per home; external Conan uncoordinated.
   - Work: Prefer isolated managed homes for independent workflows or native Conan coordination where guaranteed; scope locks to mutable state and immutable prepared environments. Do not assume unrelated external processes honor ANPCX locks. Use read leases and conservative validation for shared externally mutable homes.

@@ -27,7 +27,7 @@ namespace anpcx
 		// The switches that only say yes to one command.
 		using Flag = std::pair<std::string_view, bool Options::*>;
 		constexpr std::array Flags{ Flag{ "--check", &Options::isCheckOnly }, Flag{ "--all", &Options::isEverything },
-			                        Flag{ "--dry-run", &Options::isDryRun }, Flag{ "--build", &Options::isBuildWanted },
+			                        Flag{ "--dry-run", &Options::isDryRun }, Flag{ "--wait", &Options::isWaiting }, Flag{ "--build", &Options::isBuildWanted },
 			                        Flag{ "--global", &Options::isGlobal } };
 
 		bool ApplySwitch(Options& options, const std::string_view argument)

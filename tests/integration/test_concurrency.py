@@ -25,7 +25,7 @@ def test_many_processes_build_one_project(anpcx, tmp_path):
     assert all(r.returncode == 0 for r in results), [r.stderr for r in results]
 
 
-@pytest.mark.parametrize("command", [("cache", "clean"), ("clean",)])
+@pytest.mark.parametrize("command", [("cache", "clean", "--wait"), ("clean",)])
 def test_cleaning_waits_for_a_process_that_is_using_the_files(executable, environment, anpcx, tmp_path, command):
     fcntl = pytest.importorskip("fcntl")  # anpcx's own lock primitive on POSIX
     assert anpcx("init", "app").returncode == 0
@@ -163,7 +163,7 @@ def test_cache_clean_waits_for_the_compiler_of_a_killed_anpcx(executable, enviro
     wait_for(tmp_path / "started")
     killed.send_signal(signal.SIGKILL)
     killed.wait()
-    with subprocess.Popen([executable, "cache", "clean"], cwd=tmp_path, env=environment,
+    with subprocess.Popen([executable, "cache", "clean", "--wait"], cwd=tmp_path, env=environment,
                           stdout=subprocess.DEVNULL) as cleaning:
         try:
             with pytest.raises(subprocess.TimeoutExpired):
@@ -195,3 +195,35 @@ def test_an_install_starts_over_after_anpcx_was_killed(executable, environment, 
     assert result.returncode == 0, result.stderr
     generated = tmp_path / "cache/envs/generators"
     assert len(list(generated.iterdir())) == 1, "the interrupted environment was not replaced"
+
+
+def test_cache_clean_returns_at_once_while_builds_use_the_cache(anpcx, tmp_path):
+    fcntl = pytest.importorskip("fcntl")
+    (tmp_path / "one.cpp").write_text(SOURCE)
+    assert anpcx("run", "one.cpp").returncode == 0
+    with open(tmp_path / "cache/use.lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_SH)
+
+        result = anpcx("cache", "clean")
+
+    assert result.returncode == 0 and "nothing removed" in result.stdout, result.stderr
+    assert list((tmp_path / "cache/scripts").iterdir())
+
+
+def test_a_killed_programs_entry_is_cleaned_next_time(executable, environment, tmp_path):
+    pytest.importorskip("fcntl")
+    (tmp_path / "wait.cpp").write_text(
+        '#include <chrono>\n#include <cstdio>\n#include <thread>\n'
+        'int main() { std::puts("up"); std::fflush(stdout); std::this_thread::sleep_for(std::chrono::seconds(60)); }\n')
+    options = {"cwd": tmp_path, "env": environment}
+    with subprocess.Popen([executable, "run", "wait.cpp"], stdout=subprocess.PIPE, text=True, **options,
+                          start_new_session=True) as running:
+        assert running.stdout.readline() == "up\n"
+        kept = subprocess.run([executable, "cache", "clean"], capture_output=True, text=True, timeout=60, **options)
+        os.killpg(running.pid, signal.SIGKILL)
+        running.wait(timeout=60)
+
+    again = subprocess.run([executable, "cache", "clean"], capture_output=True, text=True, timeout=60, **options)
+
+    assert "kept 1 in use" in kept.stdout, kept.stdout
+    assert "kept" not in again.stdout and not (tmp_path / "cache/scripts").exists(), again.stdout

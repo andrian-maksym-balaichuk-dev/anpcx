@@ -133,6 +133,7 @@ options:
   --compiler-cache NAME  choose an installed compiler cache
   --no-cache             do not add a compiler cache
   --dry-run              clean, cache clean: say what would be removed and remove nothing
+  --wait                 cache clean: wait for builds in progress instead of leaving the cache
   --json                 one JSON document, errors included (build, inspect, profile, doctor, plan, support, tree,
                          why --..., sync, lock, update, clean, cache stats/clean, version, bench, optimize, toolchain list)
 
@@ -433,10 +434,17 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				}
 				return 0;
 			}
-			ANPCX_TRY(kept, ClearCache());
+			ANPCX_TRY(cleared, ClearCache(options.isWaiting));
+			const auto kept = cleared.value_or(0);
 			if (isJson)
 			{
-				std::println("{}", Document({ { "cache", CacheRoot().string() }, { "dryRun", false }, { "kept", kept } }));
+				std::println(
+				    "{}", Document({ { "cache", CacheRoot().string() }, { "dryRun", false }, { "kept", kept }, { "busy", !cleared } }));
+				return 0;
+			}
+			if (!cleared)
+			{
+				std::println("nothing removed: builds are using the cache; `anpcx cache clean --wait` waits for them");
 				return 0;
 			}
 			if (kept > 0)
@@ -1156,6 +1164,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			if (!options.prefix.empty() && (name != "install"))
 			{
 				return Fail("--prefix only applies to `anpcx install`", ErrorKind::Usage);
+			}
+			if (options.isWaiting && ((name != "cache") || (options.words.size() != 2) || (options.words.back() != "clean")))
+			{
+				return Fail("--wait only applies to `anpcx cache clean`", ErrorKind::Usage);
 			}
 			if (options.isEverything && (name != "clean"))
 			{

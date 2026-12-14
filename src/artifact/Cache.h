@@ -49,10 +49,11 @@ namespace anpcx
 	[[nodiscard]] std::uintmax_t CacheBytes();
 
 	/**
-	 * @brief Deletes what anpcx put into the cache, once nothing is building from it. Entries whose program is running
+	 * @brief Deletes what anpcx put into the cache when nothing is building from it. Entries whose program is running
 	 *        are kept.
 	 *
-	 * @return How many were kept, or an error when the cache cannot be locked or a part of it cannot be deleted; the other parts are gone then.
+	 * @param isWaiting Wait for builds in progress to end.
+	 * @return How many were kept, empty when builds are using the cache and nothing was removed, or an error when the cache cannot be locked or a part of it cannot be deleted; the other parts are gone then.
 	 */
-	[[nodiscard]] Result<std::size_t> ClearCache();
+	[[nodiscard]] Result<std::optional<std::size_t>> ClearCache(bool isWaiting);
 }

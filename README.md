@@ -75,7 +75,7 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 | `toolchain install\|remove\|update` | LLVM, Ninja and CMake from their GitHub releases, checked against the published SHA-256 |
 | `self version\|update\|rollback` | `update` needs a build with a release key; releases are not published yet |
 | `profile build` | time per phase, slowest steps, cache hits, peak memory |
-| `cache stats` / `cache clean`, `doctor`, `env` | housekeeping; `clean` and `cache clean` take `--dry-run` |
+| `cache stats` / `cache clean`, `doctor`, `env` | housekeeping; `clean` and `cache clean` take `--dry-run`. While builds use the cache, `cache clean` removes nothing and says so; `--wait` waits for them |
 | `completions bash\|zsh\|fish\|powershell` | a completion script, e.g. `eval "$(anpcx completions bash)"`; fish and PowerShell are untested |
 | `<name> ...` | the tool of that component, everything after its name as written, with the `env` of its table in `anpcx.toml`: `anpcx conan remote login`, `anpcx vcpkg search fmt`, `anpcx cmake --version`. `anpcx --help` lists the names |
 

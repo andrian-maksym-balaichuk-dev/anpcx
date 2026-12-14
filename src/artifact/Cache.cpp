@@ -68,10 +68,18 @@ namespace anpcx
 		return FileLock::Acquire(lease, FileLock::Mode::Shared);
 	}
 
-	Result<std::size_t> ClearCache()
+	Result<std::optional<std::size_t>> ClearCache(const bool isWaiting)
 	{
-		ANPCX_TRY(inUse, FileLock::Acquire(CacheUseLock()));
-		static_cast<void>(inUse); // held to the end of the scope
+		const auto inUse = FileLock::Acquire(CacheUseLock(), isWaiting ? FileLock::Mode::Exclusive : FileLock::Mode::TryExclusive);
+		if (!inUse)
+		{
+			// Busy, not broken: the lock can still be shared with whoever holds it.
+			if (!isWaiting && FileLock::Acquire(CacheUseLock(), FileLock::Mode::Shared))
+			{
+				return std::optional<std::size_t>{};
+			}
+			return std::unexpected{ inUse.error() };
+		}
 		std::string problem;
 		std::size_t kept{ 0 };
 		const auto remove = [&](const fs::path& path) {
@@ -116,6 +124,6 @@ namespace anpcx
 		{
 			return Fail(problem);
 		}
-		return kept;
+		return std::optional{ kept };
 	}
 }
