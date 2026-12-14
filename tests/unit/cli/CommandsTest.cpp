@@ -251,7 +251,7 @@ TEST_F(Commands, GivenTheCacheWhenInspectedAndCleanedThenReportsAndRemovesIt)
 	const auto bare = Succeeds({ "cache", "stats" });
 
 	// Then
-	EXPECT_TRUE(json.starts_with("anpcx "));
+	EXPECT_TRUE(json.contains("\"version\""));
 	EXPECT_TRUE(stats.contains("fake statistics"));
 	EXPECT_TRUE(cleaned.contains("cleared"));
 	EXPECT_FALSE(fs::exists(Root() / "cache/scripts"));

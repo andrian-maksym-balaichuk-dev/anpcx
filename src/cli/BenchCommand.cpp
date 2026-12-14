@@ -13,6 +13,8 @@
 #include <platform/Host.h>
 #include <platform/Process.h>
 
+#include <cli/Report.h>
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -363,7 +365,7 @@ namespace anpcx
 			}
 			if (options.format == OutputFormat::Json)
 			{
-				std::println("{}", reports.dump(2));
+				std::println("{}", Document({ { "reports", reports } }));
 				return code;
 			}
 			for (const auto& report : reports)
@@ -418,7 +420,7 @@ namespace anpcx
 		}
 		if (options.format == OutputFormat::Json)
 		{
-			std::println("{}", report.dump(2));
+			std::println("{}", Document(report));
 		}
 		else
 		{

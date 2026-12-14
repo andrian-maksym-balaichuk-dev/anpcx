@@ -240,7 +240,7 @@ namespace anpcx
 		report.buildTime = SecondsSince(start);
 		if (code != 0)
 		{
-			return Fail("build failed", ErrorKind::Failed);
+			return Fail({ .message = "build failed", .kind = ErrorKind::Failed, .code = "build-failed" });
 		}
 		if (const auto appended = ReadAppended(stepLog, mark))
 		{

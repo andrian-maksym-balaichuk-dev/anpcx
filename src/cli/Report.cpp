@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cassert>
 #include <print>
+#include <utility>
 
 namespace anpcx
 {
@@ -139,13 +140,39 @@ namespace anpcx
 		}
 	}
 
+	std::string Document(Json body)
+	{
+		body["schema"] = JsonSchema;
+		// Messages can quote a file name that is not UTF-8.
+		return body.dump(2, ' ', false, Json::error_handler_t::replace);
+	}
+
+	std::string ToJson(const Error& error)
+	{
+		std::string_view kind{ "environment" };
+		switch (error.kind)
+		{
+		case ErrorKind::Failed: kind = "failed"; break;
+		case ErrorKind::Usage: kind = "usage"; break;
+		case ErrorKind::Environment: break;
+		case ErrorKind::NotImplemented: kind = "not-implemented"; break;
+		default: assert(false); break;
+		}
+		return Document({ { "error",
+		                    { { "code", error.code.empty() ? std::string{ kind } : error.code },
+		                      { "kind", kind },
+		                      { "exitCode", std::to_underlying(error.kind) },
+		                      { "message", error.message },
+		                      { "suggestion", error.suggestion } } } });
+	}
+
 	std::string ToJson(const SupportReport& report)
 	{
-		return Json{
+		return Document(Json{
 			{ "providers", ToJson(report.providers) },   { "systems", ToJson(report.systems) },
 			{ "generators", ToJson(report.generators) }, { "compilerCaches", ToJson(report.caches) },
 			{ "compilers", ToJson(report.compilers) },   { "host", HostName() }
-		}.dump(2);
+		});
 	}
 
 	void PrintSupport(const SupportReport& report)
@@ -211,7 +238,7 @@ namespace anpcx
 				json["steps"].push_back({ { "output", step.output }, { "milliseconds", step.duration.count() } });
 			}
 		}
-		return json.dump(2);
+		return Document(std::move(json));
 	}
 
 	void PrintProfile(const BuildResult& report)

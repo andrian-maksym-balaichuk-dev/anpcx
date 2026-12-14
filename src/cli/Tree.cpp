@@ -1,5 +1,7 @@
 #include <cli/Tree.h>
 
+#include <cli/Report.h>
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -120,6 +122,6 @@ namespace anpcx
 			      { "features", node.features },
 			      { "source", node.source } });
 		}
-		return nlohmann::json{ { "nodes", nodes } }.dump(2);
+		return Document({ { "nodes", nodes } });
 	}
 }

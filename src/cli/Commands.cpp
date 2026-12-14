@@ -28,6 +28,8 @@
 #include <format>
 #include <optional>
 #include <print>
+#include <set>
+#include <sstream>
 
 namespace anpcx
 {
@@ -57,7 +59,8 @@ namespace anpcx
 			Bench,
 			Optimize,
 			Toolchain,
-			Self
+			Self,
+			Completions
 		};
 
 		namespace fs = std::filesystem;
@@ -98,8 +101,9 @@ usage: anpcx <command> [options]
   toolchain <action>     list, current, info, use, pin compilers (--global); install, remove, update
                          llvm, ninja and cmake
   self <action>          version, update (--check, --version <v>), rollback
-  clean                  remove Anpcx build directories
-  cache stats | clean    show or clear caches
+  clean                  remove Anpcx build directories (--dry-run lists them)
+  cache stats | clean    show or clear caches (--dry-run keeps them)
+  completions <shell>    print completions for bash, zsh, fish or powershell
   <name> ...             a tool's own command, with env of its table in anpcx.toml; names are below
   doctor | env           show tools and environment
 
@@ -125,7 +129,9 @@ options:
   --no-sync              add, remove: only edit anpcx.toml
   --frozen               --locked and --offline
   --no-cache             do not add a compiler cache
-  --json                 machine-readable output (build, inspect, profile, doctor, plan, support, tree, bench, optimize, toolchain list)
+  --dry-run              clean, cache clean: say what would be removed and remove nothing
+  --json                 one JSON document, errors included (build, inspect, profile, doctor, plan, support, tree,
+                         why --..., sync, lock, update, clean, cache clean, version, bench, optimize, toolchain list)
 
 exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not implemented
 )" };
@@ -260,7 +266,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto text = InspectJson(DefaultComponents(), fs::current_path());
 			if (options.format == OutputFormat::Json)
 			{
-				std::println("{}", text);
+				std::println("{}", Document(Json::parse(text)));
 				return 0;
 			}
 			const auto parsed = Json::parse(text);
@@ -314,7 +320,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			for (const auto& tool : names) { tools[tool] = DescribeTool(tool); }
 			if (options.format == OutputFormat::Json)
 			{
-				std::println("{}", tools.dump(2));
+				std::println("{}", Document({ { "tools", tools } }));
 				return 0;
 			}
 			for (const auto& [tool, info] : tools.items())
@@ -377,7 +383,25 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
 			}
+			const auto isJson = options.format == OutputFormat::Json;
+			if (options.isDryRun)
+			{
+				if (isJson)
+				{
+					std::println("{}", Document({ { "cache", CacheRoot().string() }, { "dryRun", true }, { "bytes", CacheBytes() } }));
+				}
+				else
+				{
+					std::println("would clear {} ({:.1f} MiB); running programs keep theirs", CacheRoot().string(), static_cast<double>(CacheBytes()) / BytesPerMib);
+				}
+				return 0;
+			}
 			ANPCX_TRY(kept, ClearCache());
+			if (isJson)
+			{
+				std::println("{}", Document({ { "cache", CacheRoot().string() }, { "dryRun", false }, { "kept", kept } }));
+				return 0;
+			}
 			if (kept > 0)
 			{
 				std::println("kept {} in use by a running program; clean again when it has ended", kept);
@@ -441,6 +465,44 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return project;
 		}
 
+		void PrintSynced(const std::optional<Synchronized>& synchronized, const OutputFormat format)
+		{
+			if (format == OutputFormat::Json)
+			{
+				Json document{ { "dependencies", nullptr }, { "buildType", nullptr } };
+				if (synchronized)
+				{
+					document = { { "dependencies", synchronized->dependencies }, { "buildType", ToString(synchronized->buildType) } };
+				}
+				std::println("{}", Document(std::move(document)));
+			}
+			else if (synchronized)
+			{
+				const auto type = ToString(synchronized->buildType);
+				std::println("synced {} direct dependencies{}", synchronized->dependencies, type.empty() ? "" : std::format(" ({})", type));
+			}
+			else
+			{
+				std::println("no dependencies managed by anpcx");
+			}
+		}
+
+		void PrintLocked(const std::optional<fs::path>& lockfile, const OutputFormat format)
+		{
+			if (format == OutputFormat::Json)
+			{
+				std::println("{}", Document({ { "lockfile", lockfile ? Json(lockfile->string()) : Json(nullptr) } }));
+			}
+			else if (lockfile)
+			{
+				std::println("versions are locked in {}", lockfile->string());
+			}
+			else
+			{
+				std::println("no dependencies managed by anpcx");
+			}
+		}
+
 		// `sync`, `lock` and `update`.
 		Result<int> Dependency(const Options& options, const CliCommand command)
 		{
@@ -448,23 +510,13 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			if (command == CliCommand::Sync)
 			{
 				ANPCX_TRY(synchronized, SynchronizeProject(DefaultComponents(), project, options.build, PrintNotes));
-				if (synchronized)
-				{
-					const auto type = ToString(synchronized->buildType);
-					std::println("synced {} direct dependencies{}", synchronized->dependencies, type.empty() ? "" : std::format(" ({})", type));
-					return 0;
-				}
+				PrintSynced(synchronized, options.format);
 			}
 			else
 			{
 				ANPCX_TRY(lockfile, LockProject(DefaultComponents(), project, options.build, (command == CliCommand::Lock) ? PinPolicy::Keep : PinPolicy::Resolve, PrintNotes));
-				if (lockfile)
-				{
-					std::println("versions are locked in {}", lockfile->string());
-					return 0;
-				}
+				PrintLocked(lockfile, options.format);
 			}
-			std::println("no dependencies managed by anpcx");
 			return 0;
 		}
 
@@ -520,7 +572,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			if (options.format == OutputFormat::Json)
 			{
-				std::println("{}", Json{ { "decisions", list }, { "rebuild", reasons } }.dump(2));
+				std::println("{}", Document({ { "decisions", list }, { "rebuild", reasons } }));
 				return 0;
 			}
 			for (const auto& entry : list)
@@ -561,6 +613,11 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			ANPCX_TRY(project, CurrentProject(options));
 			ANPCX_TRY(found, GraphDependencies(DefaultComponents(), project, options.build));
+			if (!found && (options.format == OutputFormat::Json))
+			{
+				std::println("{}", Document({ { "nodes", Json::array() } }));
+				return 0;
+			}
 			if (!found)
 			{
 				std::println("no dependencies managed by anpcx");
@@ -586,6 +643,56 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		// The build directories `clean` is about: every environment's, or only the current one's.
+		Result<std::vector<fs::path>> CleanTargets(const Options& options, const Project& project, const fs::path& builds)
+		{
+			if (options.isEverything)
+			{
+				return std::vector{ builds };
+			}
+			// Only the directories of the environment a build would use now; no tool is needed to tell.
+			ANPCX_TRY(plan, Resolve(DefaultComponents(), project, options.build));
+			std::vector<fs::path> found;
+			std::error_code error;
+			for (fs::directory_iterator it{ builds, error }, end; !error && (it != end); it.increment(error))
+			{
+				const auto record = ReadFile(it->path() / EnvironmentRecord);
+				if (record ? (*record == plan.options.identity) : plan.options.environment.empty())
+				{
+					found.push_back(it->path());
+				}
+			}
+			return found;
+		}
+
+		// Removes, or for a preview only names, those of the directories that are there.
+		Result<Json> Remove(const std::vector<fs::path>& directories, const Options& options)
+		{
+			auto removed = Json::array();
+			std::error_code error;
+			for (const auto& directory : directories)
+			{
+				if (!fs::exists(directory, error))
+				{
+					continue;
+				}
+				if (!options.isDryRun)
+				{
+					fs::remove_all(directory, error);
+					if (error)
+					{
+						return Fail("cannot clean: " + error.message());
+					}
+				}
+				removed.push_back(directory.string());
+				if (options.format != OutputFormat::Json)
+				{
+					std::println("{} {}", options.isDryRun ? "would remove" : "removed", directory.string());
+				}
+			}
+			return removed;
+		}
+
 		Result<int> Clean(const Options& options, CliCommand /*command*/)
 		{
 			if (!options.build.buildDirectory.empty())
@@ -593,39 +700,25 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("anpcx never deletes a --build-dir; remove it yourself", ErrorKind::Usage);
 			}
 			ANPCX_TRY(project, CurrentProject(options));
-			ANPCX_CHECK(PrepareState(project));
-			ANPCX_TRY(lock, FileLock::Acquire(project.state / "lock")); // waits for a running build
-			static_cast<void>(lock);                                    // held to the end of the scope
+			std::optional<FileLock> lock;
+			if (!options.isDryRun) // a preview writes nothing, not even the lock file
+			{
+				ANPCX_CHECK(PrepareState(project));
+				ANPCX_TRY(own, FileLock::Acquire(project.state / "lock")); // waits for a running build
+				lock = std::move(own);
+			}
 			const auto builds = project.state / "build";
-			std::vector<fs::path> doomed;
-			std::error_code error;
-			if (options.isEverything)
+			ANPCX_TRY(targets, CleanTargets(options, project, builds));
+			ANPCX_TRY(removed, Remove(targets, options));
+			if (!options.isDryRun)
 			{
-				doomed.push_back(builds);
+				std::error_code error;
+				fs::remove(builds, error); // only when nothing is left in it
 			}
-			else
+			if (options.format == OutputFormat::Json)
 			{
-				// Only the directories of the environment a build would use now; no tool is needed to tell.
-				ANPCX_TRY(plan, Resolve(DefaultComponents(), project, options.build));
-				for (fs::directory_iterator it{ builds, error }, end; !error && (it != end); it.increment(error))
-				{
-					const auto record = ReadFile(it->path() / EnvironmentRecord);
-					if (record ? (*record == plan.options.identity) : plan.options.environment.empty())
-					{
-						doomed.push_back(it->path());
-					}
-				}
+				std::println("{}", Document({ { "removed", removed }, { "dryRun", options.isDryRun } }));
 			}
-			for (const auto& directory : doomed)
-			{
-				fs::remove_all(directory, error);
-				if (error)
-				{
-					return Fail("cannot clean: " + error.message());
-				}
-				std::println("removed {}", directory.string());
-			}
-			fs::remove(builds, error); // only when nothing is left in it
 			return 0;
 		}
 
@@ -672,7 +765,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				auto report = json;
 				report["notes"] = plan.notes;
-				std::println("{}", report.dump(2));
+				std::println("{}", Document(std::move(report)));
 				return 0;
 			}
 			for (const auto& [key, value] : json.items())
@@ -756,7 +849,10 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto tool = FindTool(components, name);
 			if (!tool)
 			{
-				return Fail("unknown command " + std::string{ name } + " (see `anpcx --help`)", ErrorKind::Usage);
+				return Fail({ .message = "unknown command " + std::string{ name } + " (see `anpcx --help`)",
+				              .kind = ErrorKind::Usage,
+				              .code = "unknown-command",
+				              .suggestion = { "anpcx", "--help" } });
 			}
 			// The tool also runs outside a project; a broken anpcx.toml is still reported.
 			const auto project = FindProject(components, fs::current_path(), options.build.mode);
@@ -779,7 +875,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto program = Which(tool->executable);
 			if (!program)
 			{
-				return Fail(std::string{ tool->executable } + " is not found on PATH");
+				return Fail({ .message = std::string{ tool->executable } + " is not found on PATH", .code = "tool-not-found" });
 			}
 			std::vector<std::string> command{ program->string() };
 			command.insert(command.end(), options.passthrough.begin(), options.passthrough.end());
@@ -796,6 +892,26 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			ANPCX_TRY(code, Run({ .arguments = command, .environment = environment }));
 			return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
 		}
+
+		// Every option the help names, so that completions cannot fall behind it.
+		std::string HelpOptions()
+		{
+			constexpr std::string_view Letters{ "abcdefghijklmnopqrstuvwxyz-" };
+			std::set<std::string_view> found;
+			for (auto at = Help.find("--"); at != std::string_view::npos; at = Help.find("--", at + 2))
+			{
+				const auto end = std::min(Help.find_first_not_of(Letters, at), Help.size());
+				if ((end - at) > 2)
+				{
+					found.insert(Help.substr(at, end - at));
+				}
+			}
+			std::string names;
+			for (const auto name : found) { names += (names.empty() ? "" : " ") + std::string{ name }; }
+			return names;
+		}
+
+		Result<int> PrintCompletions(const Options& options, CliCommand /*command*/);
 
 		// A command that needs no other argument than the command line.
 		template <Result<int> (*Command)(const Options&)> Result<int> Forward(const Options& options, CliCommand /*command*/)
@@ -833,8 +949,41 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			Entry{ .name = "build", .command = CliCommand::Build, .handler = BuildProject },
 			Entry{ .name = "run", .command = CliCommand::Run, .handler = BuildProject },
 			Entry{ .name = "test", .command = CliCommand::Test, .handler = BuildProject },
-			Entry{ .name = "profile", .command = CliCommand::Profile, .handler = BuildProject }
+			Entry{ .name = "profile", .command = CliCommand::Profile, .handler = BuildProject },
+			Entry{ .name = "completions", .command = CliCommand::Completions, .handler = PrintCompletions }
 		};
+
+		Result<int> PrintCompletions(const Options& options, CliCommand /*command*/)
+		{
+			const auto operands = Operands(options);
+			const auto shell = (operands.size() == 1) ? operands.front() : std::string{};
+			std::string commands{ "help version" };
+			for (const auto& entry : Commands) { commands += " " + std::string{ entry.name }; }
+			const auto longOptions = HelpOptions();
+			if (shell == "bash")
+			{
+				std::println("complete -o default -W '{} {}' anpcx", commands, longOptions);
+			}
+			else if (shell == "zsh")
+			{
+				std::println("#compdef anpcx\n_anpcx() {{\n\tif (( CURRENT == 2 )); then compadd -- {}\n\telif [[ $PREFIX == -* ]]; then compadd -- {}\n\telse _files\n\tfi\n}}\ncompdef _anpcx anpcx", commands, longOptions);
+			}
+			else if (shell == "fish")
+			{
+				std::println("complete -c anpcx -n __fish_use_subcommand -a '{}'", commands);
+				std::istringstream words{ longOptions };
+				for (std::string word; words >> word;) { std::println("complete -c anpcx -l {}", word.substr(2)); }
+			}
+			else if (shell == "powershell")
+			{
+				std::println("Register-ArgumentCompleter -Native -CommandName anpcx -ScriptBlock {{\n\tparam($word)\n\t('{} {}' -split ' ') | Where-Object {{ $_ -like \"$word*\" }}\n}}", commands, longOptions);
+			}
+			else
+			{
+				return Fail("usage: anpcx completions bash|zsh|fish|powershell", ErrorKind::Usage);
+			}
+			return 0;
+		}
 	}
 
 	namespace
@@ -843,7 +992,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		std::optional<FileLock> UseManagedTools(const std::string_view name)
 		{
 			// These start no tool.
-			constexpr std::array<std::string_view, 3> Toolless{ "clean", "init", "support" };
+			constexpr std::array<std::string_view, 4> Toolless{ "clean", "completions", "init", "support" };
 			std::optional<FileLock> lease;
 			if (std::ranges::contains(Toolless, name))
 			{
@@ -887,6 +1036,28 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return (found == all.end()) ? std::string{} : found->second.compiler;
 		}
 
+		// `--dry-run` and `--json` promise something only some commands can keep.
+		Result<> CheckOutputOptions(const Options& options, const std::string& name)
+		{
+			const auto isCacheClean = (name == "cache") && (options.words.size() == 2) && (options.words.back() == "clean");
+			if (options.isDryRun && (name != "clean") && !isCacheClean)
+			{
+				return Fail("--dry-run applies to clean and cache clean; `anpcx plan` previews a build", ErrorKind::Usage);
+			}
+			constexpr std::array<std::string_view, 14> Documents{ "bench",   "build", "clean",    "doctor", "inspect",
+				                                                  "lock",    "optimize", "plan",  "profile", "support",
+				                                                  "sync",    "tree",  "update",   "why" };
+			const auto isListing = (name == "toolchain") && (options.words.size() == 2) && (options.words.back() == "list");
+			// An unknown name is reported as that, not as this.
+			const auto isKnown = std::ranges::contains(Commands, name, &Entry::name);
+			if ((options.format == OutputFormat::Json) && isKnown && !std::ranges::contains(Documents, name) && !isListing &&
+			    !isCacheClean)
+			{
+				return Fail("--json is not available for this command", ErrorKind::Usage);
+			}
+			return {};
+		}
+
 		// An option of one command must not be silently ignored by another.
 		Result<> CheckOptionOwners(const Options& options, const std::string& name)
 		{
@@ -912,6 +1083,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("--mode applies to commands on a project", ErrorKind::Usage);
 			}
+			ANPCX_CHECK(CheckOutputOptions(options, name));
 			if (options.isEverything && (name != "clean"))
 			{
 				return Fail("--all only applies to `anpcx clean`", ErrorKind::Usage);
@@ -933,6 +1105,21 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		}
 	}
 
+	namespace
+	{
+		void PrintVersion(const OutputFormat format)
+		{
+			if (format == OutputFormat::Json)
+			{
+				std::println("{}", Document({ { "version", ANPCX_VERSION } }));
+			}
+			else
+			{
+				std::println("anpcx {}", ANPCX_VERSION);
+			}
+		}
+	}
+
 	Result<int> RunCommand(Options options)
 	{
 		if (options.words.empty() || (options.words.front() == "help"))
@@ -943,7 +1130,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 		const auto name = options.words.front();
 		if (name == "version")
 		{
-			std::println("anpcx {}", ANPCX_VERSION);
+			PrintVersion(options.format);
 			return 0;
 		}
 		const auto isRunningFile = (name == "run") && (options.words.size() > 1);

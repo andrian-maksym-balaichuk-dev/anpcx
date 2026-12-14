@@ -12,6 +12,8 @@
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
 
+#include <cli/Report.h>
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -103,7 +105,7 @@ namespace anpcx
 					      { "reason", found.reason },
 					      { "canApply", found.setting.has_value() } });
 				}
-				std::println("{}", list.dump(2));
+				std::println("{}", Document({ { "recommendations", list } }));
 				return;
 			}
 			for (const auto& found : recommendations)
@@ -216,7 +218,7 @@ namespace anpcx
 				{
 					list.push_back({ { "compiler", compiler }, { "version", version }, { "path", cxx.string() } });
 				}
-				std::println("{}", list.dump(2));
+				std::println("{}", Document({ { "toolchains", list } }));
 				return;
 			}
 			for (const auto& [compiler, version, cxx] : toolchains)

@@ -24,6 +24,12 @@ namespace anpcx
 			return true;
 		}
 
+		// The switches that only say yes to one command.
+		using Flag = std::pair<std::string_view, bool Options::*>;
+		constexpr std::array Flags{ Flag{ "--check", &Options::isCheckOnly }, Flag{ "--all", &Options::isEverything },
+			                        Flag{ "--dry-run", &Options::isDryRun }, Flag{ "--build", &Options::isBuildWanted },
+			                        Flag{ "--global", &Options::isGlobal } };
+
 		bool ApplySwitch(Options& options, const std::string_view argument)
 		{
 			auto& build = options.build;
@@ -59,21 +65,9 @@ namespace anpcx
 			{
 				options.focus = argument.substr(2);
 			}
-			else if (argument == "--check")
+			else if (const auto* const flag = std::ranges::find(Flags, argument, &Flag::first); flag != Flags.end())
 			{
-				options.isCheckOnly = true;
-			}
-			else if (argument == "--all")
-			{
-				options.isEverything = true;
-			}
-			else if (argument == "--build")
-			{
-				options.isBuildWanted = true;
-			}
-			else if (argument == "--global")
-			{
-				options.isGlobal = true;
+				options.*(flag->second) = true;
 			}
 			else if (argument == "--refresh")
 			{
@@ -264,7 +258,10 @@ namespace anpcx
 			}
 			else if (argument.starts_with('-'))
 			{
-				return Fail("unknown option " + argument + " (see `anpcx --help`)", ErrorKind::Usage);
+				return Fail({ .message = "unknown option " + argument + " (see `anpcx --help`)",
+				              .kind = ErrorKind::Usage,
+				              .code = "unknown-option",
+				              .suggestion = { "anpcx", "--help" } });
 			}
 			else
 			{

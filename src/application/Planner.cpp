@@ -319,7 +319,7 @@ namespace anpcx
 			{
 				if (!Which(program))
 				{
-					return Fail(std::string{ program } + " not found on PATH");
+					return Fail({ .message = std::string{ program } + " not found on PATH", .code = "tool-not-found" });
 				}
 			}
 			// A system that takes only registered generators needs one of them.
@@ -332,7 +332,7 @@ namespace anpcx
 				return {};
 			}
 			const auto* const first = FindById(components.generators, descriptor.generators.front().id.value);
-			return Fail(std::string{ first->descriptor.executables.front() } + " not found on PATH");
+			return Fail({ .message = std::string{ first->descriptor.executables.front() } + " not found on PATH", .code = "tool-not-found" });
 		}
 
 		// Dependencies are never dropped silently: leaving them out takes `--provider none`.

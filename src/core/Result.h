@@ -40,4 +40,15 @@ namespace anpcx
 	{
 		return std::unexpected(Error{ .message = std::move(message), .kind = kind });
 	}
+
+	/**
+	 * @brief Makes the failing side of a Result for a failure that programs tell apart.
+	 *
+	 * @param error What happened.
+	 * @return The error.
+	 */
+	[[nodiscard]] inline std::unexpected<Error> Fail(Error error)
+	{
+		return std::unexpected(std::move(error));
+	}
 }

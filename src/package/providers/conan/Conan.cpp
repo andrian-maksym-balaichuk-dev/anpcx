@@ -226,7 +226,7 @@ namespace anpcx
 			const auto conan = Which("conan");
 			if (!conan)
 			{
-				return Fail("dependencies need Conan 2 (not found on PATH): https://docs.conan.io/2/installation.html");
+				return Fail({ .message = "dependencies need Conan 2 (not found on PATH): https://docs.conan.io/2/installation.html", .code = "tool-not-found" });
 			}
 			const auto file = ConanHome() / "profiles/default";
 			const auto isUsed = (Profile(request, "profile-host") == "default") || (Profile(request, "profile-build") == "default");
@@ -1159,7 +1159,7 @@ namespace anpcx
 		const auto conan = Which("conan");
 		if (!conan)
 		{
-			return Fail("Conan 2 is not found on PATH");
+			return Fail({ .message = "Conan 2 is not found on PATH", .code = "tool-not-found" });
 		}
 		ANPCX_TRY(environment, SettingEnvironment(settings, "conan", ReservedVariables));
 		std::error_code error;

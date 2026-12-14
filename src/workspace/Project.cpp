@@ -73,7 +73,9 @@ namespace anpcx
 		Project project{ .root = FindRoot(from, buildFiles) };
 		if (project.root.empty())
 		{
-			return Fail("no project here: expected anpcx.toml or CMakeLists.txt. See `anpcx inspect`, or `anpcx init`");
+			return Fail({ .message = "no project here: expected anpcx.toml or CMakeLists.txt. See `anpcx inspect`, or `anpcx init`",
+			              .code = "no-project",
+			              .suggestion = { "anpcx", "init" } });
 		}
 		if (const auto text = ReadFile(project.root / "anpcx.toml"))
 		{

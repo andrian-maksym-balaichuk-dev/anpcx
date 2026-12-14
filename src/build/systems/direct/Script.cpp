@@ -179,7 +179,7 @@ namespace anpcx
 			}
 			if (compiled != 0)
 			{
-				return Fail("compilation failed", ErrorKind::Failed);
+				return Fail({ .message = "compilation failed", .kind = ErrorKind::Failed, .code = "build-failed" });
 			}
 			inputs.headers =
 			    compiler.headers(compiler.areHeadersOnStdout ? printed : ReadFile(request.dependencyFile).value_or(""));

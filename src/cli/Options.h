@@ -38,6 +38,7 @@ namespace anpcx
 		bool isBuildWanted{ false };            /**< optimize --build */
 		bool isGlobal{ false };                 /**< toolchain --global */
 		bool isEverything{ false };             /**< clean --all */
+		bool isDryRun{ false };                 /**< clean, cache clean --dry-run */
 		std::string program;                    /**< how anpcx itself was started */
 		std::string toolchainNote;              /**< what the toolchain selection did, for `why` */
 		std::optional<Result<Project>> project; /**< the one around the working directory, once looked for */

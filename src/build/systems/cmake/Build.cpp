@@ -476,7 +476,7 @@ namespace anpcx
 			ANPCX_TRY(code, Run({ .arguments = command, .environment = launcher, .output = session.options.toolOutput }));
 			if (code != 0)
 			{
-				return Fail("cmake configure failed", ErrorKind::Failed);
+				return Fail({ .message = "cmake configure failed", .kind = ErrorKind::Failed, .code = "configure-failed" });
 			}
 			report.configureTime = SecondsSince(start);
 			report.configure = ConfigureStatus::Performed;
@@ -591,7 +591,7 @@ namespace anpcx
 			report.buildTime = SecondsSince(start);
 			if (code != 0)
 			{
-				return Fail("build failed", ErrorKind::Failed);
+				return Fail({ .message = "build failed", .kind = ErrorKind::Failed, .code = "build-failed" });
 			}
 			if (isLogged)
 			{
@@ -670,7 +670,7 @@ namespace anpcx
 		const auto cmake = Which("cmake");
 		if (!cmake)
 		{
-			return Fail("cmake not found on PATH");
+			return Fail({ .message = "cmake not found on PATH", .code = "tool-not-found" });
 		}
 		const auto* const planned = std::get_if<RegisteredGenerator>(&request.generator);
 		const auto generator = (planned != nullptr) ? std::string{ planned->name } : options.components.generator;
@@ -714,7 +714,7 @@ namespace anpcx
 		const auto ctest = Which("ctest");
 		if (!ctest)
 		{
-			return Fail("ctest not found on PATH");
+			return Fail({ .message = "ctest not found on PATH", .code = "tool-not-found" });
 		}
 		std::vector<std::string> command{ ctest->string(), "--test-dir", report.buildDirectory.string(), "--output-on-failure" };
 		if (!report.configuration.empty())

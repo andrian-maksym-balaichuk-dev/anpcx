@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace anpcx
 {
@@ -23,5 +24,7 @@ namespace anpcx
 	{
 		std::string message;
 		ErrorKind kind{ ErrorKind::Environment };
+		std::string code;                      /**< stable name for programs; empty means the kind's own */
+		std::vector<std::string> suggestion;   /**< a command that may help, as an argument vector */
 	};
 }
