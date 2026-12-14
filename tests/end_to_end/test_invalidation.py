@@ -66,7 +66,8 @@ def test_a_header_new_in_a_compilers_own_directory_rebuilds(anpcx, tmp_path, nam
     assert prints(anpcx, "one.cpp", CXXFLAGS=flags) == "2"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the stand-in cache is a POSIX shell script")
+@pytest.mark.skipif(os.name == "nt" or shutil.which("ccache", path="/usr/bin:/bin") is not None,
+                    reason="needs a POSIX shell and no ccache beside the system compiler")
 def test_a_single_file_is_not_compiled_through_sccache(anpcx, environment, tmp_path):
     tool = tmp_path / "bin/sccache"
     tool.parent.mkdir()
@@ -82,7 +83,7 @@ def test_a_single_file_is_not_compiled_through_sccache(anpcx, environment, tmp_p
     assert not (tmp_path / "used").exists()
 
 
-@pytest.mark.skipif(not shutil.which("ninja"), reason="needs Ninja")
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("ninja"), reason="needs Ninja; not on Windows")
 def test_steps_are_still_reported_when_ninja_compacts_its_log(anpcx, ok, project):
     ok("build", "--generator", "Ninja", cwd=project)
     log = next((project / ".anpcx/build").glob("*/.ninja_log"))
@@ -110,6 +111,9 @@ def test_a_directory_configured_by_hand_is_never_reconfigured_to_list_executable
     assert refused.returncode != 0 and "reconfigure once" in refused.stderr, refused.stderr
     assert (external / "CMakeCache.txt").stat().st_mtime_ns == cache
     assert not (external / ".cmake/api/v1/query").exists()
+    ok("inspect", "--build-dir", str(external), cwd=project)
+    assert not (external / ".cmake/api/v1/query").exists()
+    assert (external / "CMakeCache.txt").stat().st_mtime_ns == cache
 
     query = external / ".cmake/api/v1/query"
     query.mkdir(parents=True)
@@ -122,3 +126,4 @@ def test_a_directory_configured_by_hand_is_never_reconfigured_to_list_executable
     assert result.stdout.strip() == "sum=6", result.stderr
     assert "configure skipped" in result.stderr
     assert (external / "CMakeCache.txt").stat().st_mtime_ns == cache
+    assert anpcx("run", "--build-dir", str(external), "--target", "app", cwd=project).stdout.strip() == "sum=6"

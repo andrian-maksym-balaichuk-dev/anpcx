@@ -41,7 +41,8 @@
 - The `INCLUDE`, `CL` and `_CL_` directories that single files now watch on Windows have not been tried there.
 - `anpcx cache clean` waits for builds in progress; what a running program was started from is kept.
 - A changed file inside a Conan package is noticed only if the package manifest changes too.
-- `anpcx run` on a `--build-dir` configured without anpcx needs one reconfigure to list executables.
+- CMake lists executables only after a configure that asked for it, so `anpcx run` on a `--build-dir` configured by
+  hand needs one such configure first; anpcx does not do it in your directory.
 - Conan runs from anpcx take turns per Conan home; a `conan` you start yourself is not coordinated.
 - Environments replaced by `--refresh` stay on disk until `anpcx cache clean`.
 - Tests for `anpcx.toml` projects are thin; `conanfile.py` consumers are not covered.
