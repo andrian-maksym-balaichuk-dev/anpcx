@@ -45,7 +45,8 @@
 - CMake lists executables only after a configure that asked for it, so `anpcx run` on a `--build-dir` configured by
   hand needs one such configure first; anpcx does not do it in your directory.
 - Conan runs from anpcx take turns per Conan home; a `conan` you start yourself is not coordinated.
-- Environments replaced by `--refresh` stay on disk until `anpcx cache clean`.
+- A replaced environment is removed by a later install once it has been unused for 7 days
+  (`ANPCX_ENV_RETENTION_DAYS`); environments of lockfiles no longer used stay until `anpcx cache clean`.
 - Native builds follow their backend's header tracking by default. Managed Ninja builds can opt into
   `strict-headers` at the cost of recompiling requested objects.
 - A single file is not rebuilt when a header appears that `__has_include` asked for through a macro with another

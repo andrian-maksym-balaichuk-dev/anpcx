@@ -16,6 +16,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <charconv>
 #include <cctype>
 #include <array>
 #include <optional>
@@ -960,6 +962,93 @@ namespace anpcx
 			return marker;
 		}
 
+		// How long a replaced environment stays, for what may still be building from it.
+		std::chrono::hours Retention()
+		{
+			constexpr auto DefaultDays = 7;
+			const auto text = GetEnvironment("ANPCX_ENV_RETENTION_DAYS");
+			auto days = DefaultDays;
+			if (const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), days);
+			    (error != std::errc{}) || (end != text.data() + text.size()) || (days < 0))
+			{
+				days = DefaultDays;
+			}
+			return std::chrono::days{ days };
+		}
+
+		std::vector<fs::path> RecordedToolchains(const fs::path& root)
+		{
+			std::vector<fs::path> toolchains;
+			std::error_code error;
+			for (fs::directory_iterator it{ root, error }, end; !error && (it != end); it.increment(error))
+			{
+				if (it->path().extension() != ".json")
+				{
+					continue;
+				}
+				const auto record = Json::parse(ReadFile(it->path()).value_or(""), nullptr, false);
+				if (record.is_object() && record.contains("toolchain") && record["toolchain"].is_string())
+				{
+					toolchains.emplace_back(record["toolchain"].get<std::string>());
+				}
+			}
+			return toolchains;
+		}
+
+		bool Contains(const fs::path& directory, const fs::path& file)
+		{
+			return std::ranges::mismatch(directory, file).in1 == directory.end();
+		}
+
+		// Removes environments no record names once they have been replaced for long enough. An interrupted removal
+		// leaves the marker, so the next one finishes it.
+		void CollectEnvironments(const fs::path& root)
+		{
+			std::error_code error;
+			std::vector<fs::path> directories;
+			for (fs::directory_iterator it{ root / "generators", error }, end; !error && (it != end); it.increment(error))
+			{
+				if (it->is_directory(error))
+				{
+					directories.push_back(it->path());
+				}
+			}
+			// Listed before the records are read: a finished install has its record before it loses its marker.
+			std::erase_if(directories, [&](const fs::path& directory) {
+				if (!fs::exists(Unfinished(directory), error))
+				{
+					return false;
+				}
+				const auto name = directory.filename().string();
+				return !FileLock::Acquire(root / (name.substr(0, name.find('-')) + ".lock"), FileLock::Mode::TryExclusive);
+			});
+			const auto toolchains = RecordedToolchains(root);
+			for (const auto& directory : directories)
+			{
+				auto superseded = directory;
+				superseded += ".superseded";
+				if (std::ranges::any_of(toolchains, [&](const fs::path& file) { return Contains(directory, file); }))
+				{
+					fs::remove(superseded, error);
+					continue;
+				}
+				if (!fs::exists(superseded, error) && !WriteFile(superseded, ""))
+				{
+					continue;
+				}
+				const auto since = fs::last_write_time(superseded, error);
+				if (!error && (fs::file_time_type::clock::now() - since >= Retention()))
+				{
+					fs::remove_all(directory, error);
+					if (!error)
+					{
+						fs::remove(Unfinished(directory), error);
+						fs::remove(superseded, error);
+					}
+				}
+			}
+		}
+
 		Result<Files> InstallShared(const Job& request, const std::string& recipe, const fs::path& conan, const std::string& key)
 		{
 			const auto root = CacheRoot() / "envs";
@@ -982,7 +1071,6 @@ namespace anpcx
 			}
 			auto shared = request;
 			// Never rewrite an environment in place: another project's build may be reading it.
-			// shortcut: replaced directories stay until `anpcx cache clean`; collect by reachability if they add up.
 			const auto directory = root / "generators" / key;
 			shared.output = directory;
 			// With a record the last install finished, even if it was killed before it removed its marker.
@@ -995,6 +1083,9 @@ namespace anpcx
 			}
 			fs::remove_all(shared.output, error); // what an interrupted install left
 			fs::remove(stamp, error);
+			auto superseded = shared.output; // a freed name starts over
+			superseded += ".superseded";
+			fs::remove(superseded, error);
 			ANPCX_CHECK(WriteFile(Unfinished(shared.output), ""));
 			const auto result = Install(shared, recipe, conan, stamp);
 			if (!result)
@@ -1014,6 +1105,7 @@ namespace anpcx
 			{
 				ANPCX_CHECK(WriteFile(root / (*updated + ".json"), ReadFile(stamp).value_or("")));
 			}
+			CollectEnvironments(root);
 			return dependencies;
 		}
 

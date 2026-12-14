@@ -272,10 +272,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Accept: Two ANPCX processes and a standalone Conan process, separate and shared homes; no corrupted packages/locks; independent work may proceed concurrently where safe.
   - Open: not started. A `conan` started by hand takes no anpcx lock. Next action: decide between a managed Conan home and documented coordination.
 
-- [ ] **KL-14** (P1) — Refresh leaves old environments until manual cache clean.
+- [x] **KL-14** (P1) — Refresh leaves old environments until manual cache clean.
   - Work: Track reachability, leases, last use, size and generations. Garbage collect obsolete unleased state opportunistically outside hot path, with configurable retention and explicit cache commands.
   - Accept: Repeated refresh does not grow indefinitely under quota/retention; active and pinned environments preserved; interrupted cleanup safe.
-  - Open: not started. Collection needs a lease per environment.
+  - Evidence, verified on macOS arm64 with the stand-in Conan (tests/unit/package/ConanTest.cpp): a replaced environment stays for the retention period (7 days, `ANPCX_ENV_RETENTION_DAYS`), then a later install removes it; repeated refreshes leave one. Recorded environments are never removed; an interrupted removal or install is finished later. Collection runs only when Conan installs. Records of lockfiles no longer used keep theirs until `cache clean`.
+  - Not run: Windows and Linux.
 
 - [ ] **KL-19** (P1) — Windows .bat/.cmd tools refused.
   - Work: Explicit batch-wrapper execution support using controlled native command interpreter invocation with robust quoting, argument boundaries, Unicode and exit status; disallow unsafe ambiguous argument encodings or use native exe alternative. Do not route all process launches through a shell.

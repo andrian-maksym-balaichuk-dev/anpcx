@@ -42,6 +42,7 @@
 - The Xcode, Visual Studio, NMake and MinGW Makefiles generators are registered; `generator =` takes their ids.
 - `why --rebuild` works for Meson projects too.
 - `anpcx cache clean` no longer waits for builds: it removes nothing and says so; `--wait` waits.
+- Environments replaced by `--refresh` are removed after 7 days (`ANPCX_ENV_RETENTION_DAYS`).
 - `anpcx install --prefix <dir>` installs CMake and Meson builds.
 - A `conanfile.py` that uses `CMakeDeps` gets `MakeDeps` too; before, such a build failed.
 - `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings, and

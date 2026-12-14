@@ -335,6 +335,27 @@ TEST_F(Conan, GivenAForcedInstallWhenAnEarlierEnvironmentIsInUseThenItsFilesStay
 	EXPECT_TRUE(fs::exists(anpcx::test::Toolchain(*first)));
 }
 
+TEST_F(Conan, GivenRepeatedRefreshesPastRetentionWhenInstalledThenOnlyTheCurrentEnvironmentStays)
+{
+	// Given
+	SetEnvironment("ANPCX_ENV_RETENTION_DAYS", "0");
+	auto request = Request();
+	request.lockWrite = anpcx::LockWrite::Keep;
+	const auto first = anpcx::InstallDependencies(request);
+	request.reuse = anpcx::ReusePolicy::Refresh;
+
+	// When
+	const auto second = anpcx::InstallDependencies(request);
+	const auto third = anpcx::InstallDependencies(request);
+
+	// Then
+	ASSERT_TRUE(third.has_value()) << third.error().message;
+	EXPECT_TRUE(fs::exists(anpcx::test::Toolchain(*third)));
+	const auto directories = std::ranges::count_if(fs::directory_iterator{ Root() / "cache/envs/generators" },
+	                                               [](const auto& entry) { return entry.is_directory(); });
+	EXPECT_EQ(directories, 1);
+}
+
 TEST_F(Conan, GivenADamagedRecordWhenInstalledAgainThenConanRunsAgain)
 {
 	// Given
