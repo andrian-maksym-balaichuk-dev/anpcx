@@ -30,10 +30,14 @@ namespace anpcx
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "cmake" };
 			static constexpr std::array<std::string_view, 1> Markers{ "CMakeLists.txt" };
-			static constexpr std::array<GeneratorBinding, 3> Generators{
+			static constexpr std::array<GeneratorBinding, 7> Generators{
 				GeneratorBinding{ .id = { "ninja" }, .name = "Ninja", .preference = GeneratorPreference::Automatic },
 				GeneratorBinding{ .id = { "ninja-multi" }, .name = "Ninja Multi-Config" },
-				GeneratorBinding{ .id = { "makefiles" }, .name = "Unix Makefiles" }
+				GeneratorBinding{ .id = { "makefiles" }, .name = "Unix Makefiles" },
+				GeneratorBinding{ .id = { "xcode" }, .name = "Xcode" },
+				GeneratorBinding{ .id = { "visual-studio" }, .name = "Visual Studio 17 2022" },
+				GeneratorBinding{ .id = { "nmake" }, .name = "NMake Makefiles" },
+				GeneratorBinding{ .id = { "mingw" }, .name = "MinGW Makefiles" }
 			};
 			static constexpr std::array<std::string_view, 8> TargetDefinitions{
 				"CMAKE_C_COMPILER",       "CMAKE_CXX_COMPILER", "CMAKE_TOOLCHAIN_FILE",    "CMAKE_SYSTEM_NAME",

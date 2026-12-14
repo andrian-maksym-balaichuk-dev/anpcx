@@ -23,7 +23,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| CMake | full | full | partial | test, run, presets, any-generator, generated-project | ninja, ninja-multi, makefiles |
+| CMake | full | full | partial | test, run, presets, any-generator, generated-project | ninja, ninja-multi, makefiles, xcode, visual-studio, nmake, mingw |
 | Meson | partial | partial | partial | test, run, generated-project | ninja |
 | direct compilation | full | full | partial | single-file | - |
 
@@ -34,6 +34,10 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Ninja | full | full | partial | direct-execution, step-timings | - |
 | Ninja Multi-Config | delegated | delegated | delegated | direct-execution, step-timings, multi-configuration | - |
 | Unix Makefiles | delegated | delegated | delegated | - | - |
+| Xcode | unsupported | delegated | unsupported | multi-configuration | - |
+| Visual Studio 17 2022 | unsupported | unsupported | delegated | multi-configuration | - |
+| NMake Makefiles | unsupported | unsupported | delegated | - | - |
+| MinGW Makefiles | unsupported | unsupported | delegated | - | - |
 
 ## Compiler caches
 

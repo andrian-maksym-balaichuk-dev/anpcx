@@ -39,6 +39,7 @@
   `[systems.meson] args`.
 - `anpcx run a.cpp b.c ...` builds one program of several sources, compiling only what changed, and
   `--target-triple` compiles it for another target with Clang.
+- The Xcode, Visual Studio, NMake and MinGW Makefiles generators are registered; `generator =` takes their ids.
 - `anpcx install --prefix <dir>` installs CMake and Meson builds.
 - A `conanfile.py` that uses `CMakeDeps` gets `MakeDeps` too; before, such a build failed.
 - `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings, and

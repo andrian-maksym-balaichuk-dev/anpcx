@@ -5,3 +5,4 @@ target_include_directories(anpcx_generator INTERFACE "${PROJECT_SOURCE_DIR}/src"
 
 add_subdirectory(generators/ninja)
 add_subdirectory(generators/makefiles)
+add_subdirectory(generators/native)

@@ -66,7 +66,7 @@ TEST_F(Planner, GivenWhoDecidesTheGeneratorWhenPlannedThenSaysSo)
 	CMakeApp();
 
 	// When
-	const auto native = anpcx::MakePlan(All(), Here(), { .components = { .generator = "Xcode" } });
+	const auto native = anpcx::MakePlan(All(), Here(), { .components = { .generator = "Green Hills MULTI" } });
 	const auto preset = anpcx::MakePlan(All(), Here(), { .preset = "p" });
 	const auto named = anpcx::MakePlan(All(), Here(), { .components = { .generator = "Ninja" } });
 

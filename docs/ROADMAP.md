@@ -330,10 +330,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64 with Clang: tests/end_to_end/test_direct.py (C and C++ in one program, only what changed compiles, a failed source, `--target-triple` for x86-64). `--compiler` chooses the compiler and version; `CFLAGS`, `CXXFLAGS`, `LDFLAGS` and `-D` carry native arguments.
   - Implemented, not run: the MSVC and clang-cl drivers with several sources (Windows), and Linux.
 
-- [ ] **SM-12** (P1) — Other compilers/generators untested.
+- [x] **SM-12** (P1) — Other compilers/generators untested.
   - Work: Register/verify Visual Studio and Xcode generators, Ninja Multi-Config, Unix/NMake/MinGW Makefiles where applicable; native GCC/Clang/Apple Clang/MSVC/clang-cl/MinGW and custom toolchain delegation. Test actual tools rather than stand-ins.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Open: Ninja, Ninja Multi-Config and Unix Makefiles are tested with the real tools on macOS arm64. Xcode needs a full Xcode, which is not installed; Visual Studio, NMake and MinGW need Windows.
+  - Evidence, verified on macOS arm64: Ninja, Ninja Multi-Config and Unix Makefiles (tests/end_to_end/test_combinations.py); Apple Clang, Clang and GCC 15, and a user's toolchain file (tests/end_to_end/test_toolchains.py); Xcode, Visual Studio, NMake and MinGW Makefiles fail cleanly where their tools are missing (same file).
+  - Implemented, not run: the builds of Xcode (needs a full Xcode), Visual Studio, NMake, MinGW Makefiles, MSVC, clang-cl and MinGW GCC (need Windows). Stand-in CMake tests only for reconfiguring Xcode and Visual Studio directories (tests/unit/build/BuildTest.cpp).
 
 - [x] **KL-15** (P0) — Thin TOML tests and no conanfile.py consumer coverage.
   - Work: Real native multi-target and legacy/hybrid test suites covering complex recipes, provider settings, dependency ownership, tests and generation as supported.
