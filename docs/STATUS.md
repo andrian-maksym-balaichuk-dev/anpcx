@@ -35,8 +35,8 @@
 
 ## Known limits
 - Native Windows verification of toml++ and the vcpkg provider remains deferred.
-- On Windows a self-update renames the running program aside first; killed between the two renames, the program is only
-  in `anpcx.exe.previous`.
+- On Windows a self-update installs into `anpcx.exe.versions\` and `anpcx.exe` hands over to the activated version,
+  one extra process per run after an update. Not yet run on Windows.
 - Native Windows runs are pending for Ninja log replacement, cl and clang-cl include tracking, MSVC debug
   information and vcpkg reuse with a pinned Visual Studio installation.
 - `anpcx cache clean` removes nothing while a build uses the cache (`--wait` waits); what a running program was

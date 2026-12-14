@@ -208,6 +208,51 @@ TEST_F(Releases, GivenASignedReleaseWhenUpdatedThenItReplacesAndCanBeRolledBack)
 	EXPECT_TRUE(content().contains("0.1.0"));
 }
 
+TEST_F(Releases, GivenAVersionedInstallationWhenUpdatedThenTheProgramStaysAndVersionsSwitch)
+{
+	// Given
+	auto installation = Installation(Publish());
+	installation.isVersioned = true;
+	const auto stable = installation.executable;
+	const auto content = [](const fs::path& program) { return anpcx::ReadFile(program).value_or(""); };
+	const auto before = content(stable);
+
+	// When
+	const auto updated = anpcx::Update(installation, "9.9.9");
+	const auto active = anpcx::ActiveProgram(stable);
+	const auto handed = anpcx::HandOver(stable, std::vector<std::string>{ "version" });
+	const auto kept = anpcx::HandOver(stable, std::vector<std::string>{ "self", "rollback" });
+	const auto restored = anpcx::Rollback(active, true);
+
+	// Then
+	ASSERT_TRUE(updated.has_value()) << updated.error().message;
+	EXPECT_EQ(content(stable), before);
+	EXPECT_NE(active, stable);
+	EXPECT_TRUE(content(active).contains("9.9.9"));
+	EXPECT_EQ(anpcx::StableProgram(active), stable);
+	EXPECT_EQ(handed, 0);
+	EXPECT_FALSE(kept.has_value());
+	ASSERT_TRUE(restored.has_value()) << restored.error().message;
+	EXPECT_EQ(anpcx::ActiveProgram(stable), stable);
+}
+
+TEST_F(Releases, GivenAnUpdateStoppedOrDamagedWhenRunThenTheInstalledProgramRuns)
+{
+	// Given: each state an update can be killed in, and a damaged record
+	const auto stable = File("app/anpcx", "installed");
+	const auto versions = fs::path{ stable.string() + ".versions" };
+
+	// When, Then
+	File((versions / "2.0.0/half").string(), "");
+	EXPECT_EQ(anpcx::ActiveProgram(stable), stable) << "copied, not activated";
+	for (const auto* const current : { "", "3.0.0", "../..", "2.0.0" })
+	{
+		File((versions / "current").string(), current);
+		EXPECT_EQ(anpcx::ActiveProgram(stable), stable) << current;
+	}
+	EXPECT_FALSE(anpcx::Rollback(stable, true).has_value());
+}
+
 TEST_F(Releases, GivenAReleaseThatCannotBeTrustedWhenUpdatedThenNothingChanges)
 {
 	// Given

@@ -1,5 +1,8 @@
+#include <application/SelfService.h>
 #include <cli/Commands.h>
 #include <cli/Report.h>
+#include <platform/Host.h>
+#include <platform/Process.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -27,6 +30,15 @@ int main(int argc, char** argv) // NOLINT(bugprone-exception-escape)
 	{
 		// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the C entry point
 		const std::vector<std::string> arguments{ argv + 1, argv + argc };
+		if (CurrentHost() == HostOS::Windows)
+		{
+			std::error_code error;
+			const auto self = std::filesystem::canonical(Which(*argv).value_or(*argv), error);
+			if (const auto code = error ? std::nullopt : HandOver(self, arguments))
+			{
+				return *code;
+			}
+		}
 		auto result = ParseOptions(arguments).and_then([&](Options options) {
 			options.program = *argv; // to measure its own start
 			isJson = options.format == OutputFormat::Json;

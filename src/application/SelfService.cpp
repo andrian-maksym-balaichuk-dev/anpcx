@@ -65,33 +65,65 @@ namespace anpcx
 		}
 
 		// The earlier program is kept first, then the new one takes its place in one step, so that an interrupted
-		// update leaves a whole anpcx at the executable's path.
+		// update leaves a whole anpcx at the executable's path. Not for Windows, where a running program stays put.
 		Result<> Replace(const fs::path& executable, const fs::path& replacement)
 		{
 			ANPCX_CHECK(Copy(executable, Beside(executable, ".previous")));
-			auto error = MoveOver(replacement, executable);
-			if (!error)
+			if (const auto error = MoveOver(replacement, executable))
+			{
+				return Fail("cannot install " + executable.string() + ": " + error.message());
+			}
+			return {};
+		}
+
+		constexpr std::string_view VersionsSuffix{ ".versions" };
+
+		std::string Recorded(const fs::path& stable, const std::string_view name)
+		{
+			return std::string{ Trim(ReadFile(Beside(stable, VersionsSuffix) / name).value_or("")) };
+		}
+
+		// Empty names the installed program itself.
+		fs::path VersionProgram(const fs::path& stable, const std::string& version)
+		{
+			return version.empty() ? stable : Beside(stable, VersionsSuffix) / version / stable.filename();
+		}
+
+		// Each file is written whole or not at all, and `current` last: whatever stops this, one version is active.
+		Result<> Activate(const fs::path& stable, const std::string& version)
+		{
+			const auto current = Recorded(stable, "current");
+			if (current == version)
 			{
 				return {};
 			}
-			// Windows does not overwrite a running program but lets it be renamed.
-			// shortcut: killed between the two renames, the path is empty; `.previous` holds the program.
-			const auto aside = Beside(executable, ".old");
-			std::error_code ignored;
-			fs::remove(aside, ignored);
-			fs::rename(executable, aside, error);
-			if (error)
+			ANPCX_CHECK(WriteFile(Beside(stable, VersionsSuffix) / "previous", current));
+			return WriteFile(Beside(stable, VersionsSuffix) / "current", version);
+		}
+
+		// The new version stands beside the others; nothing that runs is touched.
+		Result<> InstallVersion(const fs::path& stable, const fs::path& replacement, const std::string& version)
+		{
+			const auto program = VersionProgram(stable, version);
+			std::error_code error;
+			if (!fs::exists(program, error))
 			{
-				return Fail("cannot move " + executable.string() + " aside: " + error.message());
+				fs::create_directories(program.parent_path(), error);
+				ANPCX_CHECK(Copy(replacement, program));
 			}
-			fs::rename(replacement, executable, error);
-			if (error)
+			ANPCX_CHECK(Activate(stable, version));
+			// Older versions go; one that still runs cannot be removed and is left for the next update.
+			const auto previous = Recorded(stable, "previous");
+			std::vector<fs::path> old;
+			for (fs::directory_iterator it{ Beside(stable, VersionsSuffix), error }, end; !error && (it != end); it.increment(error))
 			{
-				const auto reason = error.message();
-				fs::rename(aside, executable, ignored);
-				return Fail("cannot install " + executable.string() + ": " + reason);
+				const auto name = it->path().filename().string();
+				if (it->is_directory(error) && (name != version) && (name != previous))
+				{
+					old.push_back(it->path());
+				}
 			}
-			fs::remove(aside, ignored);
+			for (const auto& directory : old) { fs::remove_all(directory, error); }
 			return {};
 		}
 
@@ -173,6 +205,39 @@ namespace anpcx
 		return tag.substr(1);
 	}
 
+	fs::path StableProgram(const fs::path& executable)
+	{
+		const auto versions = executable.parent_path().parent_path();
+		return (versions.extension() == VersionsSuffix) ? versions.parent_path() / versions.stem() : executable;
+	}
+
+	fs::path ActiveProgram(const fs::path& stable)
+	{
+		const auto version = Recorded(stable, "current");
+		if (version.empty() || !IsValidVersion(version) || version.contains('/'))
+		{
+			return stable;
+		}
+		const auto program = VersionProgram(stable, version);
+		std::error_code error;
+		return fs::is_regular_file(program, error) ? program : stable;
+	}
+
+	std::optional<int> HandOver(const fs::path& executable, const std::span<const std::string> arguments)
+	{
+		const auto isRollback = (arguments.size() >= 2) && (arguments[0] == "self") && (arguments[1] == "rollback");
+		const auto active = ActiveProgram(executable);
+		if (isRollback || (active == executable))
+		{
+			return std::nullopt;
+		}
+		std::vector<std::string> command{ active.string() };
+		command.insert(command.end(), arguments.begin(), arguments.end());
+		// shortcut: Ctrl+C ends this process and with it the version's job; forward it if cleanup on Ctrl+C matters.
+		const auto code = Run({ .arguments = command });
+		return code ? std::optional{ *code } : std::nullopt;
+	}
+
 	Result<fs::path> Update(const SelfInstallation& installation, const std::string& version)
 	{
 		if (installation.publicKey.empty())
@@ -183,8 +248,8 @@ namespace anpcx
 		{
 			return Fail("'" + version + "' is not a version", ErrorKind::Usage);
 		}
-		ANPCX_CHECK(CheckOwnership(installation.executable));
-		auto executable = installation.executable;
+		auto executable = installation.isVersioned ? StableProgram(installation.executable) : installation.executable;
+		ANPCX_CHECK(CheckOwnership(executable));
 		ANPCX_TRY(lock, FileLock::Acquire(Beside(executable, ".lock")));
 		static_cast<void>(lock); // held to the end of the scope
 		// Beside the executable, so that moving it there stays on one file system.
@@ -198,7 +263,8 @@ namespace anpcx
 		}
 		const auto install = [&]() -> Result<> {
 			ANPCX_TRY(replacement, Stage(installation, version, staging));
-			return Replace(executable, replacement);
+			return installation.isVersioned ? InstallVersion(executable, replacement, version) :
+			                                  Replace(executable, replacement);
 		};
 		const auto installed = install();
 		fs::remove_all(staging, error);
@@ -206,21 +272,27 @@ namespace anpcx
 		return executable;
 	}
 
-	Result<fs::path> Rollback(const fs::path& executable)
+	Result<fs::path> Rollback(const fs::path& executable, const bool isVersioned)
 	{
-		const auto previous = Beside(executable, ".previous");
+		const auto stable = isVersioned ? StableProgram(executable) : executable;
+		const auto previous = isVersioned ? Beside(stable, VersionsSuffix) / "previous" : Beside(stable, ".previous");
 		std::error_code error;
 		if (!fs::is_regular_file(previous, error))
 		{
-			return Fail("there is no earlier anpcx beside " + executable.string());
+			return Fail("there is no earlier anpcx beside " + stable.string());
 		}
-		ANPCX_CHECK(CheckOwnership(executable));
-		ANPCX_TRY(lock, FileLock::Acquire(Beside(executable, ".lock")));
+		ANPCX_CHECK(CheckOwnership(stable));
+		ANPCX_TRY(lock, FileLock::Acquire(Beside(stable, ".lock")));
 		static_cast<void>(lock); // held to the end of the scope
-		const auto replacement = Beside(executable, ".rollback");
+		if (isVersioned)
+		{
+			ANPCX_CHECK(Activate(stable, Recorded(stable, "previous")));
+			return stable;
+		}
+		const auto replacement = Beside(stable, ".rollback");
 		// A copy: `.previous` stays until the running program has taken its place.
 		ANPCX_CHECK(Copy(previous, replacement));
-		ANPCX_CHECK(Replace(executable, replacement));
-		return executable;
+		ANPCX_CHECK(Replace(stable, replacement));
+		return stable;
 	}
 }

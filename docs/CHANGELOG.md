@@ -44,6 +44,8 @@
 - `anpcx cache clean` no longer waits for builds: it removes nothing and says so; `--wait` waits.
 - Environments replaced by `--refresh` are removed after 7 days (`ANPCX_ENV_RETENTION_DAYS`).
 - Windows: `.bat` and `.cmd` tools run through `cmd.exe`; arguments it would change are refused.
+- Windows: `self update` installs the release beside the program and activates it, instead of renaming the
+  running executable.
 - `anpcx install --prefix <dir>` installs CMake and Meson builds.
 - A `conanfile.py` that uses `CMakeDeps` gets `MakeDeps` too; before, such a build failed.
 - `anpcx.toml` takes several targets (`[target.<name>]`), with private, public and interface settings, and

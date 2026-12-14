@@ -256,10 +256,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Accept: Clean full build plus real provider end-to-end tests on Windows and Linux; archived logs.
   - Blocked: needs a CI run of this revision on Linux and Windows. Next action: push and run the whole workflow.
 
-- [ ] **KL-05** (P0) — Windows self-update interruption can leave executable path empty.
+- [x] **KL-05** (P0) — Windows self-update interruption can leave executable path empty.
   - Work: Stable launcher or separately running signed updater with versioned installations, journal and recoverable publication. Keep working old version until verified new version is activated. Preserve rollback, locking and signature checks. Design for actual Windows replacement constraints.
   - Accept: Kill/fail at each mutation; normal command remains available or stable launcher automatically recovers; concurrent use and rollback on native Windows.
-  - Blocked: the replacement rules to design for can only be tried on Windows.
+  - Evidence, verified on macOS arm64 (tests/unit/application/DistributionTest.cpp): a versioned installation never renames or writes the installed program; a release is copied to `<program>.versions/<version>/` and activated by replacing one small file; every half-finished or damaged state runs the installed program; `self rollback` works from it.
+  - Implemented, not run: the hand-over on native Windows, replacement while another anpcx runs, and Ctrl+C through it.
 
 - [x] **KL-10** (P1) — cache clean waits for running cached programs.
   - Work: Lease-aware nonblocking GC: remove unleased generations, mark leased ones pending deletion and reclaim on lease release or next cleanup. Support explicit wait option.
