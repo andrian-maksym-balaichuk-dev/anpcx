@@ -1,9 +1,9 @@
-# Status (2026-12-13)
+# Status (2026-12-14)
 
 | Area | State | Notes |
 |---|---|---|
-| macOS arm64: `debug`, `asan`, `tidy` | DONE | 301 CTest tests each, 3 of them skipped as not applicable |
-| Coverage | PARTIAL | 93% of lines; the rest is mostly compile-time code, error paths and other systems' code |
+| macOS arm64: `debug`, `asan`, `tidy` | DONE | 425 CTest tests each, some skipped as not applicable |
+| Coverage | PARTIAL | 89% of lines, 94% of functions, 80% of branches |
 | Real Conan and vcpkg | DONE | 9 tests on macOS arm64 |
 | Linux arm64, 4 distributions x GCC and Clang | DONE | local containers, release builds, 301 tests each |
 | Linux x86-64 | PARTIAL | passed in CI before the 0.1.0 fixes (run 49110646998); not run since |
