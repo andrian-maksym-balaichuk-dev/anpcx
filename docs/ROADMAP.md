@@ -181,54 +181,67 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **KL-07** (P0) — Windows INCLUDE, CL and _CL_ input tracking untested.
   - Work: Native MSVC/clang-cl validation; parse quoted arguments, response files, search order, relevant environment and per-driver dependency metadata.
   - Accept: Spaces, Unicode, duplicate/shadowed headers, forced includes and changing environment variables invalidate correctly on Windows.
+  - Blocked: no Windows machine here. Next action: run the accept cases with cl and clang-cl.
 
 - [ ] **KL-11** (P0) — Modified Conan package contents detected only when manifest changes.
   - Work: Define trusted immutable managed packages or verify actual consumed inputs with reliable metadata/content tracking; include headers/libraries in artifact validity. For mutable external caches without reliable change tracking, conservatively revalidate.
   - Accept: Change header/library without editing Conan manifest; correct compile/link invalidation or explicit tamper diagnosis.
+  - Open: a header edited in place, manifest untouched, rebuilds single files and CMake (tests/end_to_end/test_provider_settings.py, Conan 2.26.2, macOS arm64), with no code change needed. Not tried: a library file, Meson, a package that restores the old modification time. Next action: add those cases.
 
 - [ ] **KL-16** (P0) — Legacy CMake/Meson and ccache direct mode can miss newly shadowing headers.
   - Work: Provide strict dependency-validation mode/default where completeness can be established: capture effective ordered include search and negative candidates, invalidate affected units before native build; integrate safe compiler-cache mode. For arbitrary legacy backend/compiler features use explicit native delegation or conservative rebuild when necessary. Do not scan entire source tree unconditionally.
   - Accept: Add earlier matching header without touching old files; correct rebuild with CMake and Meson, with/without cache; no-op performance gate.
+  - Open: not started. A strict mode needs the include search of every translation unit without slowing the no-op. Next action: design it on Ninja's deps log.
 
 - [ ] **KL-17** (P0) — Single files miss new headers in compiler system directories and __has_include.
   - Work: Capture compiler's effective include search (SDK/sysroot/resource dirs) and conditional include probes or native dependency scanning; for untrackable constructs use safe preprocessing/rebuild fallback. Preserve compiler-specific semantics.
   - Accept: Previously missing system header and __has_include transition false→true and true→false; include_next and SDK cases; cached executable invalidates.
+  - Open: GCC and Clang are now asked for their own include directories, and literal `__has_include` probes are followed; a project's own probe through a macro is never reused (tests/end_to_end/test_invalidation.py, Apple Clang). Not covered: a probe wrapped in a macro of another name, `include_next` and SDK cases, GCC, cl. Next action: run on Linux, add those cases.
 
 - [ ] **KL-18** (P0) — sccache may reuse object predating header shadowing.
   - Work: Verify cache capabilities/version, choose a correctness-preserving mode where available, or bypass cache for affected compile requests. Ensure ANPCX invalidation is not defeated by underlying cache.
   - Accept: Real sccache test that introduces shadowing and compares executable output; verify cache hits on ordinary unchanged inputs.
+  - Blocked: single files now skip sccache, tested with a stand-in; sccache is not installed here. CMake and Meson builds still use it as configured. Next action: a shadowing test with a real sccache.
 
 - [ ] **SM-06** (P1) — vcpkg Windows/overlay reuse always invokes native tool.
   - Work: Replace blanket `IsTracked()` refusal with proven input tracking: selected VS/SDK/toolset, triplets/includes, overlay recipes and declared inputs, effective environment and install status. Unknown arbitrary inputs require safe fallback. Verify zero native calls on unchanged trackable configuration and invalidation on relevant changes.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Open: not started; Windows half needs a Windows machine.
 
 - [ ] **SM-10** (P0) — ccache MSVC Debug /Zi, single-file version requirement, clang-cl limitations.
   - Work: Compatibility negotiation by compiler/cache version and effective flags. Use supported embedded debug info when explicitly selected or safe for managed native projects, otherwise alternate compatible cache or uncached path. Do not override legacy debug semantics or bypass ccache correctness guards. Test supported versions and rejected flags.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Blocked: the MSVC cases need Windows.
 
 - [ ] **SM-11** (P1) — sccache fallback only, no statistics, remote/single-file untested.
   - Work: Explicit cache selection plus compatibility-based automatic selection; structured statistics on demand, remote configuration without secrets, real local/remote test fixtures and Direct integration. Ensure no additional stats processes on ordinary hot path unless requested.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Blocked: sccache is not installed here. Next action: install it, then add statistics and a real test.
 
 - [ ] **KL-06** (P1) — Ninja log compaction loses build-step statistics.
   - Work: Detect replacement/truncation/compaction; use incremental log on normal path, reconcile old/new records or capture actual executed steps when log history is lost. Distinguish incomplete stats rather than invent counts.
   - Accept: Forced compaction, append, replacement, no-op, multi-config and repeated outputs report correct observed steps.
+  - Open: on macOS and Linux the replaced log is read through the old file, so a compacting build reports its steps (tests/end_to_end/test_invalidation.py, macOS arm64). Not covered: Windows, where holding the file would stop Ninja replacing it; multi-config. Next action: test multi-config, find a way on Windows.
 
-- [ ] **KL-12** (P1) — External build-dir needs reconfigure to list executables.
+- [x] **KL-12** (P1) — External build-dir needs reconfigure to list executables.
   - Work: Reuse existing File API replies or native artifact/target introspection where available; expose explicit target/path selection. If no authoritative data exists, ask for/perform an explicitly permitted one-time native metadata refresh; never silently reconfigure external tree.
   - Accept: Existing replies require zero configure calls; external tree not mutated by inspect; absent metadata handled explicitly.
+  - Evidence: tests/end_to_end/test_invalidation.py (existing replies need no configure; without them `run` says so and leaves the tree's configuration alone), no code change needed; `--target` selects. CMake, macOS arm64.
 
 - [ ] **PERF-01** (P0) — Recover no-op and sync performance.
   - Work: Profile 3.91→4.01 ms no-op and ~0.1 ms sync differences; reuse resolved environment/tool identities, avoid repeated PATH/project queries and unnecessary CMake fallback.
   - Accept: Interleaved no-op below prior 3.91 ms comparator under matched conditions; sync nonregressing; process and filesystem counts explain gains.
+  - Open: not started. Next action: profile the no-op against the pinned baseline.
 
 - [ ] **PERF-02** (P0) — Native TOML no-op path.
   - Work: Profile 12.20 ms recorded no-op; compare equivalent native and legacy projects, avoid rewriting generated files and invoking configure or extra processes unnecessarily.
   - Accept: Equivalent native no-op approaches legacy latency; unchanged output and dependency validation remain correct.
+  - Open: not started.
 
 - [ ] **PERF-03** (P1) — Cache storage and fingerprint efficiency.
   - Work: Separate resolved environment, package, configuration and artifact identities; stream hashing and avoid needless serialization; benchmark binary record changes before adoption.
   - Accept: Changing build target/generator does not discard compatible dependencies; no unnecessary work or stale reuse.
+  - Open: not started.
 
 ## M03 — Native platforms and lifecycle reliability
 
@@ -240,42 +253,52 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **KL-03** (P0) — toml++ and vcpkg provider not compiled/verified on Linux/Windows per status.
   - Work: Run full real native CI against current revision; fix MSVC/GCC/Clang compile and runtime issues. Treat the status statement as unverified coverage, not proof of a current compile failure.
   - Accept: Clean full build plus real provider end-to-end tests on Windows and Linux; archived logs.
+  - Blocked: needs a CI run of this revision on Linux and Windows. Next action: push and run the whole workflow.
 
 - [ ] **KL-05** (P0) — Windows self-update interruption can leave executable path empty.
   - Work: Stable launcher or separately running signed updater with versioned installations, journal and recoverable publication. Keep working old version until verified new version is activated. Preserve rollback, locking and signature checks. Design for actual Windows replacement constraints.
   - Accept: Kill/fail at each mutation; normal command remains available or stable launcher automatically recovers; concurrent use and rollback on native Windows.
+  - Blocked: the replacement rules to design for can only be tried on Windows.
 
 - [ ] **KL-10** (P1) — cache clean waits for running cached programs.
   - Work: Lease-aware nonblocking GC: remove unleased generations, mark leased ones pending deletion and reclaim on lease release or next cleanup. Support explicit wait option.
   - Accept: Running cached application unaffected; default clean completes promptly; concurrent build/run/clean and process crash recover safely.
+  - Open: `cache clean` keeps a running program's directory and no longer waits for it (tests/integration/test_concurrency.py, macOS arm64). It still waits for builds in progress; no `--wait` option; crash recovery untested; Windows untested.
 
 - [ ] **KL-13** (P0) — ANPCX Conan operations serialized per home; external Conan uncoordinated.
   - Work: Prefer isolated managed homes for independent workflows or native Conan coordination where guaranteed; scope locks to mutable state and immutable prepared environments. Do not assume unrelated external processes honor ANPCX locks. Use read leases and conservative validation for shared externally mutable homes.
   - Accept: Two ANPCX processes and a standalone Conan process, separate and shared homes; no corrupted packages/locks; independent work may proceed concurrently where safe.
+  - Open: not started. A `conan` started by hand takes no anpcx lock. Next action: decide between a managed Conan home and documented coordination.
 
 - [ ] **KL-14** (P1) — Refresh leaves old environments until manual cache clean.
   - Work: Track reachability, leases, last use, size and generations. Garbage collect obsolete unleased state opportunistically outside hot path, with configurable retention and explicit cache commands.
   - Accept: Repeated refresh does not grow indefinitely under quota/retention; active and pinned environments preserved; interrupted cleanup safe.
+  - Open: not started. Collection needs a lease per environment.
 
 - [ ] **KL-19** (P1) — Windows .bat/.cmd tools refused.
   - Work: Explicit batch-wrapper execution support using controlled native command interpreter invocation with robust quoting, argument boundaries, Unicode and exit status; disallow unsafe ambiguous argument encodings or use native exe alternative. Do not route all process launches through a shell.
   - Accept: Real .cmd compiler and Conan wrappers, spaces/Unicode/metacharacters, environment and exit-code forwarding, no shell injection.
+  - Blocked: the quoting through cmd.exe must not ship without running on Windows.
 
 - [ ] **KL-21** (P0) — Windows Unicode outside code page requires supported Windows version and cl/clang-cl build; MinGW lacks UTF-8 manifest.
   - Work: Use wide Win32 APIs and explicit UTF-8 conversion end-to-end; embed appropriate application manifest for supported Windows builds including MinGW; define minimum supported OS and test real Unicode arguments/files/PATH/environment across MSVC, clang-cl and MinGW. Older OS behavior must be documented rather than promised.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
+  - Blocked: no MinGW or Windows here to add and check the manifest.
 
 - [ ] **REL-01** (P0) — Fault injection and process safety.
   - Work: Test disk full, permissions, interrupted installs/builds, process termination, archive paths and links, concurrent removal/update. Use native locking and atomic or recoverable publication.
   - Accept: Prior valid state remains available; no unsafe extraction, broken cache or live tool removal.
+  - Open: killed builds and installs and concurrent runs were already tested; disk full and permission faults during publication are not.
 
 - [ ] **REL-02** (P0) — Host and target validation.
   - Work: Finish native x64/ARM64 host matrix, VS/SDK discovery and process cleanup, GCC/Clang/MSVC/clang-cl; verify minimum supported OS and tool versions.
   - Accept: Real platform runs with spaces/Unicode, exit status, environment, locks and interruption; no claims based on Wine alone.
+  - Blocked: needs real Windows and x86-64 hosts.
 
 - [ ] **REL-03** (P1) — Managed toolchain lifecycle.
   - Work: Test actual LLVM, CMake and Ninja downloads, verified checksums, version pin/switch/removal and leases on each supported host.
   - Accept: Real install, use, update, remove and offline reuse; concurrent tool removal cannot break active runs.
+  - Open: only a Ninja download has been tried, on macOS arm64.
 
 ## M04 — Finish current integrations and zero-limits gate
 
