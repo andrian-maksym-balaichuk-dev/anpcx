@@ -293,10 +293,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64: tests/end_to_end/test_unicode.py (non-ASCII directory, file and argument). MinGW builds now embed the manifest cl and clang-cl already had; the minimum Windows version is documented.
   - Implemented, not run: the MinGW resource, and the Unicode test on Windows with cl, clang-cl and MinGW.
 
-- [ ] **REL-01** (P0) — Fault injection and process safety.
+- [x] **REL-01** (P0) — Fault injection and process safety.
   - Work: Test disk full, permissions, interrupted installs/builds, process termination, archive paths and links, concurrent removal/update. Use native locking and atomic or recoverable publication.
   - Accept: Prior valid state remains available; no unsafe extraction, broken cache or live tool removal.
-  - Open: killed builds and installs and concurrent runs were already tested; disk full and permission faults during publication are not.
+  - Evidence, verified on macOS arm64: tests/integration/test_faults.py (failed writes during `add` and `run`, standing in for a full disk, and directories without permission: prior state stays and the command works afterwards); tests/integration/test_concurrency.py (killed builds, installs and cleans, concurrent runs and removal); tests/unit/application/DistributionTest.cpp (archive paths and links, a tool in use).
+  - Not run: Windows and Linux. A real full volume was not used.
 
 - [ ] **REL-02** (P0) — Host and target validation.
   - Work: Finish native x64/ARM64 host matrix, VS/SDK discovery and process cleanup, GCC/Clang/MSVC/clang-cl; verify minimum supported OS and tool versions.
