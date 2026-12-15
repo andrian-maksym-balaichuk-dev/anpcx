@@ -14,7 +14,7 @@ AVAILABLE = {
     "none": True,
 }
 # What the registry is expected to say; the first test fails when the two part.
-PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "direct")]
+PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "direct")]
 CONFIGURATIONS = {"debug": ["--debug"], "release": ["--release"], "multi": ["--generator", "Ninja Multi-Config", "--release"]}
 # A compiled library and one of headers only, by provider: the dependency names, the source and what it prints.
 CXX = {
@@ -68,12 +68,16 @@ def write(root, provider, system, language):
     if provider == "none":
         manifest = '[project]\nname = "app"\n'
     (root / "anpcx.toml").write_text(manifest)
+    if system == "ninja-build":
+        compiler = "$${CXX:-c++}" if language == "cxx" else "$${CC:-cc}"
+        (root / "build.ninja").write_text(
+            f"rule compile\n  command = {compiler} $$CPPFLAGS -o $out $in $$LDLIBS\nbuild app: compile src/{main}\ndefault app\n")
     return ["run", "--system", system] + ([] if provider != "none" else ["--provider", "none"])
 
 
 @pytest.mark.network
 @pytest.mark.parametrize("language", ["cxx", "c"])
-@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "direct")])
+@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "ninja-build"), ("none", "direct")])
 def test_a_pair_builds_and_runs_debug_and_release(ok, tmp_path, provider, system, language):
     if not AVAILABLE[provider]:
         pytest.skip(f"{provider} is not set up")

@@ -25,6 +25,9 @@ namespace
 			{ "meson", { { "meson.build", "project('app', 'cpp')\nexecutable('app', 'main.cpp')\n" }, { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "make",
 			  { { "Makefile", "app: main.cpp\n\t$(CXX) $(CPPFLAGS) -o app main.cpp $(LDLIBS)\n" }, { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "ninja-build",
+			  { { "build.ninja", "rule cxx\n  command = $${CXX:-c++} $$CPPFLAGS -o $out $in $$LDLIBS\nbuild app: cxx main.cpp\ndefault app\n" },
+			    { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "direct", { { "main.cpp", "int main() { return 7; }\n" } } }
 		};
 		return fixtures;
@@ -330,7 +333,10 @@ INSTANTIATE_TEST_SUITE_P(
     });
 
 INSTANTIATE_TEST_SUITE_P(Registry, SystemContract, ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().systems.size()), [](const auto& parameter) {
-	return std::string{ anpcx::DefaultComponents().systems[parameter.param].descriptor.id.value };
+	// A test name has letters, digits and underscores only.
+	auto name = std::string{ anpcx::DefaultComponents().systems[parameter.param].descriptor.id.value };
+	std::ranges::replace(name, '-', '_');
+	return name;
 });
 
 TEST_F(Contract, GivenEveryCompilerWhenAskedForACommandThenItNamesTheFiles)

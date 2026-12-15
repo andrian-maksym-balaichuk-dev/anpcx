@@ -36,7 +36,7 @@ against 230 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs
 
 ## Requirements
 
-- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`
+- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`
 - Windows 10 1903 or later for names and arguments outside the system's code page
 - Optional: vcpkg, found through `VCPKG_ROOT` or `PATH`
 - Optional: Ninja (faster builds, step timings), ccache or sccache, Conan 2 for dependencies; without a default
@@ -254,6 +254,7 @@ change the one list of dependencies that all environments share.
 | vcpkg (`vcpkg.json`, `anpcx.toml`) | `vcpkg.json` with CMake; `anpcx.toml` dependencies also with Meson and single files |
 | Meson (`meson.build`, or `anpcx.toml` with `--system meson`) | with Conan, vcpkg or no dependencies; build, run, test, install |
 | Make (`Makefile`, `GNUmakefile`) | build, `run --target <file>`, `test` (the `check` or `test` target), with Conan or vcpkg flags in `CPPFLAGS` and `LDLIBS`; no build type, no `--build-dir` |
+| Ninja (a hand-written `build.ninja`, `--system ninja-build`) | like Make, with Ninja's step timings; `test` runs the `check` or `test` target; no `-D` |
 | Bazel, Xmake, Autotools, GN | detected only |
 | macOS, Linux, Windows | yes, on arm64 and x86-64; Windows with fewer guarantees |
 

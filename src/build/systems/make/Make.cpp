@@ -2,6 +2,7 @@
 
 #include <build/Definition.h>
 #include <build/Executables.h>
+#include <build/Programs.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Host.h>
@@ -11,7 +12,6 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
-#include <fstream>
 #include <thread>
 
 namespace anpcx
@@ -24,40 +24,6 @@ namespace anpcx
 		// Make builds where its Makefile says, which anpcx does not know; the project directory is the only place it looks.
 		constexpr std::string_view NoListing =
 		    "make does not list its programs; name the built file with --target, or leave only one in the project directory";
-
-		// The first four bytes of a program on the systems anpcx runs on.
-		bool IsProgram(const fs::path& file)
-		{
-			constexpr std::array<std::array<unsigned char, 4>, 6> Magic{ { { 0x7F, 'E', 'L', 'F' },
-				                                                           { 0xCF, 0xFA, 0xED, 0xFE },
-				                                                           { 0xCE, 0xFA, 0xED, 0xFE },
-				                                                           { 0xCA, 0xFE, 0xBA, 0xBE },
-				                                                           { 0xFE, 0xED, 0xFA, 0xCF },
-				                                                           { 0xFE, 0xED, 0xFA, 0xCE } } };
-			if (file.extension() == ".exe")
-			{
-				return true;
-			}
-			std::ifstream stream{ file, std::ios::binary };
-			std::array<unsigned char, 4> head{};
-			stream.read(reinterpret_cast<char*>(head.data()), head.size()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes
-			return stream && std::ranges::contains(Magic, head);
-		}
-
-		std::vector<std::string> ProgramsIn(const fs::path& directory)
-		{
-			std::vector<std::string> found;
-			std::error_code error;
-			for (fs::directory_iterator it{ directory, error }, end; !error && (it != end); it.increment(error))
-			{
-				if (it->is_regular_file(error) && IsProgram(it->path()))
-				{
-					found.push_back(it->path().filename().string());
-				}
-			}
-			std::ranges::sort(found);
-			return found;
-		}
 
 		// What the project's own Makefile names, for the one command that cannot be guessed.
 		std::string MakefileText(const fs::path& root)
@@ -76,31 +42,6 @@ namespace anpcx
 		{
 			const auto line = std::string{ target } + ":";
 			return text.starts_with(line) || text.contains("\n" + line);
-		}
-
-		// The variables the package manager's flags take in the conventions of make's own rules.
-		Environment DependencyEnvironment(const PackageEnvironment& dependencies, const BuildRequest& request)
-		{
-			Environment environment;
-			const auto join = [](const std::string& before, const std::vector<std::string>& words) {
-				auto text = before;
-				for (const auto& word : words) { text += (text.empty() ? "" : " ") + word; }
-				return text;
-			};
-			if (const auto* const flags = std::get_if<CompilerFlags>(&dependencies.integration))
-			{
-				environment["CPPFLAGS"] = join(GetEnvironment("CPPFLAGS"), flags->compile);
-				environment["LDLIBS"] = join(GetEnvironment("LDLIBS"), flags->link);
-			}
-			if (!request.options.components.cache.empty())
-			{
-				for (const auto& [key, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
-				{
-					const auto compiler = GetEnvironment(key);
-					environment[key] = request.options.components.cache + " " + (compiler.empty() ? fallback : compiler);
-				}
-			}
-			return environment;
 		}
 
 		std::vector<std::string> MakeCommand(const fs::path& make, const fs::path& root, const BuildOptions& options)
@@ -172,7 +113,7 @@ namespace anpcx
 			report.reasons.emplace_back("build: make decides what to rebuild from its own rules");
 			return report;
 		}
-		const auto environment = DependencyEnvironment(dependencies, request);
+		const auto environment = FlagEnvironment(dependencies, request.options);
 		const auto start = Clock::now();
 		ANPCX_TRY(code, Run({ .arguments = MakeCommand(*make, project->root, options), .environment = environment, .output = options.toolOutput }));
 		report.buildTime = Clock::now() - start;

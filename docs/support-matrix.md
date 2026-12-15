@@ -16,8 +16,8 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make |
-| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make |
+| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make, ninja-build |
+| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make, ninja-build |
 
 ## Build systems
 
@@ -27,6 +27,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Meson | partial | partial | partial | test, run, generated-project | ninja |
 | direct compilation | full | full | partial | single-file | - |
 | Make | partial | partial | partial | test, run | - |
+| Ninja build file | partial | partial | partial | test, run | ninja |
 
 ## Generators
 
@@ -78,6 +79,9 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
   `CPPFLAGS` and `LDLIBS`, which a Makefile that sets them itself overrides. `run` finds one native program in the
   project directory, or the file named by `--target`; `test` runs `make check` or `make test`. There is no build
   type, `--build-dir` or preset, and an `anpcx.toml` project gets no generated Makefile.
+- **Ninja build file** (`--system ninja-build`) works the same way for a `build.ninja` in the project directory, with
+  the step timings of the Ninja generator. A `build.ninja` that CMake or Meson wrote beside their own build file is
+  not chosen: they come first.
 - **Direct:** one C or C++ file, with a compiler from the last table. `CC` or `CXX` chooses it.
 - **ccache** needs version 4.13 or later with single-file cl builds. PDB flags and clang-cl use the native
   single-file compiler. Generated CMake projects use embedded MSVC debug information.
