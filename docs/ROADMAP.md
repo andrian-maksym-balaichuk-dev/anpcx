@@ -303,11 +303,13 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Work: Finish native x64/ARM64 host matrix, VS/SDK discovery and process cleanup, GCC/Clang/MSVC/clang-cl; verify minimum supported OS and tool versions.
   - Accept: Real platform runs with spaces/Unicode, exit status, environment, locks and interruption; no claims based on Wine alone.
   - Blocked: needs real Windows and x86-64 hosts.
+  - Evidence so far, macOS arm64 only: spaces and Unicode (tests/end_to_end/test_unicode.py), exit status, environment, locks and interruption (tests/integration).
 
 - [ ] **REL-03** (P1) — Managed toolchain lifecycle.
   - Work: Test actual LLVM, CMake and Ninja downloads, verified checksums, version pin/switch/removal and leases on each supported host.
   - Accept: Real install, use, update, remove and offline reuse; concurrent tool removal cannot break active runs.
-  - Open: only a Ninja download has been tried, on macOS arm64.
+  - Evidence, verified on macOS arm64 with real downloads: `toolchain install` of LLVM 23.1.5, CMake 4.5.1 and Ninja 1.13.2 with checksums; a project built and ran with them when no system tools were on `PATH`; switching compilers; an offline rebuild; `toolchain update`; `toolchain remove` waited for a running build. Releases without a published checksum (Ninja 1.12) are refused.
+  - Open: Linux and Windows hosts.
 
 ## M04 — Finish current integrations and zero-limits gate
 
