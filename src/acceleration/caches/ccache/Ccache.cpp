@@ -17,6 +17,7 @@ namespace anpcx
 		}
 		const auto minor = version.substr(Prefix.size());
 		int value{};
+		// NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): the end is given
 		const auto result = std::from_chars(minor.data(), std::to_address(minor.end()), value);
 		return (result.ec == std::errc{}) && (value >= MinimumMinor);
 	}

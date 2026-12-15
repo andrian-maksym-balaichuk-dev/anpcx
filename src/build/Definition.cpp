@@ -20,7 +20,7 @@ namespace anpcx
 	CheckHeaders(const BuildRequest& request, const GeneratorEntry* const generator, const std::filesystem::path& directory, Environment& environment)
 	{
 		const auto* const project = ProjectOf(request.source);
-		if (!generator || generator->descriptor.dependencyLog.empty() || !project || !project->manifest)
+		if ((generator == nullptr) || generator->descriptor.dependencyLog.empty() || (project == nullptr) || !project->manifest)
 		{
 			return {};
 		}

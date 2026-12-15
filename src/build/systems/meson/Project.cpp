@@ -211,9 +211,11 @@ namespace anpcx
 			[[nodiscard]] static std::string
 			Build(const Target& target, const std::string& variable, const Names& sources, const Parts& parts)
 			{
-				const std::string_view function{ (target.type == TargetType::Executable) ? "executable" :
-					    (target.type == TargetType::Shared)                              ? "shared_library" :
-					                                                                       "static_library" };
+				std::string_view function{ (target.type == TargetType::Shared) ? "shared_library" : "static_library" };
+				if (target.type == TargetType::Executable)
+				{
+					function = "executable";
+				}
 				auto text = variable + " = " + std::string{ function } + "(" + Quote(target.name) + ", files(" + Quoted(sources) +
 				    "), include_directories: include_directories(" + Quoted(parts.include) + "), c_args: " + Quoted(parts.compile) +
 				    ", cpp_args: " + Quoted(parts.compile) + ", link_args: " + Quoted(parts.link) +
@@ -274,7 +276,7 @@ namespace anpcx
 			ANPCX_TRY(targets, (Writer{ project.root, manifest }.Write()));
 			text += targets;
 		}
-		const auto destination = project.state / directory;
+		auto destination = project.state / directory;
 		ANPCX_CHECK(WriteFile(destination / "meson.build", text));
 		return destination;
 	}

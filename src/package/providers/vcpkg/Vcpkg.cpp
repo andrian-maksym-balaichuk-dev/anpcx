@@ -497,14 +497,17 @@ namespace anpcx
 			return stamps;
 		}
 
+		// Do not guess which installation a Visual Studio auto-detection would select.
+		bool IsVisualStudioPinned()
+		{
+			return !GetEnvironment("VCPKG_VISUAL_STUDIO_PATH").empty() && !GetEnvironment("VCToolsInstallDir").empty() &&
+			    !GetEnvironment("WindowsSDKVersion").empty() && !GetEnvironment("WindowsSdkDir").empty();
+		}
+
 		// Whether InputKey sees everything that can change what vcpkg installs.
 		bool IsTracked(const Setup& tool)
 		{
-			// Do not guess which installation a Visual Studio auto-detection would select.
-			const auto pinned = !GetEnvironment("VCPKG_VISUAL_STUDIO_PATH").empty() &&
-			    !GetEnvironment("VCToolsInstallDir").empty() && !GetEnvironment("WindowsSDKVersion").empty() &&
-			    !GetEnvironment("WindowsSdkDir").empty();
-			return ((CurrentHost() != HostOS::Windows) || pinned) && (tool.overlays.empty() || tool.overlayStamp) &&
+			return ((CurrentHost() != HostOS::Windows) || IsVisualStudioPinned()) && (tool.overlays.empty() || tool.overlayStamp) &&
 			    tool.arguments.empty() && !tool.environment.contains("VCPKG_OVERLAY_PORTS") &&
 			    !tool.environment.contains("VCPKG_OVERLAY_TRIPLETS") && GetEnvironment("VCPKG_OVERLAY_PORTS").empty() &&
 			    GetEnvironment("VCPKG_OVERLAY_TRIPLETS").empty();
@@ -780,7 +783,7 @@ namespace anpcx
 			const auto root = installed / tool.triplet;
 			const auto headers = directory / "pkgconfig";
 			ANPCX_CHECK(WriteHeaderModules(request, tool, installed, headers));
-			const auto file = directory / "anpcx-vcpkg.ini";
+			auto file = directory / "anpcx-vcpkg.ini";
 			// The key is there so that other dependencies make Meson configure again.
 			ANPCX_CHECK(WriteFile(
 			    file,
@@ -907,6 +910,38 @@ namespace anpcx
 			return targets;
 		}
 
+		// Installs, finds what a build needs of it and records that under `key`.
+		Result<> Reinstall(
+		    const PrepareRequest& request, const Setup& tool, const fs::path& directory, const std::string& manifest,
+		    const std::string& key, Installed& installed)
+		{
+			const auto record = directory / "anpcx-deps.json";
+			const auto status = installed.directory / "vcpkg/status";
+			// Its presence says that the last install finished.
+			std::error_code error;
+			fs::remove(record, error);
+			ANPCX_CHECK(WriteFile(directory / "vcpkg.json", manifest));
+			ANPCX_CHECK(Install(tool, directory, installed.directory, request.network));
+			if (KindOf(request.integration) == IntegrationKind::Toolchain)
+			{
+				ANPCX_TRY(targets, FindTargets(request, tool, directory, installed.directory));
+				installed.targets = std::move(targets);
+			}
+			else if (KindOf(request.integration) == IntegrationKind::CompilerFlags)
+			{
+				ANPCX_TRY(flags, ReadFlags(request, tool, installed.directory));
+				installed.flags = std::move(flags);
+			}
+			installed.status = EnvironmentStatus::Installed;
+			const Json description{ { "key", key },
+				                    { "status", FileStamp(status) },
+				                    { "targets", ToJson(installed.targets) },
+				                    { "compile", installed.flags.compile },
+				                    { "link", installed.flags.link } };
+			ANPCX_CHECK(WriteFile(record, description.dump()));
+			return {};
+		}
+
 		Result<Installed> InstallDeclared(const PrepareRequest& request, const Setup& tool)
 		{
 			const auto& packages = std::get<DeclaredRequirements>(request.source).packages;
@@ -931,28 +966,7 @@ namespace anpcx
 			}
 			else
 			{
-				// Its presence says that the last install finished.
-				std::error_code error;
-				fs::remove(record, error);
-				ANPCX_CHECK(WriteFile(directory / "vcpkg.json", text));
-				ANPCX_CHECK(Install(tool, directory, installed.directory, request.network));
-				if (kind == IntegrationKind::Toolchain)
-				{
-					ANPCX_TRY(targets, FindTargets(request, tool, directory, installed.directory));
-					installed.targets = std::move(targets);
-				}
-				else if (kind == IntegrationKind::CompilerFlags)
-				{
-					ANPCX_TRY(flags, ReadFlags(request, tool, installed.directory));
-					installed.flags = std::move(flags);
-				}
-				installed.status = EnvironmentStatus::Installed;
-				const Json description{ { "key", key },
-					                    { "status", FileStamp(status) },
-					                    { "targets", ToJson(installed.targets) },
-					                    { "compile", installed.flags.compile },
-					                    { "link", installed.flags.link } };
-				ANPCX_CHECK(WriteFile(record, description.dump()));
+				ANPCX_CHECK(Reinstall(request, tool, directory, text, key, installed));
 			}
 			if (kind == IntegrationKind::MachineFile)
 			{
@@ -1170,19 +1184,25 @@ namespace anpcx
 			return Fail("invalid interrupted vcpkg update in " + Journal(manifest).string());
 		}
 
-		// `x-update-baseline` rewrites what it is given, so it works on copies, and only the pins come back.
-		Result<> UpdateBaselines(const Setup& tool, const fs::path& manifest, const fs::path& stage)
+		struct Authored
 		{
-			struct Authored
-			{
-				fs::path file;
-				std::string text;
-				Json before;
-			};
+			fs::path file;
+			std::string text;
+			Json before;
+		};
+
+		struct StagedPins
+		{
+			std::vector<Authored> authored;
+			bool hasDefaultRegistry{ true };
+		};
+
+		// Copies the manifest and configuration to where `x-update-baseline` may rewrite them.
+		Result<StagedPins> StagePins(const fs::path& manifest, const fs::path& stage)
+		{
 			std::error_code error;
 			fs::remove_all(stage, error);
-			std::vector<Authored> authored;
-			auto hasDefaultRegistry = true;
+			StagedPins pins;
 			for (const auto& file : { manifest, manifest.parent_path() / "vcpkg-configuration.json" })
 			{
 				const auto text = ReadFile(file);
@@ -1195,13 +1215,21 @@ namespace anpcx
 				{
 					return Fail(file.string() + " is not a JSON object");
 				}
-				hasDefaultRegistry = hasDefaultRegistry && !DisablesDefaultRegistry(before) &&
+				pins.hasDefaultRegistry = pins.hasDefaultRegistry && !DisablesDefaultRegistry(before) &&
 				    !DisablesDefaultRegistry(before.value("vcpkg-configuration", Json{})) &&
 				    !DisablesDefaultRegistry(before.value("configuration", Json{}));
 				auto staged = Staged(before, manifest.parent_path());
 				ANPCX_CHECK(WriteFile(stage / file.filename(), (staged == before) ? *text : staged.dump(2)));
-				authored.push_back({ .file = file, .text = *text, .before = std::move(staged) });
+				pins.authored.push_back({ .file = file, .text = *text, .before = std::move(staged) });
 			}
+			return pins;
+		}
+
+		// `x-update-baseline` rewrites what it is given, so it works on copies, and only the pins come back.
+		Result<> UpdateBaselines(const Setup& tool, const fs::path& manifest, const fs::path& stage)
+		{
+			ANPCX_TRY(staged, StagePins(manifest, stage));
+			const auto& [authored, hasDefaultRegistry] = staged;
 			ANPCX_CHECK(Execute(
 			    tool,
 			    { tool.program.string(), "x-update-baseline", "--add-initial-baseline",

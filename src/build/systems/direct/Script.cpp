@@ -136,7 +136,7 @@ namespace anpcx
 			const auto pdb = [](const std::string& flag) {
 				return (flag == "-Zi") || (flag == "/Zi") || (flag == "/ZI") || (flag == "-ZI");
 			};
-			if (!cache.entry->supportsCl || compiler.areHeadersOnStdout || std::ranges::any_of(flags, pdb))
+			if ((cache.entry->supportsCl == nullptr) || compiler.areHeadersOnStdout || std::ranges::any_of(flags, pdb))
 			{
 				return false;
 			}
@@ -317,7 +317,7 @@ namespace anpcx
 			auto identity = "anpcx object 1" + request.compiler.stamp;
 			for (const auto& argument : compiler.compile(compile)) { identity += '\0' + argument; }
 			const auto name = "obj-" + Sha256(identity).substr(0, IdentityLength);
-			const auto object = directory / (name + std::string{ ObjectSuffix });
+			auto object = directory / (name + std::string{ ObjectSuffix });
 			const auto record = directory / (name + ".json");
 			std::error_code error;
 			if (fs::is_regular_file(object, error) && AreInputsUnchanged(ReadFile(record).value_or("")))

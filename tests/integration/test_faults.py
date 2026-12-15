@@ -28,13 +28,13 @@ def leftovers(directory):
 def test_a_full_disk_leaves_the_project_file_as_it_was(executable, environment, ok, tmp_path):
     ok("init", "app")
     project = tmp_path / "app"
-    ok("add", "fmt", cwd=project)
+    ok("add", "fmt", "--no-sync", cwd=project)
     before = (project / "anpcx.toml").read_text()
-    result = limited(executable, environment, ["add", "zlib"], project, 8)
+    result = limited(executable, environment, ["add", "zlib", "--no-sync"], project, 8)
     assert result.returncode != 0 and "anpcx: error:" in result.stderr, result.stderr
     assert (project / "anpcx.toml").read_text() == before
     assert not leftovers(project)
-    ok("add", "zlib", cwd=project)
+    ok("add", "zlib", "--no-sync", cwd=project)
 
 
 @pytest.mark.parametrize("size", [0, 64, 4096])
@@ -54,7 +54,7 @@ def test_missing_permissions_fail_and_change_nothing(anpcx, ok, tmp_path):
     before = (project / "anpcx.toml").read_text()
     project.chmod(0o555)
     try:
-        result = anpcx("add", "fmt", cwd=project)
+        result = anpcx("add", "fmt", "--no-sync", cwd=project)
         assert result.returncode != 0 and "anpcx: error:" in result.stderr, result.stderr
     finally:
         project.chmod(0o755)

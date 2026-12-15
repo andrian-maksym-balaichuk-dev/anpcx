@@ -201,6 +201,31 @@ namespace anpcx
 			}
 		}
 
+		std::string TestAndInstallCommands(const Manifest& manifest)
+		{
+			std::string settings;
+			// Only with a test, so that other projects generate what they did before.
+			if (std::ranges::any_of(manifest.targets, &Target::isTest))
+			{
+				settings += "enable_testing()\n";
+				for (const auto& target : manifest.targets)
+				{
+					if (target.isTest)
+					{
+						settings += "add_test(NAME " + Quote(target.name) + " COMMAND " + Quote(target.name) + ")\n";
+					}
+				}
+			}
+			for (const auto& target : manifest.targets)
+			{
+				if ((target.type != TargetType::Object) && (target.type != TargetType::Interface))
+				{
+					settings += "install(TARGETS " + Quote(target.name) + ")\n";
+				}
+			}
+			return settings;
+		}
+
 		// Every target is declared before any is linked, so that they may be written in any order.
 		Result<std::string>
 		TargetCommands(const fs::path& root, const Manifest& manifest, const std::vector<DependencyTarget>& dependencies)
@@ -234,26 +259,7 @@ namespace anpcx
 					settings += commands;
 				}
 			}
-			// Only with a test, so that other projects generate what they did before.
-			if (std::ranges::any_of(manifest.targets, &Target::isTest))
-			{
-				settings += "enable_testing()\n";
-				for (const auto& target : manifest.targets)
-				{
-					if (target.isTest)
-					{
-						settings += "add_test(NAME " + Quote(target.name) + " COMMAND " + Quote(target.name) + ")\n";
-					}
-				}
-			}
-			for (const auto& target : manifest.targets)
-			{
-				if ((target.type != TargetType::Object) && (target.type != TargetType::Interface))
-				{
-					settings += "install(TARGETS " + Quote(target.name) + ")\n";
-				}
-			}
-			return declarations + settings;
+			return declarations + settings + TestAndInstallCommands(manifest);
 		}
 	}
 

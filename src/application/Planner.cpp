@@ -263,7 +263,7 @@ namespace anpcx
 					selection.program = std::move(*program);
 				}
 			}
-			if (!options.components.cache.empty() && !selection.entry)
+			if (!options.components.cache.empty() && (selection.entry == nullptr))
 			{
 				return Fail(
 				    isAllowed ? "compiler cache is unknown or not installed: " + options.components.cache :
@@ -1050,6 +1050,48 @@ namespace anpcx
 		return std::move(plan);
 	}
 
+	namespace
+	{
+		// Who installs what a single file asks for: the one named, else the first that serves it, or nobody.
+		Result<const ProviderEntry*> SelectFileProvider(
+		    const Components& components, const SystemEntry& system, const SingleFile& source, const Manifest& metadata,
+		    const BuildOptions& options)
+		{
+			const auto isUsable = [&](const ProviderEntry& entry) {
+				return entry.descriptor.traits.Has(ProviderTrait::Requirements) &&
+				    entry.descriptor.produces.Has(system.descriptor.consumes);
+			};
+			const ProviderEntry* provider = nullptr;
+			const auto& id = options.components.provider.empty() ? metadata.provider : options.components.provider;
+			if (!id.empty() && (id != NoProvider))
+			{
+				ANPCX_TRY(named, Named(components, id));
+				if (!isUsable(*named))
+				{
+					return Fail(
+					    { .message = std::string{ named->descriptor.name } + " does not serve single files",
+					      .kind = ErrorKind::NotImplemented,
+					      .code = "incompatible-components" });
+				}
+				provider = named;
+			}
+			else if (id == NoProvider)
+			{
+				ANPCX_CHECK(CheckDelegatedPolicies(options.policies));
+			}
+			else if (const auto first = std::ranges::find_if(components.providers, isUsable); first != components.providers.end())
+			{
+				provider = &*first;
+			}
+			// Without packages the provider is not asked, so only a named one is held to the policies.
+			if ((provider != nullptr) && (!source.packages.empty() || !metadata.dependencies.empty() || !id.empty()))
+			{
+				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
+			}
+			return provider;
+		}
+	}
+
 	Result<BuildPlan> MakeFilePlan(const Components& components, SingleFile source, const BuildOptions& options)
 	{
 		const auto found =
@@ -1058,42 +1100,9 @@ namespace anpcx
 		{
 			return Fail("single files cannot be built", ErrorKind::NotImplemented);
 		}
-		const auto isUsable = [&](const ProviderEntry& entry) {
-			return entry.descriptor.traits.Has(ProviderTrait::Requirements) &&
-			    entry.descriptor.produces.Has(found->descriptor.consumes);
-		};
 		ANPCX_TRY(metadata, ReadSource(source));
 		ANPCX_CHECK(CheckProviderTables(components, metadata));
-		const ProviderEntry* provider = nullptr;
-		const auto& id = options.components.provider.empty() ? metadata.provider : options.components.provider;
-		if (!id.empty() && (id != NoProvider))
-		{
-			ANPCX_TRY(named, Named(components, id));
-			if (!isUsable(*named))
-			{
-				return Fail(
-				    { .message = std::string{ named->descriptor.name } + " does not serve single files",
-				      .kind = ErrorKind::NotImplemented,
-				      .code = "incompatible-components" });
-			}
-			provider = named;
-		}
-		else if (id == NoProvider)
-		{
-			ANPCX_CHECK(CheckDelegatedPolicies(options.policies));
-		}
-		else if (const auto first = std::ranges::find_if(components.providers, isUsable); first != components.providers.end())
-		{
-			provider = &*first;
-		}
-		if (provider != nullptr)
-		{
-			// Without packages the provider is not asked, so only a named one is held to the policies.
-			if (!source.packages.empty() || !metadata.dependencies.empty() || !id.empty())
-			{
-				ANPCX_CHECK(CheckPolicies(*provider, options.policies));
-			}
-		}
+		ANPCX_TRY(provider, SelectFileProvider(components, *found, source, metadata, options));
 		// One C++ source makes it a C++ program, linked by the C++ driver.
 		const auto isCxx = [](const fs::path& file) { return file.extension() != ".c"; };
 		const auto other = std::ranges::find_if(source.others, isCxx);

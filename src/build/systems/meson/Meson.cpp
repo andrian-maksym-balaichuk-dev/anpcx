@@ -212,6 +212,33 @@ namespace anpcx
 		return needs;
 	}
 
+	namespace
+	{
+		fs::path BuildDirectory(const Project& project, const BuildOptions& options)
+		{
+			if (!options.buildDirectory.empty())
+			{
+				return fs::absolute(options.buildDirectory);
+			}
+			const std::string type{ ToString(options.configuration.buildType) };
+			return project.state / "build" / ("meson-" + (type.empty() ? std::string{ "default" } : type) + options.environment);
+		}
+
+		// Meson picks up the compiler cache by itself, so one that is switched off is told so.
+		Environment CacheEnvironment(const BuildRequest& request)
+		{
+			Environment environment;
+			for (const auto& cache : request.caches)
+			{
+				if ((request.cache.policy == CachePolicy::Disabled) && !cache.disableVariable.empty())
+				{
+					environment[std::string{ cache.disableVariable }] = "1";
+				}
+			}
+			return environment;
+		}
+	}
+
 	Result<BuildResult> MesonSystem::Build(const BuildRequest& request)
 	{
 		const auto* const source = ProjectOf(request.source);
@@ -227,10 +254,7 @@ namespace anpcx
 		{
 			return Fail("a Meson project needs meson and ninja on PATH");
 		}
-		const std::string type{ ToString(options.configuration.buildType) };
-		BuildResult report{ .buildDirectory = options.buildDirectory.empty() ? project.state / "build" /
-			                        ("meson-" + (type.empty() ? std::string{ "default" } : type) + options.environment) :
-			                                                                   fs::absolute(options.buildDirectory) };
+		BuildResult report{ .buildDirectory = BuildDirectory(project, options) };
 
 		report.isUserConfigured = !options.buildDirectory.empty() && fs::exists(report.buildDirectory / "build.ninja") &&
 		    !fs::exists(report.buildDirectory / "anpcx-configure.stamp");
@@ -256,15 +280,7 @@ namespace anpcx
 		}
 		ANPCX_CHECK(Setup(sources, options, *meson, machine, report));
 
-		// Meson picks up the compiler cache by itself.
-		Environment environment;
-		for (const auto& cache : request.caches)
-		{
-			if ((request.cache.policy == CachePolicy::Disabled) && !cache.disableVariable.empty())
-			{
-				environment[std::string{ cache.disableVariable }] = "1";
-			}
-		}
+		auto environment = CacheEnvironment(request);
 		ANPCX_CHECK(CheckHeaders(request, planned->entry, report.buildDirectory, environment));
 		const auto& ninja = *planned->entry;
 		// Ninja knows a program by its file name, which on Windows has a suffix.

@@ -89,7 +89,7 @@ namespace anpcx
 	{
 		std::filesystem::path file;
 		std::vector<std::string> packages; /**< from `--with` */
-		std::vector<std::filesystem::path> others{}; /**< the other sources of the same program */
+		std::vector<std::filesystem::path> others; /**< the other sources of the same program */
 		// The rest is filled when the build is planned, so that the plan and the build see one and the same source.
 		std::string content;
 		std::filesystem::file_time_type readAt;

@@ -100,22 +100,23 @@ namespace anpcx
 				{
 					return Fail(section + ".env must be a table");
 				}
-				for (auto& [name, value] : variables.items())
+				for (auto it = variables.begin(); it != variables.end(); ++it)
 				{
+					const auto& name = it.key();
 					if (name.empty() || name.contains('='))
 					{
 						return Fail(section + ".env has an invalid variable name");
 					}
-					if (value.is_string())
+					if (it->is_string())
 					{
 						continue;
 					}
-					auto resolved = ReferencedValue(value, root);
+					auto resolved = ReferencedValue(*it, root);
 					if (!resolved)
 					{
-						return Fail(section + ".env." + name + " needs a string, a readable single-line file or a from-env reference");
+						return Fail(std::format("{}.env.{} needs a string, a readable single-line file or a from-env reference", section, name));
 					}
-					value = std::move(*resolved);
+					*it = std::move(*resolved);
 				}
 			}
 		}

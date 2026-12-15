@@ -274,7 +274,7 @@ namespace anpcx
 
 	Result<fs::path> Rollback(const fs::path& executable, const bool isVersioned)
 	{
-		const auto stable = isVersioned ? StableProgram(executable) : executable;
+		auto stable = isVersioned ? StableProgram(executable) : executable;
 		const auto previous = isVersioned ? Beside(stable, VersionsSuffix) / "previous" : Beside(stable, ".previous");
 		std::error_code error;
 		if (!fs::is_regular_file(previous, error))

@@ -63,20 +63,21 @@ namespace anpcx
 			return values;
 		}
 
+		bool HidesProbe(const std::string_view text)
+		{
+			return std::ranges::any_of(SplitLines(text), [](const std::string_view line) {
+				return line.contains("__has_include") && (line.contains("define") || line.ends_with('\\'));
+			});
+		}
+
 		// Adds the names a file asks `__has_include` about. Wrappers such as FMT_HAS_INCLUDE are read as well.
 		// False when one of the project's own probes takes its name from a macro, so it cannot be followed.
 		bool AppendProbes(Words& probes, const std::string_view text, const bool isOwn)
 		{
 			// Aliases and line splices can hide the name of a probe from a textual scan.
-			if (isOwn)
+			if (isOwn && HidesProbe(text))
 			{
-				for (const auto line : SplitLines(text))
-				{
-					if (line.contains("__has_include") && (line.contains("define") || line.ends_with('\\')))
-					{
-						return false;
-					}
-				}
+				return false;
 			}
 			for (std::size_t at{ 0 }; (at = text.find('(', at)) != std::string_view::npos; ++at)
 			{
@@ -150,6 +151,42 @@ namespace anpcx
 			}
 		}
 
+		// Splits what cl reads from CL and _CL_. False when its quoting cannot be followed.
+		bool AppendClWords(Words& flags, const std::string_view value)
+		{
+			std::string word;
+			auto quoted = false;
+			for (const auto c : value)
+			{
+				if (c == '"')
+				{
+					if (word.ends_with('\\'))
+					{
+						return false;
+					}
+					quoted = !quoted;
+				}
+				else if (!quoted && ((c == ' ') || (c == '\t')))
+				{
+					if (!word.empty())
+					{
+						flags.push_back(word);
+						word.clear();
+					}
+				}
+				else
+				{
+					word += c;
+				}
+			}
+			if (quoted)
+			{
+				return false;
+			}
+			flags.push_back(std::move(word));
+			return true;
+		}
+
 		// Where an include may be looked up before the place it was found in.
 		std::optional<Words> IncludeDirectories(const BinaryInputs& inputs)
 		{
@@ -161,36 +198,10 @@ namespace anpcx
 			{
 				for (const auto* const variable : { "CL", "_CL_" })
 				{
-					std::string word;
-					auto quoted = false;
-					for (const auto c : GetEnvironment(variable))
-					{
-						if (c == '"')
-						{
-							if (word.ends_with('\\'))
-							{
-								return std::nullopt;
-							}
-							quoted = !quoted;
-						}
-						else if (!quoted && ((c == ' ') || (c == '\t')))
-						{
-							if (!word.empty())
-							{
-								flags.push_back(word);
-								word.clear();
-							}
-						}
-						else
-						{
-							word += c;
-						}
-					}
-					if (quoted)
+					if (!AppendClWords(flags, GetEnvironment(variable)))
 					{
 						return std::nullopt;
 					}
-					flags.push_back(std::move(word));
 				}
 				Words included;
 				AppendPathList(included, "INCLUDE");

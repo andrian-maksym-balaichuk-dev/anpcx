@@ -380,45 +380,37 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
-		Result<int> Cache(const Options& options, CliCommand /*command*/)
+		Result<int> CacheStatsDocument()
 		{
-			const auto operands = Operands(options);
-			if (operands == std::vector<std::string>{ "stats" })
+			Json totals = Json::object();
+			for (const auto& cache : DefaultComponents().caches)
 			{
-				if (options.format == OutputFormat::Json)
+				const auto program = Which(cache.descriptor.executables.front());
+				if (!program || cache.jsonArguments.empty())
 				{
-					Json totals = Json::object();
-					for (const auto& cache : DefaultComponents().caches)
-					{
-						const auto program = Which(cache.descriptor.executables.front());
-						if (!program || cache.jsonArguments.empty())
-						{
-							continue;
-						}
-						std::vector<std::string> arguments{ program->string() };
-						arguments.insert(arguments.end(), cache.jsonArguments.begin(), cache.jsonArguments.end());
-						std::string output;
-						ANPCX_TRY(code, Run({ .arguments = arguments, .capture = &output }));
-						auto data = Json::parse(output, nullptr, false);
-						if ((code != 0) || !data.is_object())
-						{
-							return Fail(program->string() + " did not report JSON statistics");
-						}
-						if (!cache.countersKey.empty() && !data.contains(cache.countersKey))
-						{
-							return Fail(program->string() + " did not report cache counters");
-						}
-						totals[cache.descriptor.id.value] = cache.countersKey.empty() ? data : data.at(cache.countersKey);
-					}
-					std::println("{}", Document({ { "cache", CacheRoot().string() }, { "bytes", CacheBytes() }, { "tools", totals } }));
-					return 0;
+					continue;
 				}
-				return CacheStats();
+				std::vector<std::string> arguments{ program->string() };
+				arguments.insert(arguments.end(), cache.jsonArguments.begin(), cache.jsonArguments.end());
+				std::string output;
+				ANPCX_TRY(code, Run({ .arguments = arguments, .capture = &output }));
+				auto data = Json::parse(output, nullptr, false);
+				if ((code != 0) || !data.is_object())
+				{
+					return Fail(program->string() + " did not report JSON statistics");
+				}
+				if (!cache.countersKey.empty() && !data.contains(cache.countersKey))
+				{
+					return Fail(program->string() + " did not report cache counters");
+				}
+				totals[cache.descriptor.id.value] = cache.countersKey.empty() ? data : data.at(cache.countersKey);
 			}
-			if (operands != std::vector<std::string>{ "clean" })
-			{
-				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
-			}
+			std::println("{}", Document({ { "cache", CacheRoot().string() }, { "bytes", CacheBytes() }, { "tools", totals } }));
+			return 0;
+		}
+
+		Result<int> CleanCache(const Options& options)
+		{
 			const auto isJson = options.format == OutputFormat::Json;
 			if (options.isDryRun)
 			{
@@ -453,6 +445,24 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			std::println("cleared {} (the caches of the tools themselves are left to them)", CacheRoot().string());
 			return 0;
+		}
+
+		Result<int> Cache(const Options& options, CliCommand /*command*/)
+		{
+			const auto operands = Operands(options);
+			if (operands == std::vector<std::string>{ "stats" })
+			{
+				if (options.format == OutputFormat::Json)
+				{
+					return CacheStatsDocument();
+				}
+				return CacheStats();
+			}
+			if (operands != std::vector<std::string>{ "clean" })
+			{
+				return Fail("usage: anpcx cache stats|clean", ErrorKind::Usage);
+			}
+			return CleanCache(options);
 		}
 
 		// Found once: the toolchain selection has often asked already.
@@ -838,6 +848,31 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		// Refused before anything is installed or built.
+		Result<> CheckSystemServes(const SystemEntry& system, const CliCommand command, const Options& options)
+		{
+			if ((command == CliCommand::Test) && (system.test == nullptr))
+			{
+				return Fail(std::string{ system.descriptor.name } + " tests are not implemented", ErrorKind::NotImplemented);
+			}
+			if (command == CliCommand::Install)
+			{
+				if (options.prefix.empty())
+				{
+					return Fail("usage: anpcx install --prefix <dir>", ErrorKind::Usage);
+				}
+				if (system.install == nullptr)
+				{
+					return Fail("`anpcx install` is not implemented for " + std::string{ system.descriptor.name } + " projects", ErrorKind::NotImplemented);
+				}
+			}
+			if ((command == CliCommand::Run) && (system.findExecutable == nullptr))
+			{
+				return Fail("`anpcx run` is not implemented for " + std::string{ system.descriptor.name } + " projects", ErrorKind::NotImplemented);
+			}
+			return {};
+		}
+
 		Result<int> BuildProject(const Options& options, const CliCommand command)
 		{
 			if ((command == CliCommand::Profile) && (Operands(options) != std::vector<std::string>{ "build" }))
@@ -854,26 +889,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			}
 			const auto& components = DefaultComponents();
 			ANPCX_TRY(plan, MakePlan(components, project, options.build));
-			const auto& system = plan.system->descriptor;
-			if ((command == CliCommand::Test) && (plan.system->test == nullptr))
-			{
-				return Fail(std::string{ system.name } + " tests are not implemented", ErrorKind::NotImplemented);
-			}
-			if (command == CliCommand::Install)
-			{
-				if (options.prefix.empty())
-				{
-					return Fail("usage: anpcx install --prefix <dir>", ErrorKind::Usage);
-				}
-				if (plan.system->install == nullptr)
-				{
-					return Fail("`anpcx install` is not implemented for " + std::string{ system.name } + " projects", ErrorKind::NotImplemented);
-				}
-			}
-			if ((command == CliCommand::Run) && (plan.system->findExecutable == nullptr))
-			{
-				return Fail("`anpcx run` is not implemented for " + std::string{ system.name } + " projects", ErrorKind::NotImplemented);
-			}
+			ANPCX_CHECK(CheckSystemServes(*plan.system, command, options));
 			PrintNotes(plan.notes);
 			ANPCX_TRY(report, Execute(components, plan));
 			PrintNotes(report.notes);
@@ -1131,6 +1147,28 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return {};
 		}
 
+		// Options that exactly one command takes.
+		Result<> CheckCommandOptions(const Options& options, const std::string& name)
+		{
+			if (!options.build.triple.empty() && ((name != "run") || (options.words.size() < 2)))
+			{
+				return Fail("--target-triple applies to `anpcx run <file>`", ErrorKind::Usage);
+			}
+			if (!options.prefix.empty() && (name != "install"))
+			{
+				return Fail("--prefix only applies to `anpcx install`", ErrorKind::Usage);
+			}
+			if (options.isWaiting && ((name != "cache") || (options.words.size() != 2) || (options.words.back() != "clean")))
+			{
+				return Fail("--wait only applies to `anpcx cache clean`", ErrorKind::Usage);
+			}
+			if (options.isEverything && (name != "clean"))
+			{
+				return Fail("--all only applies to `anpcx clean`", ErrorKind::Usage);
+			}
+			return {};
+		}
+
 		// An option of one command must not be silently ignored by another.
 		Result<> CheckOptionOwners(const Options& options, const std::string& name)
 		{
@@ -1157,22 +1195,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail("--mode applies to commands on a project", ErrorKind::Usage);
 			}
 			ANPCX_CHECK(CheckOutputOptions(options, name));
-			if (!options.build.triple.empty() && ((name != "run") || (options.words.size() < 2)))
-			{
-				return Fail("--target-triple applies to `anpcx run <file>`", ErrorKind::Usage);
-			}
-			if (!options.prefix.empty() && (name != "install"))
-			{
-				return Fail("--prefix only applies to `anpcx install`", ErrorKind::Usage);
-			}
-			if (options.isWaiting && ((name != "cache") || (options.words.size() != 2) || (options.words.back() != "clean")))
-			{
-				return Fail("--wait only applies to `anpcx cache clean`", ErrorKind::Usage);
-			}
-			if (options.isEverything && (name != "clean"))
-			{
-				return Fail("--all only applies to `anpcx clean`", ErrorKind::Usage);
-			}
+			ANPCX_CHECK(CheckCommandOptions(options, name));
 			if ((hasBenchOption && (name != "bench")) || (options.isBuildWanted && (name != "optimize")) ||
 			    (options.isGlobal && (name != "toolchain")))
 			{

@@ -208,6 +208,7 @@ TEST_F(Releases, GivenASignedReleaseWhenUpdatedThenItReplacesAndCanBeRolledBack)
 	EXPECT_TRUE(content().contains("0.1.0"));
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
 TEST_F(Releases, GivenAVersionedInstallationWhenUpdatedThenTheProgramStaysAndVersionsSwitch)
 {
 	// Given

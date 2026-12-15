@@ -316,15 +316,9 @@ namespace anpcx
 			arguments.insert(arguments.end(), own.begin(), own.end());
 		}
 
-		// The compiler a build with no explicit profile uses must be the one Conan's default profile names, or the
-		// packages are of another ABI. Nothing is compared when either cannot be told.
-		Result<> CheckCompiler(const Job& request, const fs::path& conan)
+		// CMAKE_CXX_COMPILER as given, else CXX, else what the system calls its compiler.
+		std::string CompilerName(const ToolchainRequest* const toolchain)
 		{
-			const auto* const toolchain = std::get_if<ToolchainRequest>(&request.integration);
-			if (request.settings.contains("profile-host") || ((toolchain != nullptr) && !toolchain->user.empty()))
-			{
-				return {};
-			}
 			auto name = GetEnvironment("CXX");
 			if (toolchain != nullptr)
 			{
@@ -336,16 +330,21 @@ namespace anpcx
 					}
 				}
 			}
-			const auto compiler = Which(name.empty() ? ((CurrentHost() == HostOS::Windows) ? "cl" : "c++") : name);
-			if (!compiler)
+			if (!name.empty())
 			{
-				return {};
+				return name;
 			}
-			auto macros = CompilerMacros(*compiler, Language::Cxx);
+			return (CurrentHost() == HostOS::Windows) ? "cl" : "c++";
+		}
+
+		// With a GNU driver, the standard library CXXFLAGS asks for is the one to compare.
+		auto MacrosOf(const fs::path& compiler)
+		{
+			auto macros = CompilerMacros(compiler, Language::Cxx);
 			if (macros && (macros->driver == CompilerDriver::Gnu))
 			{
 				std::string withLibrary;
-				std::vector<std::string> probe{ compiler->string(), "-dM", "-E", "-x", "c++", "-include", "cstddef" };
+				std::vector<std::string> probe{ compiler.string(), "-dM", "-E", "-x", "c++", "-include", "cstddef" };
 				std::istringstream flags{ GetEnvironment("CXXFLAGS") };
 				for (std::string flag; flags >> flag;)
 				{
@@ -361,6 +360,54 @@ namespace anpcx
 					macros->macros = std::move(withLibrary);
 				}
 			}
+			return macros;
+		}
+
+		Result<> CheckRuntime(const Job& request, const bool isCl, const Json& settings)
+		{
+			const auto* const toolchain = std::get_if<ToolchainRequest>(&request.integration);
+			if (!isCl || !settings.contains("compiler.runtime"))
+			{
+				return {};
+			}
+			auto runtime = std::string{ "dynamic" };
+			auto debug = request.buildType == BuildType::Debug;
+			if (toolchain != nullptr)
+			{
+				for (const std::string_view definition : toolchain->definitions)
+				{
+					if (definition.starts_with("CMAKE_MSVC_RUNTIME_LIBRARY=") && !definition.contains("$<"))
+					{
+						runtime = definition.ends_with("DLL") ? "dynamic" : "static";
+						debug = definition.contains("Debug");
+					}
+				}
+			}
+			const auto* const type = debug ? "Debug" : "Release";
+			if ((settings.value("compiler.runtime", "") != runtime) ||
+			    (settings.value("compiler.runtime_type", std::string{ type }) != type))
+			{
+				return Fail("MSVC runtime differs from Conan's default profile; name a matching profile-host in [providers.conan]", ErrorKind::Failed);
+			}
+		
+			return {};
+		}
+
+		// The compiler a build with no explicit profile uses must be the one Conan's default profile names, or the
+		// packages are of another ABI. Nothing is compared when either cannot be told.
+		Result<> CheckCompiler(const Job& request, const fs::path& conan)
+		{
+			const auto* const toolchain = std::get_if<ToolchainRequest>(&request.integration);
+			if (request.settings.contains("profile-host") || ((toolchain != nullptr) && !toolchain->user.empty()))
+			{
+				return {};
+			}
+			const auto compiler = Which(CompilerName(toolchain));
+			if (!compiler)
+			{
+				return {};
+			}
+			const auto macros = MacrosOf(*compiler);
 			if (!macros)
 			{
 				return {};
@@ -377,28 +424,7 @@ namespace anpcx
 				return {};
 			}
 			const auto settings = shown.value("host", Json::object()).value("settings", Json::object());
-			if ((macros->driver == CompilerDriver::Cl) && settings.contains("compiler.runtime"))
-			{
-				auto runtime = std::string{ "dynamic" };
-				auto debug = request.buildType == BuildType::Debug;
-				if (toolchain)
-				{
-					for (const std::string_view definition : toolchain->definitions)
-					{
-						if (definition.starts_with("CMAKE_MSVC_RUNTIME_LIBRARY=") && !definition.contains("$<"))
-						{
-							runtime = definition.ends_with("DLL") ? "dynamic" : "static";
-							debug = definition.contains("Debug");
-						}
-					}
-				}
-				const auto type = debug ? "Debug" : "Release";
-				if ((settings.value("compiler.runtime", "") != runtime) ||
-				    (settings.value("compiler.runtime_type", std::string{ type }) != type))
-				{
-					return Fail("MSVC runtime differs from Conan's default profile; name a matching profile-host in [providers.conan]", ErrorKind::Failed);
-				}
-			}
+			ANPCX_CHECK(CheckRuntime(request, macros->driver == CompilerDriver::Cl, settings));
 			const auto difference = CompilerDifference(
 			    macros->macros, settings.value("compiler", ""), settings.value("compiler.version", ""),
 			    settings.value("arch", ""), settings.value("compiler.libcxx", ""), settings.value("os", ""));
@@ -436,6 +462,72 @@ namespace anpcx
 				contents += '\0';
 			}
 			return contents;
+		}
+
+		void Add(std::string& key, const std::string_view part)
+		{
+			key += part;
+			key += '\0';
+		}
+
+		// The profiles and what they read; empty when a template reads what was not named.
+		std::optional<std::string> ProfileInputs(const Job& request)
+		{
+			std::string key;
+			const auto host = Profile(request, "profile-host");
+			const auto build = Profile(request, "profile-build");
+			Add(key, host);
+			Add(key, build);
+			for (const auto& name : std::set<std::string>{ host, build })
+			{
+				const auto profile = ProfileText(name);
+				if (!profile ||
+				    (!request.settings.contains("profile-inputs") && (profile->contains("{{") || profile->contains("{%"))))
+				{
+					return std::nullopt;
+				}
+				Add(key, *profile);
+			}
+			for (const auto& input : SettingList(request.settings, "conan", "profile-inputs").value_or(std::vector<std::string>{}))
+			{
+				Add(key, input);
+				Add(key, input.starts_with("env:") ? GetEnvironment(input.substr(4)) : ReadFile(request.root / input).value_or(""));
+			}
+			return key;
+		}
+
+		// The compiler itself, not only its name: an upgrade in place must reinstall.
+		std::string CompilerInputs(const Job& request)
+		{
+			std::string key;
+			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
+			{
+				const auto name = GetEnvironment(variable);
+				Add(key, name);
+				if (const auto compiler = Which(name.empty() ? std::string{ fallback } : name))
+				{
+					Add(key, CompilerStamp(*compiler));
+				}
+			}
+			Add(key, GetEnvironment("CXXFLAGS"));
+			const auto* const toolchain = std::get_if<ToolchainRequest>(&request.integration);
+			if (toolchain == nullptr)
+			{
+				return key;
+			}
+			for (const auto& definition : toolchain->definitions)
+			{
+				if (definition.starts_with("CMAKE_CXX_") || definition.starts_with("CMAKE_OSX_ARCHITECTURES") ||
+				    definition.starts_with("CMAKE_MSVC_RUNTIME_LIBRARY"))
+				{
+					Add(key, definition);
+					if (definition.substr(0, definition.find_first_of(":=")) == "CMAKE_CXX_COMPILER")
+					{
+						Add(key, CompilerStamp(Which(definition.substr(definition.find('=') + 1)).value_or("")));
+					}
+				}
+			}
+			return key;
 		}
 
 		// An unknown input means Conan must run, even with a matching recipe.
@@ -476,52 +568,14 @@ namespace anpcx
 				add(ChangeStamp(home / file));
 			}
 			add(request.settings.dump());
-			const auto host = Profile(request, "profile-host");
-			const auto build = Profile(request, "profile-build");
-			add(host);
-			add(build);
-			for (const auto& name : std::set<std::string>{ host, build })
+			const auto profiles = ProfileInputs(request);
+			if (!profiles)
 			{
-				const auto profile = ProfileText(name);
-				if (!profile ||
-				    (!request.settings.contains("profile-inputs") && (profile->contains("{{") || profile->contains("{%"))))
-				{
-					return std::nullopt;
-				}
-				add(*profile);
+				return std::nullopt;
 			}
-			for (const auto& input : SettingList(request.settings, "conan", "profile-inputs").value_or(std::vector<std::string>{}))
-			{
-				add(input);
-				add(input.starts_with("env:") ? GetEnvironment(input.substr(4)) : ReadFile(request.root / input).value_or(""));
-			}
+			key += *profiles;
 			add(ReadTree(home / "extensions"));
-			// The compiler itself, not only its name: an upgrade in place must reinstall.
-			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
-			{
-				const auto name = GetEnvironment(variable);
-				add(name);
-				if (const auto compiler = Which(name.empty() ? std::string{ fallback } : name))
-				{
-					add(CompilerStamp(*compiler));
-				}
-			}
-			add(GetEnvironment("CXXFLAGS"));
-			if (const auto* const toolchain = std::get_if<ToolchainRequest>(&request.integration))
-			{
-				for (const auto& definition : toolchain->definitions)
-				{
-					if (definition.starts_with("CMAKE_CXX_") || definition.starts_with("CMAKE_OSX_ARCHITECTURES") ||
-					    definition.starts_with("CMAKE_MSVC_RUNTIME_LIBRARY"))
-					{
-						add(definition);
-						if (definition.substr(0, definition.find_first_of(":=")) == "CMAKE_CXX_COMPILER")
-						{
-							add(CompilerStamp(Which(definition.substr(definition.find('=') + 1)).value_or("")));
-						}
-					}
-				}
-			}
+			key += CompilerInputs(request);
 			add(user.string());
 			add(toolchainText);
 			add((KindOf(request.integration) == IntegrationKind::MachineFile) ? "meson" : "cmake");
@@ -968,8 +1022,8 @@ namespace anpcx
 			constexpr auto DefaultDays = 7;
 			const auto text = GetEnvironment("ANPCX_ENV_RETENTION_DAYS");
 			auto days = DefaultDays;
-			if (const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), days);
-			    (error != std::errc{}) || (end != text.data() + text.size()) || (days < 0))
+			if (const auto [end, error] = std::from_chars(text.data(), std::to_address(text.end()), days);
+			    (error != std::errc{}) || (end != std::to_address(text.end())) || (days < 0))
 			{
 				days = DefaultDays;
 			}

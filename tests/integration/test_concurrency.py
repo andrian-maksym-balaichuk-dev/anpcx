@@ -1,6 +1,7 @@
 """Independent anpcx processes sharing one project and one cache."""
 import concurrent.futures
 import os
+import platform
 import shutil
 import signal
 import subprocess
@@ -248,8 +249,14 @@ def test_conan_homes_stay_whole_under_concurrent_processes(anpcx, environment, t
     shared, own = tmp_path / "shared", tmp_path / "own"
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg/conanfile.py").write_text(PACKAGE)
+    # No compiler in the profile, so that whichever CC and CXX name will do.
+    system = {"Darwin": "Macos"}.get(platform.system(), platform.system())
+    arch = "armv8" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
+    profile = f"[settings]\nos={system}\narch={arch}\n"
     for home in (shared, own):
-        for command in (("profile", "detect"), ("remote", "remove", "*"), ("export", str(tmp_path / "pkg"))):
+        (home / "profiles").mkdir(parents=True)
+        (home / "profiles/default").write_text(profile)
+        for command in (("remote", "remove", "*"), ("export", str(tmp_path / "pkg"))):
             subprocess.run(["conan", *command], env=environment | {"CONAN_HOME": str(home)}, check=True,
                            capture_output=True)
     projects = [tmp_path / f"p{i}" for i in range(2)]

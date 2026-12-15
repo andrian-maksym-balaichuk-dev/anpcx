@@ -712,6 +712,7 @@ TEST_F(Declared, GivenAnInterruptedPairOfBaselineWritesWhenLockedThenRecoversOnl
 	EXPECT_FALSE(fs::exists(journal));
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the count is from the assertion macros
 TEST_F(Declared, GivenDeclaredOverlayInputsWhenARecipeOrInputChangesThenInstallsAgain)
 {
 	if (anpcx::CurrentHost() == anpcx::HostOS::Windows)

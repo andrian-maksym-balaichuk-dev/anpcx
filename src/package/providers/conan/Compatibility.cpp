@@ -70,7 +70,7 @@ namespace anpcx
 		{
 			return { .mismatch = std::format("targets a different OS than Conan's default profile ({})", os) };
 		}
-		const auto gnu = (Macro(macros, "_GLIBCXX_USE_CXX11_ABI") == 0) ? "libstdc++" : "libstdc++11";
+		const auto* const gnu = (Macro(macros, "_GLIBCXX_USE_CXX11_ABI") == 0) ? "libstdc++" : "libstdc++11";
 		if (target("_LIBCPP_VERSION", "libc++", library) || target("__GLIBCXX__", gnu, library))
 		{
 			return { .mismatch = std::format("uses a different standard library ABI than Conan's default profile ({})", library) };
