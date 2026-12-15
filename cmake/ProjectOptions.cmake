@@ -1,5 +1,11 @@
 include_guard(GLOBAL)
 
+# MinGW takes a manifest only as a resource; MSVC and clang-cl take the file as it is.
+if(MINGW)
+    enable_language(RC)
+    file(WRITE "${CMAKE_BINARY_DIR}/utf8.rc" "1 24 \"${PROJECT_SOURCE_DIR}/cmake/utf8.manifest\"\n")
+endif()
+
 # Directory-wide on purpose: a fetched GoogleTest must be instrumented too.
 if(ANPCX_ENABLE_SANITIZERS)
     add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
@@ -41,6 +47,10 @@ function(anpcx_configure_target target_name)
         $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wno-missing-designated-field-initializers>
         $<$<CXX_COMPILER_ID:GNU>:-Wno-missing-field-initializers>
         $<$<BOOL:${ANPCX_WARNINGS_AS_ERRORS}>:-Werror>)
+    get_target_property(type ${target_name} TYPE)
+    if(MINGW AND type STREQUAL "EXECUTABLE")
+        target_sources(${target_name} PRIVATE "${CMAKE_BINARY_DIR}/utf8.rc")
+    endif()
     if(ANPCX_ENABLE_CLANG_TIDY)
         set_target_properties(${target_name} PROPERTIES CXX_CLANG_TIDY "${ANPCX_CLANG_TIDY}")
     endif()

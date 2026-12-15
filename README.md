@@ -37,6 +37,7 @@ against 230 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs
 ## Requirements
 
 - CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects
+- Windows 10 1903 or later for names and arguments outside the system's code page
 - Optional: vcpkg, found through `VCPKG_ROOT` or `PATH`
 - Optional: Ninja (faster builds, step timings), ccache or sccache, Conan 2 for dependencies; without a default
   profile anpcx has Conan detect one

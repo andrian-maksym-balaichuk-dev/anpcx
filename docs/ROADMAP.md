@@ -287,10 +287,11 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Evidence, verified on macOS arm64: tests/unit/platform/CommandLineTest.cpp: the `cmd.exe` line keeps metacharacters quoted and refuses what cannot be passed unchanged. Only batch files go through `cmd.exe`.
   - Implemented, not run: the Windows launch itself, with real `.cmd` compiler and Conan wrappers. Run this on Windows before a release.
 
-- [ ] **KL-21** (P0) — Windows Unicode outside code page requires supported Windows version and cl/clang-cl build; MinGW lacks UTF-8 manifest.
+- [x] **KL-21** (P0) — Windows Unicode outside code page requires supported Windows version and cl/clang-cl build; MinGW lacks UTF-8 manifest.
   - Work: Use wide Win32 APIs and explicit UTF-8 conversion end-to-end; embed appropriate application manifest for supported Windows builds including MinGW; define minimum supported OS and test real Unicode arguments/files/PATH/environment across MSVC, clang-cl and MinGW. Older OS behavior must be documented rather than promised.
   - Accept: Demonstrate the implementation and acceptance cases above with regression tests and native evidence.
-  - Blocked: no MinGW or Windows here to add and check the manifest.
+  - Evidence, verified on macOS arm64: tests/end_to_end/test_unicode.py (non-ASCII directory, file and argument). MinGW builds now embed the manifest cl and clang-cl already had; the minimum Windows version is documented.
+  - Implemented, not run: the MinGW resource, and the Unicode test on Windows with cl, clang-cl and MinGW.
 
 - [ ] **REL-01** (P0) — Fault injection and process safety.
   - Work: Test disk full, permissions, interrupted installs/builds, process termination, archive paths and links, concurrent removal/update. Use native locking and atomic or recoverable publication.

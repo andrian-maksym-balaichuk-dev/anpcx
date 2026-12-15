@@ -55,8 +55,9 @@
 - Single-file sccache use requires explicit selection and refreshes the cache on a recompile.
 - Windows: a `.bat` or `.cmd` tool runs through `cmd.exe`, and an argument with `%`, `"` or a line break, or a line
   over 8191 characters, is refused. Not yet run on Windows.
-- Windows: arguments and file names outside the system's code page need Windows 10 1903 or later and a build with cl or
-  clang-cl, which get the UTF-8 manifest; a MinGW build does not.
+- Windows: arguments and file names outside the system's code page need Windows 10 1903 or later; before it they are
+  not promised. cl, clang-cl and MinGW builds embed the UTF-8 manifest; MinGW also needs a UCRT runtime. Not yet run
+  with MinGW.
 - The macOS and Windows binaries are not signed.
 - A templated Conan profile is reused only when `profile-inputs` says what it reads.
 - Compiler checks depend on available macros and Conan profile data. An explicit host profile or custom
