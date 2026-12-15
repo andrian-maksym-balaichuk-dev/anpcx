@@ -37,7 +37,7 @@ SCHEMAS = {
     "lock": {"lockfile": (str, type(None))},
     "tree": {"nodes": list},
     "clean": {"removed": list, "dryRun": bool},
-    "cache clean": {"cache": str, "dryRun": bool, "kept": int},
+    "cache clean": {"cache": str, "dryRun": bool, "busy": bool, "kept": int},
     "optimize": {"recommendations": list},
     "toolchain list": {"toolchains": list},
 }
