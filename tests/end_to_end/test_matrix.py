@@ -14,7 +14,7 @@ AVAILABLE = {
     "none": True,
 }
 # What the registry is expected to say; the first test fails when the two part.
-PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "direct")]
+PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "direct")]
 CONFIGURATIONS = {"debug": ["--debug"], "release": ["--release"], "multi": ["--generator", "Ninja Multi-Config", "--release"]}
 # A compiled library and one of headers only, by provider: the dependency names, the source and what it prints.
 CXX = {
@@ -61,6 +61,9 @@ def write(root, provider, system, language):
         return ["run", main, "--provider", provider]
     (root / "src").mkdir(exist_ok=True)
     (root / "src" / main).write_text(source)
+    if system == "make":
+        compiler = "$(CXX)" if language == "cxx" else "$(CC)"
+        (root / "Makefile").write_text(f"app: src/{main}\n\t{compiler} $(CPPFLAGS) -o app src/{main} $(LDLIBS)\n")
     manifest = f'[project]\nname = "app"\n[package]\nprovider = "{provider}"\ndependencies = "anpcx"\n[dependencies]\n{table}'
     if provider == "none":
         manifest = '[project]\nname = "app"\n'
@@ -70,7 +73,7 @@ def write(root, provider, system, language):
 
 @pytest.mark.network
 @pytest.mark.parametrize("language", ["cxx", "c"])
-@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "direct")])
+@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "direct")])
 def test_a_pair_builds_and_runs_debug_and_release(ok, tmp_path, provider, system, language):
     if not AVAILABLE[provider]:
         pytest.skip(f"{provider} is not set up")

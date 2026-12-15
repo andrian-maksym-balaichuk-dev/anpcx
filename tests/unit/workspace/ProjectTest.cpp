@@ -110,7 +110,7 @@ TEST_F(Project, GivenARichRepositoryWhenInspectedThenDescribesIt)
 	// Given
 	CMakeApp();
 	File("vcpkg.json", "{}");
-	File("Makefile", "");
+	File("MODULE.bazel", "");
 	File(".gitmodules", "");
 	File("out/CMakeCache.txt", "");
 	File("CMakePresets.json", R"({"configurePresets":[{"name":"a"},{"name":"b","hidden":true}]})");
@@ -125,7 +125,7 @@ TEST_F(Project, GivenARichRepositoryWhenInspectedThenDescribesIt)
 	EXPECT_EQ(report["presets"], nlohmann::json::array({ "a" }));
 	EXPECT_EQ(report["buildDirectories"], nlohmann::json::array({ "out" }));
 	EXPECT_EQ(report["packageManifests"], nlohmann::json::array({ "vcpkg.json" }));
-	EXPECT_EQ(report["unsupportedBuildSystems"], nlohmann::json::array({ "Makefile" }));
+	EXPECT_EQ(report["unsupportedBuildSystems"], nlohmann::json::array({ "MODULE.bazel" }));
 	EXPECT_TRUE(report["gitSubmodules"]);
 	EXPECT_EQ(report["notes"].size(), 2U);
 }

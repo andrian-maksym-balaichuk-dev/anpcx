@@ -636,10 +636,10 @@ TEST_F(Commands, GivenACMakeProjectWhenInitializedThenItIsAdoptedWithoutReconfig
 	EXPECT_TRUE(rebuilt.contains("configure skipped")) << rebuilt;
 }
 
-TEST_F(Commands, GivenAMakefileProjectWhenInitializedThenItIsRefused)
+TEST_F(Commands, GivenABazelProjectWhenInitializedThenItIsRefused)
 {
 	// Given
-	File("old/Makefile", "all:\n");
+	File("old/MODULE.bazel", "");
 
 	// When
 	Fails({ "init", "old" }, anpcx::ErrorKind::NotImplemented);

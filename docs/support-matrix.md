@@ -16,8 +16,8 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct |
-| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct |
+| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make |
+| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make |
 
 ## Build systems
 
@@ -26,6 +26,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | CMake | full | full | partial | test, run, presets, any-generator, generated-project | ninja, ninja-multi, makefiles, xcode, visual-studio, nmake, mingw |
 | Meson | partial | partial | partial | test, run, generated-project | ninja |
 | direct compilation | full | full | partial | single-file | - |
+| Make | partial | partial | partial | test, run | - |
 
 ## Generators
 
@@ -73,6 +74,10 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 - **Conan** checks the default profile against the detected compiler, target and standard library when available.
   Choose a matching host profile explicitly for a custom toolchain.
 - **Meson** supports build, run and test, including Conan and declared vcpkg dependencies.
+- **Make** runs `make` in the project directory; make decides what to rebuild. A provider's flags reach it as
+  `CPPFLAGS` and `LDLIBS`, which a Makefile that sets them itself overrides. `run` finds one native program in the
+  project directory, or the file named by `--target`; `test` runs `make check` or `make test`. There is no build
+  type, `--build-dir` or preset, and an `anpcx.toml` project gets no generated Makefile.
 - **Direct:** one C or C++ file, with a compiler from the last table. `CC` or `CXX` chooses it.
 - **ccache** needs version 4.13 or later with single-file cl builds. PDB flags and clang-cl use the native
   single-file compiler. Generated CMake projects use embedded MSVC debug information.
@@ -84,8 +89,7 @@ CMake and Meson choose their own compiler, so others than those listed can work 
 
 ## Detected only
 
-`anpcx inspect` recognises Make, Xmake, Bazel, Autotools and GN projects. `anpcx build` does not build them; their
-tools only run as `anpcx <name> ...`.
+`anpcx inspect` recognises Xmake, Bazel, Autotools and GN projects. anpcx does not build them.
 
 ## Left to your build system
 

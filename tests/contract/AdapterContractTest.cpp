@@ -23,6 +23,8 @@ namespace
 			  { { "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(app CXX)\nadd_executable(app main.cpp)\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "meson", { { "meson.build", "project('app', 'cpp')\nexecutable('app', 'main.cpp')\n" }, { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "make",
+			  { { "Makefile", "app: main.cpp\n\t$(CXX) $(CPPFLAGS) -o app main.cpp $(LDLIBS)\n" }, { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "direct", { { "main.cpp", "int main() { return 7; }\n" } } }
 		};
 		return fixtures;

@@ -15,8 +15,7 @@
 namespace anpcx
 {
 	/** @brief Files of build systems anpcx detects but cannot drive. */
-	inline constexpr std::array<std::string_view, 5> UnsupportedBuildFiles{ "Makefile", "MODULE.bazel", "xmake.lua",
-		                                                                    "configure.ac", "BUILD.gn" };
+	inline constexpr std::array<std::string_view, 4> UnsupportedBuildFiles{ "MODULE.bazel", "xmake.lua", "configure.ac", "BUILD.gn" };
 
 	/**
 	 * @brief What exists around the working directory; it runs nothing.
