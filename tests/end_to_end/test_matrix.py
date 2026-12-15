@@ -11,10 +11,13 @@ VCPKG = os.environ.get("VCPKG_ROOT", "")
 AVAILABLE = {
     "conan": bool(shutil.which("conan")),
     "vcpkg": pathlib.Path(VCPKG).is_dir() and bool(shutil.which("pkg-config")),
+    "pkg-config": bool(shutil.which("pkg-config") or shutil.which("pkgconf")),
     "none": True,
 }
 # What the registry is expected to say; the first test fails when the two part.
 PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "direct")]
+# pkg-config gives compiler flags only, to the systems that run plain commands.
+PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "direct")]
 CONFIGURATIONS = {"debug": ["--debug"], "release": ["--release"], "multi": ["--generator", "Ninja Multi-Config", "--release"]}
 # A compiled library and one of headers only, by provider: the dependency names, the source and what it prints.
 CXX = {
@@ -22,10 +25,11 @@ CXX = {
               'int main() { fmt::print("ran {}\\n", STBI_VERSION > 0); }\n', "ran true"),
     "vcpkg": (["fmt", "stb"], '#include <fmt/core.h>\n#include <stb_image.h>\n'
               'int main() { fmt::print("ran {}\\n", STBI_VERSION > 0); }\n', "ran true"),
+    "pkg-config": (["zlib"], '#include <cstdio>\n#include <zlib.h>\nint main() { std::printf("ran %d\\n", zlibVersion() != nullptr); }\n', "ran 1"),
     "none": ([], '#include <cstdio>\nint main() { std::puts("ran true"); }\n', "ran true"),
 }
 C = {name: (["zlib"], '#include <stdio.h>\n#include <zlib.h>\nint main(void) { printf("ran %d\\n", zlibVersion() != 0); return 0; }\n',
-            "ran 1") for name in ("conan", "vcpkg")}
+            "ran 1") for name in ("conan", "vcpkg", "pkg-config")}
 C["none"] = ([], '#include <stdio.h>\nint main(void) { puts("ran 1"); return 0; }\n', "ran 1")
 CMAKE_PACKAGES = {"fmt": ("fmt", "fmt::fmt"), "zlib": ("ZLIB", "ZLIB::ZLIB")}
 

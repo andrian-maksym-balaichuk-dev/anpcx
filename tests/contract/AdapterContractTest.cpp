@@ -102,12 +102,15 @@ TEST_P(ProviderContract, GivenItsEntryWhenReadThenItCanAtLeastPrepare)
 	// Then
 	EXPECT_NE(provider.prepare, nullptr);
 	EXPECT_NE(provider.isAvailable, nullptr);
-	EXPECT_FALSE(descriptor.markers.empty());
 	EXPECT_FALSE(descriptor.manifestName.empty());
 }
 
 TEST_P(ProviderContract, GivenItsMarkerWhenSelectingThenItIsDetected)
 {
+	if (Provider().descriptor.markers.empty())
+	{
+		GTEST_SKIP() << "has no manifest of its own; it is named, or it installs what anpcx.toml lists";
+	}
 	for (const auto marker : Provider().descriptor.markers)
 	{
 		// Given
@@ -171,6 +174,10 @@ TEST_P(ProviderContract, GivenAMissingOperationWhenAskedForThenSaysSo)
 	{
 		GTEST_SKIP() << "supports every operation";
 	}
+	if (Provider().descriptor.markers.empty())
+	{
+		GTEST_SKIP() << "has no manifest of its own";
+	}
 	// Given
 	const auto project =
 	    ProjectWith("app", { { "CMakeLists.txt", "" }, { std::string{ Provider().descriptor.markers.front() }, "" } });
@@ -198,7 +205,7 @@ TEST_P(ProviderContract, GivenABackendItCannotFeedWhenNamedThenRefuses)
 	for (const auto& backend : All().systems)
 	{
 		const auto& system = backend.descriptor;
-		if (system.markers.empty() || Provider().descriptor.produces.Has(system.consumes))
+		if (system.markers.empty() || Provider().descriptor.markers.empty() || Provider().descriptor.produces.Has(system.consumes))
 		{
 			continue;
 		}
@@ -329,7 +336,9 @@ INSTANTIATE_TEST_SUITE_P(
     ProviderContract,
     ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().providers.size()),
     [](const auto& parameter) {
-	    return std::string{ anpcx::DefaultComponents().providers[parameter.param].descriptor.id.value };
+	    auto name = std::string{ anpcx::DefaultComponents().providers[parameter.param].descriptor.id.value };
+	    std::ranges::replace(name, '-', '_');
+	    return name;
     });
 
 INSTANTIATE_TEST_SUITE_P(Registry, SystemContract, ::testing::Range(std::size_t{ 0 }, anpcx::DefaultComponents().systems.size()), [](const auto& parameter) {

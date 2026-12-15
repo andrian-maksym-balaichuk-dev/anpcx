@@ -18,6 +18,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 |---|---|---|---|---|---|
 | Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make, ninja-build |
 | vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make, ninja-build |
+| pkg-config | partial | partial | partial | sync, requirements, offline | direct, make, ninja-build |
 
 ## Build systems
 
@@ -72,6 +73,10 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
   next anpcx operation that checks the pins.
 - **vcpkg reuse** requires declared external overlay inputs. Unknown overlays and automatic Visual Studio
   selection fall back to vcpkg. Windows reuse needs a pinned installation and developer environment.
+- **pkg-config** looks the modules of `[dependencies]` up on every build and installs nothing; a missing module is
+  an error that says so. It gives compiler flags only, so it works with Make, Ninja build files and single files, not
+  CMake or Meson (which find .pc files themselves). A bare version is a minimum; `--locked` is refused, because there is
+  nothing to lock.
 - **Conan** checks the default profile against the detected compiler, target and standard library when available.
   Choose a matching host profile explicitly for a custom toolchain.
 - **Meson** supports build, run and test, including Conan and declared vcpkg dependencies.

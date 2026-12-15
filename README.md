@@ -141,6 +141,10 @@ registries = []             # as in vcpkg-configuration.json
 args = ["--clean-after-build"]
 env = { VCPKG_MAX_CONCURRENCY = "4" }
 
+[providers.pkg-config]       # all optional; modules come from [dependencies]: "*", "1.2" or ">=1.2"
+path = ["pc"]               # more directories of .pc files, in front of PKG_CONFIG_PATH
+static = false              # --static
+
 [providers.conan]           # all optional
 profile-host = "default"    # a name, or a file of the project
 profile-build = "default"
@@ -251,6 +255,7 @@ change the one list of dependencies that all environments share.
 | `anpcx.toml` projects | yes: executables and libraries, tests of executables |
 | Single files, and programs of several sources (`anpcx run main.cpp a.c`) | yes |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; a `conanfile.py` is run on every build |
+| pkg-config (`--provider pkg-config`, modules under `[dependencies]`) | installed libraries for Make, Ninja build files and single files; installs nothing, looked up on every build |
 | vcpkg (`vcpkg.json`, `anpcx.toml`) | `vcpkg.json` with CMake; `anpcx.toml` dependencies also with Meson and single files |
 | Meson (`meson.build`, or `anpcx.toml` with `--system meson`) | with Conan, vcpkg or no dependencies; build, run, test, install |
 | Make (`Makefile`, `GNUmakefile`) | build, `run --target <file>`, `test` (the `check` or `test` target), with Conan or vcpkg flags in `CPPFLAGS` and `LDLIBS`; no build type, no `--build-dir` |

@@ -6,3 +6,4 @@ target_include_directories(anpcx_package INTERFACE "${PROJECT_SOURCE_DIR}/src")
 
 add_subdirectory(providers/conan)
 add_subdirectory(providers/vcpkg)
+add_subdirectory(providers/pkgconfig)
