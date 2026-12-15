@@ -513,6 +513,7 @@ namespace anpcx
 			                           Section{ .name = ToolCategories[1], .apply = ApplyTool<1> },
 			                           Section{ .name = ToolCategories[2], .apply = ApplyTool<2> },
 			                           Section{ .name = ToolCategories[3], .apply = ApplyTool<3> },
+			                           Section{ .name = ToolCategories[4], .apply = ApplyTool<4> },
 			                           Section{ .name = "target", .apply = ApplyTarget },
 			                           Section{ .name = "environments", .apply = ApplyEnvironment } };
 

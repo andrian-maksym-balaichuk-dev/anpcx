@@ -23,6 +23,7 @@ def tree(root):
 SCHEMAS = {
     "version": {"version": str},
     "support": {"providers": list, "systems": list, "generators": list, "compilerCaches": list, "compilers": list,
+                "tools": list,
                 "host": str},
     "inspect": {},
     "doctor": {"tools": dict},

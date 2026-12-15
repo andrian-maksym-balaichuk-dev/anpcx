@@ -18,6 +18,7 @@ FAMILIES = {
     "generators": "Generators",
     "compilerCaches": "Compiler caches",
     "compilers": "Compilers for single files",
+    "tools": "Tools",
 }
 
 

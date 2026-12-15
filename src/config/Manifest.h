@@ -35,7 +35,7 @@ namespace anpcx
 	};
 
 	/** @brief The sections beside [providers.<id>] that hold a component's table, as [<category>.<id>]. */
-	inline constexpr std::array<std::string_view, 4> ToolCategories{ "systems", "generators", "caches", "compilers" };
+	inline constexpr std::array<std::string_view, 5> ToolCategories{ "systems", "generators", "caches", "compilers", "tools" };
 
 	/**
 	 * @brief The contents of anpcx.toml, or of a single file's metadata block.

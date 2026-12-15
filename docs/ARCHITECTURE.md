@@ -15,12 +15,13 @@ composition (generated) -> application + every concrete component
 | `platform` | processes (no shell), files, locks, environment, the host. |
 | `artifact`, `config`, `workspace`, `toolchain` | shared cache, anpcx.toml, project discovery, compiler output parsing. |
 | `registry` | identifiers and descriptors. |
-| `package`, `build`, `generator`, `acceleration` | one contract each; concrete components below them. |
+| `package`, `build`, `generator`, `acceleration`, `tool` | one contract each; concrete components below them. |
 | `application` | planning and the build, sync, lock, graph, inspect, support, toolchain, benchmark, optimization, managed-tool and self-update services. |
 | `cli` | options, commands, output. |
 
 Concrete components live in `package/providers/`, `build/systems/`, `generator/generators/` and
-`acceleration/caches/` and `toolchain/compilers/`. None includes another. `tests/architecture.py` (run by CTest) enforces the
+`acceleration/caches/`, `toolchain/compilers/` and `tool/tools/`. None includes another. A tool is only a
+program that `anpcx <name>` runs; no build looks at it. `tests/architecture.py` (run by CTest) enforces the
 include rules.
 
 ## Components

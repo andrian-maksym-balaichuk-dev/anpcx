@@ -122,6 +122,7 @@ namespace anpcx
 		for (const auto& entry : components.generators) { report.generators.push_back(DescribeGenerator(entry)); }
 		for (const auto& entry : components.caches) { report.caches.push_back(DescribeCache(entry)); }
 		for (const auto& entry : components.compilers) { report.compilers.push_back(DescribeCompiler(entry)); }
+		for (const auto& entry : components.tools) { report.tools.push_back(Component(entry.descriptor)); }
 		return report;
 	}
 }

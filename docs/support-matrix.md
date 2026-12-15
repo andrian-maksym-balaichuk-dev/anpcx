@@ -55,6 +55,11 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | clang-cl | unsupported | unsupported | partial | single-file | - |
 | Clang | full | partial | unsupported | single-file | - |
 | GCC | full | partial | unsupported | single-file | - |
+
+## Tools
+
+| Component | Linux | macOS | Windows | Features | Works with |
+|---|---|---|---|---|---|
 <!-- end of the generated part -->
 
 ## Limits
@@ -79,7 +84,8 @@ CMake and Meson choose their own compiler, so others than those listed can work 
 
 ## Detected only
 
-`anpcx inspect` recognises Make, Xmake, Bazel, Autotools and GN projects. anpcx does not build them.
+`anpcx inspect` recognises Make, Xmake, Bazel, Autotools and GN projects. `anpcx build` does not build them; their
+tools only run as `anpcx <name> ...`.
 
 ## Left to your build system
 

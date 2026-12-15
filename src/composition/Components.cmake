@@ -1,6 +1,6 @@
 # The one declaration a component needs. Registration order is precedence order.
 #
-#   anpcx_register_component(CATEGORY provider|system|generator|cache|compiler TYPE <type>
+#   anpcx_register_component(CATEGORY provider|system|generator|cache|compiler|tool TYPE <type>
 #                            HEADER <path under src/> TARGET <library>)
 function(anpcx_register_component)
     cmake_parse_arguments(PARSE_ARGV 0 component "" "CATEGORY;TYPE;HEADER;TARGET" "")
@@ -9,6 +9,7 @@ function(anpcx_register_component)
     set(registers_generator RegisterGenerator)
     set(registers_cache RegisterCache)
     set(registers_compiler RegisterCompiler)
+    set(registers_tool RegisterTool)
     set(register ${registers_${component_CATEGORY}})
     if(NOT register)
         message(FATAL_ERROR "unknown component category '${component_CATEGORY}'")
@@ -21,7 +22,7 @@ endfunction()
 
 # Call after every component has been declared.
 function(anpcx_generate_registry target)
-    foreach(category IN ITEMS provider system generator cache compiler)
+    foreach(category IN ITEMS provider system generator cache compiler tool)
         get_property(entries GLOBAL PROPERTY anpcx_${category}_entries)
         set(ANPCX_${category}_ENTRIES "${entries}")
         string(REGEX MATCHALL "Register" registered "${entries}")

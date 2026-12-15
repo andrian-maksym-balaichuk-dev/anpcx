@@ -62,7 +62,7 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 | `init [name] [--provider id]` | `anpcx.toml` beside existing CMake or Meson files or for loose sources, or a new project with `src/main.cpp` |
 | `inspect` | describe the project without running any of its code |
 | `plan` | show what `build` would use, without building |
-| `support` | list providers, build systems, generators, caches and compilers |
+| `support` | list providers, build systems, generators, caches, compilers and tools |
 | `add` / `remove` | edit dependencies in `anpcx.toml` and install them; `--no-sync` only edits |
 | `sync`, `lock`, `update` | install, lock (keeping versions), re-resolve |
 | `build`, `run`, `test`, `clean` | the usual |
@@ -78,7 +78,7 @@ The first configure downloads nlohmann/json and toml++ (and GoogleTest for test 
 | `profile build` | time per phase, slowest steps, cache hits, peak memory |
 | `cache stats` / `cache clean`, `doctor`, `env` | housekeeping; `clean` and `cache clean` take `--dry-run`. While builds use the cache, `cache clean` removes nothing and says so; `--wait` waits for them |
 | `completions bash\|zsh\|fish\|powershell` | a completion script, e.g. `eval "$(anpcx completions bash)"`; fish and PowerShell are untested |
-| `<name> ...` | the tool of that component, everything after its name as written, with the `env` of its table in `anpcx.toml`: `anpcx conan remote login`, `anpcx vcpkg search fmt`, `anpcx cmake --version`. `anpcx --help` lists the names |
+| `<name> ...` | the tool of that component, everything after its name as written, with the `env` of its table in `anpcx.toml`: `anpcx conan remote login`, `anpcx vcpkg search fmt`, `anpcx cmake --version`. Other popular tools (`make`, `bazel`, `xmake`, `pkg-config`, `clang-tidy`, `gdb` and more) run the same way when installed; anpcx does nothing else with them. `anpcx --help` lists the names |
 
 With vcpkg, `tree` and `why` install first, because vcpkg reports only what it installed.
 
@@ -154,7 +154,7 @@ env = { CONAN_LOG_LEVEL = "status" }
 profile-inputs = ["env:CI"]  # what a templated profile reads; without it such a profile is never reused
 conflict-attempts = 64       # how often to ask Conan again when requirements clash
 
-[systems.cmake]             # build systems, generators, caches and compilers have tables too
+[systems.cmake]             # build systems, generators, caches, compilers and tools have tables too
 args = ["--warn-uninitialized"]   # build systems only: added to the configure step
 env = { CMAKE_EXPORT_COMPILE_COMMANDS = "ON" }
 
@@ -165,8 +165,8 @@ strict-headers = true       # recheck shadowed headers on each managed build
 env = { CCC_OVERRIDE_OPTIONS = "" }
 ```
 
-Component tables use `[providers.<name>]`, `[systems.<name>]`, `[generators.<name>]`, `[caches.<name>]` and
-`[compilers.<name>]`. Use the names from `anpcx --help`. Single-file metadata can also set tool environments.
+Component tables use `[providers.<name>]`, `[systems.<name>]`, `[generators.<name>]`, `[caches.<name>]`,
+`[compilers.<name>]` and `[tools.<name>]`. Use the names from `anpcx --help`. Single-file metadata can also set tool environments.
 An `env` entry accepts a string, a single-line file such as `VALUE = { file = "setting.txt" }` relative to the
 manifest, or a reference such as `VALUE = { from-env = "INPUT" }`. An unset variable gives an empty string.
 Providers and build systems that declare `args` accept native arguments. Use `anpcx <name> ...` to run a tool directly.

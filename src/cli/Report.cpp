@@ -175,7 +175,8 @@ namespace anpcx
 		return Document(Json{
 			{ "providers", ToJson(report.providers) },   { "systems", ToJson(report.systems) },
 			{ "generators", ToJson(report.generators) }, { "compilerCaches", ToJson(report.caches) },
-			{ "compilers", ToJson(report.compilers) },   { "host", HostName() }
+			{ "compilers", ToJson(report.compilers) },   { "tools", ToJson(report.tools) },
+			{ "host", HostName() }
 		});
 	}
 
@@ -187,6 +188,7 @@ namespace anpcx
 		PrintComponents("generators", report.generators);
 		PrintComponents("compilerCaches", report.caches);
 		PrintComponents("compilers", report.compilers);
+		PrintComponents("tools", report.tools);
 	}
 
 	std::string Summary(const BuildResult& report)

@@ -89,6 +89,22 @@ namespace anpcx
 	}
 
 	/**
+	 * @brief Whether no tool is called like another component: `anpcx <name>` would only reach one of them.
+	 *
+	 * @param tools Tool entries.
+	 * @param others Entries of every other kind.
+	 * @return True when no name is shared.
+	 */
+	template <class Tools, class... Others>
+	[[nodiscard]] consteval bool HasOwnNames(const Tools& tools, const Others&... others)
+	{
+		return std::ranges::all_of(tools, [&](const auto& tool) {
+			const auto isOther = [&](const auto& entry) { return entry.descriptor.id.value == tool.descriptor.id.value; };
+			return (std::ranges::none_of(others, isOther) && ...);
+		});
+	}
+
+	/**
 	 * @brief Checks at compile time that no identifier is registered twice.
 	 *
 	 * @param entries Registered components of one kind.

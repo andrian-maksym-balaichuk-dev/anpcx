@@ -5,7 +5,7 @@ import sys
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src"
 BASE = {"model", "integration", "core", "config", "platform", "artifact", "toolchain"}
-CONTRACTS = {"registry", "integration", "package", "generator", "acceleration", "workspace", "build"}
+CONTRACTS = {"registry", "integration", "package", "generator", "acceleration", "workspace", "build", "tool"}
 # module -> the modules and single headers it may include; a concrete component may always include itself.
 ALLOWED = {
     "core": {"core"},
@@ -24,6 +24,8 @@ ALLOWED = {
     "model": {"model"},
     "generator": {"model", "registry", "generator"},
     "generator/generators": {"core", "model", "generator"},
+    "tool": {"registry", "tool"},
+    "tool/tools": {"tool"},
     "build": {"core", "platform", "model", "toolchain"} | CONTRACTS,
     "build/systems": BASE | {"workspace", "build", "registry", "acceleration"},
     "application": BASE | CONTRACTS | {"application"},
@@ -31,7 +33,7 @@ ALLOWED = {
     "cli": BASE | {"workspace", "package", "build", "registry", "application", "composition", "cli"},
 }
 # Concrete components: nothing but the registry generated into the build tree may name one.
-COMPONENTS = ("providers", "systems", "generators", "caches", "compilers")
+COMPONENTS = ("providers", "systems", "generators", "caches", "compilers", "tools")
 
 
 def area(path):

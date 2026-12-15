@@ -481,7 +481,8 @@ namespace anpcx
 				    (category == "systems")        ? CheckToolTable(components.systems, category, id, settings) :
 				        (category == "generators") ? CheckToolTable(components.generators, category, id, settings) :
 				        (category == "caches")     ? CheckToolTable(components.caches, category, id, settings) :
-				                                     CheckToolTable(components.compilers, category, id, settings));
+				        (category == "compilers")  ? CheckToolTable(components.compilers, category, id, settings) :
+				                                     CheckToolTable(components.tools, category, id, settings));
 			}
 			for (const auto& [id, settings] : manifest.providers)
 			{
@@ -802,7 +803,11 @@ namespace anpcx
 			{
 				for (const auto& [section, settings] : project.manifest->tools)
 				{
-					add(section, Sha256(settings.dump()));
+					// A tool's table is for `anpcx <tool>` only; no build reads it.
+					if (!section.starts_with("tools."))
+					{
+						add(section, Sha256(settings.dump()));
+					}
 				}
 			}
 			for (const auto& [variable, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })

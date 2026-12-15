@@ -42,6 +42,7 @@ namespace anpcx
 		add(components.generators, ToolCategories[1]);
 		add(components.caches, ToolCategories[2]);
 		add(components.compilers, ToolCategories[3]);
+		add(components.tools, ToolCategories[4]);
 		return tools;
 	}
 

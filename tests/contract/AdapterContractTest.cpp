@@ -83,6 +83,7 @@ TEST_F(Contract, GivenTheRegistryWhenDescribedThenEveryComponentIsListed)
 	EXPECT_EQ(support.generators.size(), components.generators.size());
 	EXPECT_EQ(support.caches.size(), components.caches.size());
 	EXPECT_EQ(support.compilers.size(), components.compilers.size());
+	EXPECT_EQ(support.tools.size(), components.tools.size());
 }
 
 TEST_P(ProviderContract, GivenItsEntryWhenReadThenItCanAtLeastPrepare)
