@@ -74,6 +74,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | clangd | delegated | delegated | delegated | - | - |
 | Cppcheck | delegated | delegated | delegated | - | - |
 | Doxygen | delegated | delegated | delegated | - | - |
+| GDB | delegated | delegated | delegated | - | - |
 <!-- end of the generated part -->
 
 ## Limits
