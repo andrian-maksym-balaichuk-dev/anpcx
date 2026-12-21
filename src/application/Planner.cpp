@@ -257,6 +257,10 @@ namespace anpcx
 				{
 					continue;
 				}
+				if (options.components.cache.empty() && components.caches[i].isExplicitOnly)
+				{
+					continue;
+				}
 				if (auto program = Which(components.caches[i].descriptor.executables.front()))
 				{
 					selection.entry = &components.caches[i];

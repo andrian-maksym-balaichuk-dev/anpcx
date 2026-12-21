@@ -5,3 +5,4 @@ target_include_directories(anpcx_acceleration INTERFACE "${PROJECT_SOURCE_DIR}/s
 
 add_subdirectory(caches/ccache)
 add_subdirectory(caches/sccache)
+add_subdirectory(caches/distcc)

@@ -23,6 +23,7 @@ namespace anpcx
 		std::string_view reportArgument;     /**< prints its totals; may be empty */
 		std::span<const std::string_view> jsonArguments;
 		std::string_view countersKey; /**< empty when the counters are the JSON document */
+		bool isExplicitOnly{ false }; /**< used only when named: it does more than cache */
 		bool (*supportsCl)(std::string_view version){ nullptr };
 		/**
 		 * @brief Reads the per-build log; null without one.

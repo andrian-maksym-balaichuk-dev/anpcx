@@ -54,6 +54,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 |---|---|---|---|---|---|
 | ccache | full | full | partial | statistics, cache-stats | - |
 | sccache | partial | partial | partial | cache-stats | - |
+| distcc | partial | partial | unsupported | - | - |
 
 ## Compilers for single files
 
