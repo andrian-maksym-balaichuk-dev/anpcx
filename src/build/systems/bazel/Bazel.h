@@ -18,7 +18,7 @@ namespace anpcx
 		[[nodiscard]] static consteval SystemDescriptor Descriptor()
 		{
 			static constexpr std::array<std::string_view, 2> Executables{ "bazel", "bazelisk" };
-			static constexpr std::array<std::string_view, 3> Markers{ "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel" };
+			static constexpr std::array<std::string_view, 1> Markers{ "MODULE.bazel" };
 			static constexpr std::array<std::string_view, 1> Settings{ "args" }; // for `bazel build` and `test`
 			SystemDescriptor descriptor;
 			descriptor.id = { "bazel" };

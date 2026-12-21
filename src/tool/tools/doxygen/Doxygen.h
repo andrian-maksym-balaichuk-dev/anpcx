@@ -17,7 +17,9 @@ namespace anpcx
 		[[nodiscard]] static consteval ToolEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "doxygen" };
-			return DescribeTool("doxygen", "Doxygen", Executables, AnyHost);
+			auto entry = DescribeTool("doxygen", "Doxygen", Executables, AnyHost);
+			entry.isRunInRoot = true;
+			return entry;
 		}
 	};
 }

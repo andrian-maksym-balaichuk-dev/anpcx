@@ -954,6 +954,30 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return std::string{ tool.database } + (isProject ? file : file.parent_path()).string();
 		}
 
+		// Whether the user already said what to debug, or asked for something that needs no program.
+		bool NamesProgram(const std::vector<std::string>& given)
+		{
+			constexpr std::array<std::string_view, 8> Says{ "--", "--args", "-p",        "--pid",
+				                                            "-c", "--core", "--version", "--help" };
+			return std::ranges::any_of(given, [&](const std::string& argument) {
+				std::error_code error;
+				return std::ranges::contains(Says, argument) || fs::is_regular_file(argument, error);
+			});
+		}
+
+		// What `run` would start, built first as `run` builds it.
+		Result<fs::path> ProgramToDebug(const Components& components, const Project& project, const Options& options)
+		{
+			auto build = options.build;
+			build.toolOutput = OutputRouting::Stderr;
+			ANPCX_TRY(plan, MakePlan(components, project, build));
+			ANPCX_CHECK(CheckSystemServes(*plan.system, CliCommand::Run, options));
+			PrintNotes(plan.notes);
+			ANPCX_TRY(report, Execute(components, plan));
+			PrintNotes(report.notes);
+			return plan.system->findExecutable(report, plan.options.target);
+		}
+
 		// `anpcx <component> ...` is that tool's own command, with what anpcx.toml says about running it.
 		Result<int> RunTool(const std::string_view name, const Options& options)
 		{
@@ -991,14 +1015,27 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail({ .message = std::string{ tool->executable } + " is not found on PATH", .code = "tool-not-found" });
 			}
 			std::vector<std::string> command{ program->string() };
-			if (const auto* const entry = FindById(components.tools, name); (entry != nullptr) && !entry->database.empty() && project)
+			if (const auto* const analyser = FindById(components.tools, name);
+			    (analyser != nullptr) && !analyser->database.empty() && project)
 			{
-				if (const auto database = DatabaseArgument(*entry, *project, options.passthrough))
+				if (const auto database = DatabaseArgument(*analyser, *project, options.passthrough))
 				{
 					command.push_back(*database);
 				}
 			}
 			command.insert(command.end(), options.passthrough.begin(), options.passthrough.end());
+			const auto* const entry = FindById(components.tools, name);
+			if ((entry != nullptr) && !entry->program.empty() && project && !NamesProgram(options.passthrough))
+			{
+				ANPCX_TRY(debugged, ProgramToDebug(components, *project, options));
+				command.emplace_back(entry->program);
+				command.push_back(debugged.string());
+			}
+			// A first argument that is no option is the file the user chose.
+			const auto isInRoot = (entry != nullptr) && entry->isRunInRoot && project &&
+			    std::ranges::all_of(options.passthrough, [](const std::string& argument) {
+				                      return argument.starts_with('-') && (argument != "-g");
+			                      });
 			const auto variables =
 			    table(manifest.tools, std::string{ tool->category } + "." + std::string{ name }).value("env", ProviderSettings::object());
 			Environment environment;
@@ -1009,7 +1046,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 					environment.emplace(key, value.template get<std::string>());
 				}
 			}
-			ANPCX_TRY(code, Run({ .arguments = command, .environment = environment }));
+			ANPCX_TRY(code, Run({ .arguments = command, .environment = environment, .directory = isInRoot ? project->root : fs::path{} }));
 			return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
 		}
 
@@ -1147,9 +1184,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 	namespace
 	{
 		// The commands that have to know which compiler and environment a build would use.
-		constexpr std::array<std::string_view, 16> Planning{ "add",      "bench", "build",   "install", "clean", "lock",
-			                                                 "optimize", "plan",  "profile", "remove",  "run",   "sync",
-			                                                 "test",     "tree",  "update",  "why" };
+		constexpr std::array<std::string_view, 18> Planning{ "add", "bench", "build",    "install", "clean",   "lock",
+			                                                 "gdb", "lldb",  "optimize", "plan",    "profile", "remove",
+			                                                 "run", "sync",  "test",     "tree",    "update",  "why" };
 
 		// The compiler [environments.<name>] sets, when anpcx.toml has that environment.
 		std::string EnvironmentCompiler(const Result<Project>& project, const std::string& name)

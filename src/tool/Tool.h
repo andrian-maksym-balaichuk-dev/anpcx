@@ -15,6 +15,8 @@ namespace anpcx
 	{
 		Descriptor<ToolId> descriptor;
 		std::string_view database; /**< the argument that names the last build's compile database; empty when it takes none */
+		std::string_view program;  /**< the argument before the program to debug; empty when it takes none */
+		bool isRunInRoot{ false }; /**< it reads a file of the project's root when none is named */
 	};
 
 	/**

@@ -17,7 +17,9 @@ namespace anpcx
 		[[nodiscard]] static consteval ToolEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "lldb" };
-			return DescribeTool("lldb", "LLDB", Executables, AnyHost);
+			auto entry = DescribeTool("lldb", "LLDB", Executables, AnyHost);
+			entry.program = "--";
+			return entry;
 		}
 	};
 }

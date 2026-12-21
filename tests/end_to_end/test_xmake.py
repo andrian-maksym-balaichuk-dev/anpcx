@@ -70,3 +70,16 @@ def test_a_failing_compile_fails_the_build(ok, project):
 
     # Then anpcx says so
     assert "build failed" in output
+
+
+def test_a_second_build_leaves_the_program_alone(ok, project):
+    # Given a built project
+    ok("build", cwd=project)
+    program = next((project / ".anpcx" / "build").rglob("release/app"))
+    stamp = program.stat().st_mtime_ns
+
+    # When nothing changed
+    ok("build", cwd=project)
+
+    # Then xmake linked nothing again
+    assert program.stat().st_mtime_ns == stamp

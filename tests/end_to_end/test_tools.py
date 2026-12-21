@@ -85,3 +85,38 @@ def test_a_debugger_loads_the_built_program(ok, tmp_path, debugger, arguments):
     subprocess.run([compiler, "-g", "-o", "app", "main.cpp"], cwd=tmp_path, check=True)
 
     assert "app" in ok(debugger, *arguments, cwd=tmp_path)
+
+
+@pytest.mark.parametrize("debugger, arguments", [
+    ("lldb", ["--batch", "-o", "image list"]),
+    ("gdb", ["--batch", "-ex", "info files"]),
+])
+def test_a_debugger_without_a_program_gets_the_one_run_would_start(ok, built, debugger, arguments):
+    need(debugger)
+    (built / "sub").mkdir()
+    # A repository marks where a project ends, as for `anpcx build`.
+    subprocess.run(["git", "init", "-q"], cwd=built, check=True)
+
+    assert "/app" in ok(debugger, *arguments, cwd=built / "sub")
+
+
+def test_doxygen_finds_the_project_file_from_below(ok, built):
+    need("doxygen")
+    (built / "Doxyfile").write_text("GENERATE_LATEX=NO\n")
+    (built / "sub").mkdir()
+    # A repository marks where a project ends, as for `anpcx build`.
+    subprocess.run(["git", "init", "-q"], cwd=built, check=True)
+
+    ok("doxygen", cwd=built / "sub")
+
+    assert (built / "html").is_dir()
+
+
+def test_a_meson_build_has_a_database_too(ok, tmp_path):
+    need("meson")
+    need("clang-tidy")
+    (tmp_path / "meson.build").write_text("project('demo', 'cpp')\nexecutable('app', 'main.cpp', cpp_args: '-DNEEDED=1')\n")
+    (tmp_path / "main.cpp").write_text(MAIN)
+    ok("build", cwd=tmp_path)
+
+    assert "no database" not in ok("clang-tidy", "--checks=-*,bugprone-*", "main.cpp", cwd=tmp_path)

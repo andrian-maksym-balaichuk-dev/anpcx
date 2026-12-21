@@ -582,6 +582,8 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **DEV-01** (P1) — Developer command suite.
   - Work: check, fmt, lint, test filters/list/failed, coverage, docs, debugger, sanitizers; use clang-format/tidy/cppcheck, CTest/Meson, GDB/LLDB/CDB, Doxygen.
   - Accept: Real tools, exit propagation, explicit fixes and no surprise source modification.
+  - Evidence: tests/end_to_end/test_tools.py with real clang-format, clang-tidy, clangd, cppcheck, doxygen, lldb and gdb; macOS arm64.
+  - Blocked: `cdb` is Windows only and has never run; next action: try it on a Windows machine. gdb cannot debug a native process on this Mac without code signing.
 
 - [ ] **DEV-02** (P1) — Tools, scripts, tasks and shells.
   - Work: Temporary tool execution (uvx-like), pinned install, multi-file scripts, dev shell, task runner, watch, templates and dependency prefetch.
