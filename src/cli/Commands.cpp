@@ -228,7 +228,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail("anpcx.toml already exists; `anpcx build` works as it is");
 			}
-			const auto isHere = [&](const std::string_view file) { return fs::exists(directory / file); };
+			const auto isHere = [&](const std::string_view file) { return HasFile(directory, file); };
 			const auto hasBuild = std::ranges::any_of(DefaultComponents().systems, [&](const SystemEntry& system) {
 				return std::ranges::any_of(system.descriptor.markers, isHere);
 			});
@@ -430,8 +430,7 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			const auto kept = cleared.value_or(0);
 			if (isJson)
 			{
-				std::println(
-				    "{}", Document({ { "cache", CacheRoot().string() }, { "dryRun", false }, { "kept", kept }, { "busy", !cleared } }));
+				std::println("{}", Document({ { "cache", CacheRoot().string() }, { "dryRun", false }, { "kept", kept }, { "busy", !cleared } }));
 				return 0;
 			}
 			if (!cleared)
@@ -1107,9 +1106,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 	namespace
 	{
 		// The commands that have to know which compiler and environment a build would use.
-		constexpr std::array<std::string_view, 16> Planning{ "add",      "bench", "build", "install",   "clean",  "lock",
-			                                                 "optimize", "plan",  "profile", "remove", "run",
-			                                                 "sync",     "test",  "tree",    "update", "why" };
+		constexpr std::array<std::string_view, 16> Planning{ "add",      "bench", "build",   "install", "clean", "lock",
+			                                                 "optimize", "plan",  "profile", "remove",  "run",   "sync",
+			                                                 "test",     "tree",  "update",  "why" };
 
 		// The compiler [environments.<name>] sets, when anpcx.toml has that environment.
 		std::string EnvironmentCompiler(const Result<Project>& project, const std::string& name)

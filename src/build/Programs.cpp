@@ -1,10 +1,14 @@
 #include <build/Programs.h>
 
+#include <build/Definition.h>
+#include <build/Executables.h>
 #include <platform/Environment.h>
 
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <thread>
+#include <utility>
 
 namespace anpcx
 {
@@ -21,7 +25,13 @@ namespace anpcx
 				                                                           { 0xCA, 0xFE, 0xBA, 0xBE },
 				                                                           { 0xFE, 0xED, 0xFA, 0xCF },
 				                                                           { 0xFE, 0xED, 0xFA, 0xCE } } };
-			if (file.extension() == ".exe")
+			// Objects and shared libraries start with the same bytes as programs.
+			const auto extension = file.extension();
+			if ((extension == ".o") || (extension == ".so") || (extension == ".dylib"))
+			{
+				return false;
+			}
+			if (extension == ".exe")
 			{
 				return true;
 			}
@@ -45,6 +55,50 @@ namespace anpcx
 		}
 		std::ranges::sort(found);
 		return found;
+	}
+
+	PackageNeeds FlagNeeds(const Project& project, const BuildOptions& options)
+	{
+		PackageNeeds needs{ .directory = EnvironmentState(project.state, options.environment),
+			                .lockfile = project.root / "anpcx.lock",
+			                .integration = CompilerFlagsRequest{} };
+		if (project.manifest)
+		{
+			needs.settings = project.manifest->providers;
+		}
+		if ((project.dependencies == DependencyOwner::Anpcx) && project.manifest)
+		{
+			for (const auto& [name, version] : project.manifest->dependencies)
+			{
+				needs.requirements.push_back({ .name = name, .version = version });
+			}
+		}
+		return needs;
+	}
+
+	unsigned JobCount(const Jobs jobs)
+	{
+		return (jobs == Jobs::Automatic) ? std::max(1U, std::thread::hardware_concurrency()) :
+		                                   static_cast<unsigned>(std::to_underlying(jobs));
+	}
+
+	Result<fs::path> FindProgram(const fs::path& directory, const std::string& target, const std::string_view noListing)
+	{
+		if (!target.empty())
+		{
+			for (const auto* const suffix : { "", ".exe" })
+			{
+				auto file = directory / (target + suffix);
+				if (fs::is_regular_file(file))
+				{
+					return file;
+				}
+			}
+			return Fail("no program " + target + " in " + directory.string() + " (" + std::string{ noListing } + ")");
+		}
+		Executables executables;
+		for (const auto& name : ProgramsIn(directory)) { executables[name] = directory / name; }
+		return ChooseExecutable(executables, target);
 	}
 
 	// The variables the package manager's flags take in the conventions of make's own rules.

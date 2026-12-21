@@ -523,10 +523,14 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **ECO-01** (P1) — pkg-config/pkgconf and local libraries.
   - Work: Independent provider/discovery adapters for installed headers, static/shared libs, native package metadata; use explicit system dependencies.
   - Accept: CMake/Meson/Direct fixtures and transitive link order/runtime tests.
+  - Evidence: `--provider pkg-config` with Make, Ninja build files, qmake and single files (tests/end_to_end/test_matrix.py against real pkgconf); macOS arm64.
+  - Open: no CMake or Meson fixtures through this provider, no local libraries without a `.pc` file, no transitive link order test.
 
 - [ ] **ECO-02** (P1) — Make and standalone Ninja.
   - Work: Register build adapters, target selection, artifact/run/test where meaningful; evaluated importers preserve implicit/recursive rules or delegate.
   - Accept: Handwritten build graphs execute, migrate and validate without reimplementing native engines.
+  - Evidence: tests/end_to_end/test_make.py and test_ninja_build.py with the real tools; macOS arm64.
+  - Open: no importer or migration of Makefile or build.ninja graphs.
 
 - [ ] **ECO-03** (P1) — Xmake, MSBuild and Xcode.
   - Work: Native project, configuration/platform and artifact discovery; import evaluated settings/Lua/project properties; differentiate native systems from CMake generators.
@@ -543,6 +547,7 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **ECO-06** (P2) — Additional project adapters.
   - Work: build2, QMake, Premake, SCons and custom commands; native evaluated model when available.
   - Accept: Real sample projects; no fabricated equivalence.
+  - Evidence (qmake only): tests/end_to_end/test_qmake.py with real qmake 6.11 and its pairs in test_matrix.py; macOS arm64.
 
 - [ ] **ECO-07** (P2) — Additional providers.
   - Work: Conda/Pixi, Spack, build2 packages, NuGet native, Homebrew, MSYS2, APT/DNF/Pacman and Nix where applicable. Distinguish discovery from management.

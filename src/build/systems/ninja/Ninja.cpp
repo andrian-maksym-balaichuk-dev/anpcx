@@ -1,7 +1,6 @@
 #include <build/systems/ninja/Ninja.h>
 
 #include <build/Definition.h>
-#include <build/Executables.h>
 #include <build/Programs.h>
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
@@ -16,8 +15,8 @@ namespace anpcx
 		namespace fs = std::filesystem;
 		using Clock = std::chrono::steady_clock;
 
-		constexpr std::string_view NoListing =
-		    "Ninja does not list its programs; name the built file with --target, or leave only one in the project directory";
+		constexpr std::string_view NoListing = "Ninja does not list its programs; name the built file with --target, "
+		                                       "or leave only one in the project directory";
 
 		bool HasTarget(const std::string& text, const std::string_view target)
 		{
@@ -28,21 +27,7 @@ namespace anpcx
 
 	PackageNeeds NinjaSystem::DescribePackages(const Project& project, const BuildOptions& options)
 	{
-		PackageNeeds needs{ .directory = EnvironmentState(project.state, options.environment),
-			                .lockfile = project.root / "anpcx.lock",
-			                .integration = CompilerFlagsRequest{} };
-		if (project.manifest)
-		{
-			needs.settings = project.manifest->providers;
-		}
-		if ((project.dependencies == DependencyOwner::Anpcx) && project.manifest)
-		{
-			for (const auto& [name, version] : project.manifest->dependencies)
-			{
-				needs.requirements.push_back({ .name = name, .version = version });
-			}
-		}
-		return needs;
+		return FlagNeeds(project, options);
 	}
 
 	Result<BuildResult> NinjaSystem::Build(const BuildRequest& request)
@@ -80,12 +65,16 @@ namespace anpcx
 		}
 		const auto& ninja = *planned->entry;
 		auto command = ninja.command(
-		    { .program = planned->program.string(), .directory = project->root, .jobs = options.configuration.jobs, .target = options.target });
+		    { .program = planned->program.string(),
+		      .directory = project->root,
+		      .jobs = options.configuration.jobs,
+		      .target = options.target });
 		command.insert(command.begin() + 1, options.systemArguments.begin(), options.systemArguments.end());
 		const auto stepLog = project->root / ninja.log;
 		const auto mark = MarkEnd(stepLog);
 		const auto start = Clock::now();
-		ANPCX_TRY(code, Run({ .arguments = command, .environment = FlagEnvironment(dependencies, options), .output = options.toolOutput }));
+		ANPCX_TRY(
+		    code, Run({ .arguments = command, .environment = FlagEnvironment(dependencies, options), .output = options.toolOutput }));
 		report.buildTime = Clock::now() - start;
 		if (code != 0)
 		{
@@ -120,20 +109,6 @@ namespace anpcx
 
 	Result<fs::path> NinjaSystem::FindExecutable(const BuildResult& report, const std::string& target)
 	{
-		if (!target.empty())
-		{
-			for (const auto* const suffix : { "", ".exe" })
-			{
-				auto file = report.buildDirectory / (target + suffix);
-				if (fs::is_regular_file(file))
-				{
-					return file;
-				}
-			}
-			return Fail("no program " + target + " in " + report.buildDirectory.string() + " (" + std::string{ NoListing } + ")");
-		}
-		Executables executables;
-		for (const auto& name : ProgramsIn(report.buildDirectory)) { executables[name] = report.buildDirectory / name; }
-		return ChooseExecutable(executables, target);
+		return FindProgram(report.buildDirectory, target, NoListing);
 	}
 }

@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace anpcx
 {
@@ -20,6 +21,31 @@ namespace anpcx
 	 * @return Its contents; empty when it cannot be read.
 	 */
 	[[nodiscard]] std::optional<std::string> ReadFile(const std::filesystem::path& path);
+
+	/**
+	 * @brief Asks whether a directory holds a build file.
+	 *
+	 * @param directory Where to look.
+	 * @param marker A file name, or "*.ext" for any file with that extension.
+	 * @return Whether one exists.
+	 */
+	[[nodiscard]] inline bool HasFile(const std::filesystem::path& directory, const std::string_view marker)
+	{
+		std::error_code error;
+		if (!marker.starts_with("*."))
+		{
+			return std::filesystem::exists(directory / marker, error);
+		}
+		std::filesystem::directory_iterator it{ directory, error };
+		for (const std::filesystem::directory_iterator end; !error && (it != end); it.increment(error))
+		{
+			if (it->path().extension() == marker.substr(1))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	/**
 	 * @brief Where a growing file ended.

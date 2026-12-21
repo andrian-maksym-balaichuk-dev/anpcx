@@ -16,9 +16,9 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make, ninja-build |
-| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, make, ninja-build |
-| pkg-config | partial | partial | partial | sync, requirements, offline | direct, make, ninja-build |
+| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, qmake, make, ninja-build |
+| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, qmake, make, ninja-build |
+| pkg-config | partial | partial | partial | sync, requirements, offline | direct, qmake, make, ninja-build |
 
 ## Build systems
 
@@ -27,6 +27,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | CMake | full | full | partial | test, run, presets, any-generator, generated-project | ninja, ninja-multi, makefiles, xcode, visual-studio, nmake, mingw |
 | Meson | partial | partial | partial | test, run, generated-project | ninja |
 | direct compilation | full | full | partial | single-file | - |
+| qmake | partial | partial | unsupported | test, run | - |
 | Make | partial | partial | partial | test, run | - |
 | Ninja build file | partial | partial | partial | test, run | ninja |
 

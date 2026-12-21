@@ -4,5 +4,6 @@ target_link_libraries(anpcx_build PUBLIC anpcx::package anpcx::workspace anpcx::
 add_subdirectory(systems/cmake)
 add_subdirectory(systems/meson)
 add_subdirectory(systems/direct)
+add_subdirectory(systems/qmake)
 add_subdirectory(systems/make)
 add_subdirectory(systems/ninja)

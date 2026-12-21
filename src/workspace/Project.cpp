@@ -38,7 +38,7 @@ namespace anpcx
 				}
 				for (auto i = std::size_t{ 0 }; i < buildFiles.size(); ++i)
 				{
-					if (fs::exists(directory / buildFiles[i]))
+					if (HasFile(directory, buildFiles[i]))
 					{
 						outermost[i] = directory;
 					}
@@ -53,7 +53,7 @@ namespace anpcx
 				}
 			}
 			// Without a repository boundary, never climb into a directory that may be unrelated.
-			const auto isHere = [&](const std::string_view file) { return fs::exists(from / file); };
+			const auto isHere = [&](const std::string_view file) { return HasFile(from, file); };
 			return std::ranges::any_of(buildFiles, isHere) ? from : fs::path{};
 		}
 		std::optional<std::string> ReferencedValue(const ProviderSettings& value, const fs::path& root)
@@ -153,7 +153,7 @@ namespace anpcx
 		}
 		for (const auto file : buildFiles)
 		{
-			if (fs::exists(project.root / file))
+			if (HasFile(project.root, file))
 			{
 				project.markers.emplace_back(file);
 			}

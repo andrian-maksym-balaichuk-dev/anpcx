@@ -1,6 +1,7 @@
 #include <application/InspectService.h>
 
 #include <application/Planner.h>
+#include <platform/FileSystem.h>
 
 #include <nlohmann/json.hpp>
 
@@ -19,7 +20,7 @@ namespace anpcx
 			Json found = Json::array();
 			for (const auto name : names)
 			{
-				if (fs::exists(root / name))
+				if (HasFile(root, name))
 				{
 					found.push_back(name);
 				}

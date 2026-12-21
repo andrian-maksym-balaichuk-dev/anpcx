@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <platform/FileSystem.h>
 #include <span>
 #include <string>
 #include <string_view>
@@ -83,9 +84,7 @@ namespace anpcx
 	 */
 	[[nodiscard]] inline bool HasMarker(const std::filesystem::path& root, const std::span<const std::string_view> markers)
 	{
-		return std::ranges::any_of(markers, [&](const std::string_view file) {
-			return std::filesystem::exists(root / file);
-		});
+		return std::ranges::any_of(markers, [&](const std::string_view file) { return HasFile(root, file); });
 	}
 
 	/**
