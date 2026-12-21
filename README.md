@@ -179,6 +179,7 @@ you name one (or, for `cppcheck`, files). A CMake build directory configured bef
 configured afresh. `anpcx lldb` and `anpcx gdb` without a program build and open the one `run` would start;
 `anpcx doxygen` without a file runs in the project root.
 `distcc` compiles only when named, with `--compiler-cache distcc`; which hosts it uses is its own setting.
+`icecc` compiles only when named too, with `--compiler-cache icecc`; BuildCache is chosen like ccache and sccache.
 
 If a newly created header can hide one later in the include path, enable `strict-headers` in the selected Ninja
 table. On managed CMake and Meson builds this clears Ninja’s dependency log before building, so requested
