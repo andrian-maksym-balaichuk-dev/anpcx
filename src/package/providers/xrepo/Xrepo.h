@@ -28,7 +28,7 @@ namespace anpcx
 			descriptor.manifestName = "anpcx.toml";
 			descriptor.note = "xrepo has no manifest here; list packages under [dependencies] in anpcx.toml";
 			descriptor.produces = { IntegrationKind::CompilerFlags };
-			descriptor.traits = { ProviderTrait::Requirements };
+			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::Offline };
 			return descriptor;
 		}
 		/**
@@ -39,6 +39,18 @@ namespace anpcx
 		 * @copydoc ProviderEntry::sync
 		 */
 		[[nodiscard]] static Result<std::optional<SyncResult>> Sync(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::lock
+		 */
+		[[nodiscard]] static Result<std::optional<LockResult>> Lock(const LockRequest& request);
+		/**
+		 * @copydoc ProviderEntry::graph
+		 */
+		[[nodiscard]] static Result<std::optional<DependencyGraph>> Graph(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::ownsLockfile
+		 */
+		[[nodiscard]] static bool OwnsLockfile(std::string_view text);
 		/**
 		 * @copydoc ProviderEntry::tool
 		 */

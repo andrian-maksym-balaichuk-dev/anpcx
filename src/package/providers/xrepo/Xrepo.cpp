@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <sstream>
 
 namespace anpcx
@@ -37,19 +38,61 @@ namespace anpcx
 			return command;
 		}
 
-		Result<std::size_t> Install(const PrepareRequest& request)
+		// A lockfile's version stands in for the one asked for.
+		Requirement Pinned(Requirement requirement, const std::vector<LockedPackage>& pins)
+		{
+			if (const auto pin = std::ranges::find(pins, requirement.name, &LockedPackage::name); pin != pins.end())
+			{
+				requirement.version = pin->version;
+			}
+			return requirement;
+		}
+
+		// Empty when xrepo has no such package installed; it exits 0 either way.
+		Result<nlohmann::json> Fetch(const fs::path& program, const Requirement& requirement)
+		{
+			std::string output;
+			ANPCX_CHECK(RunManager(Command(program, { "fetch", "--json" }, requirement), {}, &output));
+			auto found = nlohmann::json::parse(output, nullptr, false);
+			return (found.is_array() && !found.empty()) ? found.front() : nlohmann::json::object();
+		}
+
+		Result<std::size_t> Install(const PrepareRequest& request, const std::vector<LockedPackage>& pins)
 		{
 			const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
 			if (declared == nullptr)
 			{
 				return Fail("xrepo installs what [dependencies] of anpcx.toml lists", ErrorKind::NotImplemented);
 			}
-			for (const auto& requirement : declared->packages)
+			for (const auto& asked : declared->packages)
 			{
 				ANPCX_TRY(program, Program());
+				const auto requirement = Pinned(asked, pins);
+				if (request.network == NetworkPolicy::Offline)
+				{
+					// xrepo cannot be told to stay off the network, so it is not asked to install.
+					ANPCX_TRY(found, Fetch(program, requirement));
+					if (found.empty())
+					{
+						return Fail(requirement.name + " is not installed, and --offline does not install it", ErrorKind::Usage);
+					}
+					continue;
+				}
 				ANPCX_CHECK(RunManager(Command(program, { "install", "--yes" }, requirement)));
 			}
 			return declared->packages.size();
+		}
+
+		Result<std::size_t> Install(const PrepareRequest& request)
+		{
+			ANPCX_TRY(pins, ReadLock(request, Name));
+			return Install(request, pins);
+		}
+
+		bool HasNothingToInstall(const PrepareRequest& request)
+		{
+			const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
+			return (declared != nullptr) && declared->packages.empty();
 		}
 
 		Result<PackageEnvironment> EnvironmentXrepo(const PrepareRequest& request)
@@ -64,9 +107,11 @@ namespace anpcx
 				return Fail("xrepo gives compiler flags only", ErrorKind::NotImplemented);
 			}
 			ANPCX_TRY(program, Program());
+			ANPCX_TRY(pins, ReadLock(request, Name));
 			CompilerFlags flags;
-			for (const auto& requirement : std::get<DeclaredRequirements>(request.source).packages)
+			for (const auto& asked : std::get<DeclaredRequirements>(request.source).packages)
 			{
+				const auto requirement = Pinned(asked, pins);
 				std::string output;
 				ANPCX_CHECK(RunManager(Command(program, { "fetch", "--cflags", "--ldflags" }, requirement), {}, &output));
 				// Colour codes would become arguments.
@@ -88,11 +133,60 @@ namespace anpcx
 		}
 	}
 
-	// Nothing is locked here; this installs what the next build would.
 	Result<std::optional<SyncResult>> XrepoProvider::Sync(const SyncRequest& request)
 	{
 		ANPCX_TRY(count, Install(request));
 		return SyncResult{ .dependencies = count, .status = EnvironmentStatus::Installed };
+	}
+
+	// xrepo shows only the packages asked for, not what they need, so the lock and the tree stop there.
+	Result<std::optional<LockResult>> XrepoProvider::Lock(const LockRequest& request)
+	{
+		const auto& prepare = request.prepare;
+		if (HasNothingToInstall(prepare))
+		{
+			return std::optional<LockResult>{};
+		}
+		std::vector<LockedPackage> pins;
+		if (request.pins == PinPolicy::Keep)
+		{
+			ANPCX_TRY(kept, ReadLock(prepare, Name));
+			pins = std::move(kept);
+		}
+		ANPCX_CHECK(Install(prepare, pins));
+		ANPCX_TRY(program, Program());
+		std::vector<LockedPackage> locked;
+		for (const auto& asked : std::get<DeclaredRequirements>(prepare.source).packages)
+		{
+			ANPCX_TRY(found, Fetch(program, Pinned(asked, pins)));
+			locked.push_back({ .name = asked.name, .version = found.value("version", std::string{}) });
+		}
+		ANPCX_CHECK(WriteLock(prepare.lockfile, Name, locked));
+		return std::optional{ LockResult{ .lockfile = prepare.lockfile } };
+	}
+
+	Result<std::optional<DependencyGraph>> XrepoProvider::Graph(const SyncRequest& request)
+	{
+		if (HasNothingToInstall(request))
+		{
+			return std::optional<DependencyGraph>{};
+		}
+		ANPCX_TRY(pins, ReadLock(request, Name));
+		ANPCX_CHECK(Install(request, pins));
+		ANPCX_TRY(program, Program());
+		DependencyGraph graph{ .nodes = { DependencyNode{} } };
+		for (const auto& asked : std::get<DeclaredRequirements>(request.source).packages)
+		{
+			ANPCX_TRY(found, Fetch(program, Pinned(asked, pins)));
+			graph.nodes.front().dependencies.push_back(graph.nodes.size());
+			graph.nodes.push_back({ .name = asked.name, .version = found.value("version", std::string{}) });
+		}
+		return std::optional{ std::move(graph) };
+	}
+
+	bool XrepoProvider::OwnsLockfile(const std::string_view text)
+	{
+		return OwnsLock(text, Name);
 	}
 
 	Result<PackageEnvironment> XrepoProvider::Prepare(const PrepareRequest& request)

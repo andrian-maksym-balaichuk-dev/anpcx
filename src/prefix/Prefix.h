@@ -1,5 +1,6 @@
 #pragma once
 
+#include <model/DependencyGraph.h>
 #include <package/Provider.h>
 #include <platform/Process.h>
 
@@ -58,4 +59,61 @@ namespace anpcx
 	 */
 	[[nodiscard]] Result<>
 	RunManager(const std::vector<std::string>& command, const Environment& environment = {}, std::string* capture = nullptr);
+
+	/**
+	 * @brief One package as a lockfile records it.
+	 */
+	struct LockedPackage
+	{
+		std::string name;
+		std::string version;
+		std::string detail{}; /**< what else names it exactly: conda's build, Spack's hash */
+	};
+
+	/**
+	 * @brief Whether the text of anpcx.lock is this provider's.
+	 *
+	 * @param text The file.
+	 * @param provider The provider's id.
+	 * @return False for a file that another provider wrote.
+	 */
+	[[nodiscard]] bool OwnsLock(std::string_view text, std::string_view provider);
+
+	/**
+	 * @brief What the lockfile pins, to be honoured by an install.
+	 *
+	 * @param request What is installed.
+	 * @param provider The provider's id.
+	 * @return The pins; none when there is no lockfile. An error when --locked has none, lacks a requirement, or the
+	 *         file is another provider's.
+	 */
+	[[nodiscard]] Result<std::vector<LockedPackage>> ReadLock(const PrepareRequest& request, std::string_view provider);
+
+	/**
+	 * @brief Writes the lockfile.
+	 *
+	 * @param lockfile Where.
+	 * @param provider The provider's id.
+	 * @param packages What to pin.
+	 * @return An error when it cannot be written.
+	 */
+	[[nodiscard]] Result<>
+	WriteLock(const std::filesystem::path& lockfile, std::string_view provider, std::span<const LockedPackage> packages);
+
+	/**
+	 * @brief The packages a conda environment holds, as it records them.
+	 *
+	 * @param prefix A conda environment.
+	 * @return Name, version and build, sorted by name.
+	 */
+	[[nodiscard]] std::vector<LockedPackage> CondaPackages(const std::filesystem::path& prefix);
+
+	/**
+	 * @brief What depends on what in a conda environment.
+	 *
+	 * @param prefix A conda environment.
+	 * @param direct The packages the project asked for.
+	 * @return The graph; the project is the first node.
+	 */
+	[[nodiscard]] DependencyGraph CondaGraph(const std::filesystem::path& prefix, std::span<const std::string> direct);
 }

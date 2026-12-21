@@ -40,6 +40,18 @@ namespace anpcx
 		 */
 		[[nodiscard]] static Result<std::optional<SyncResult>> Sync(const SyncRequest& request);
 		/**
+		 * @copydoc ProviderEntry::lock
+		 */
+		[[nodiscard]] static Result<std::optional<LockResult>> Lock(const LockRequest& request);
+		/**
+		 * @copydoc ProviderEntry::graph
+		 */
+		[[nodiscard]] static Result<std::optional<DependencyGraph>> Graph(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::ownsLockfile
+		 */
+		[[nodiscard]] static bool OwnsLockfile(std::string_view text);
+		/**
 		 * @copydoc ProviderEntry::tool
 		 */
 		[[nodiscard]] static Result<int> Tool(const ProviderSettings& settings, std::span<const std::string> arguments);

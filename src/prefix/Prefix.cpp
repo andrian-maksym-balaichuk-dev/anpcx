@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <set>
 
 namespace anpcx
@@ -192,5 +193,129 @@ namespace anpcx
 			return Fail(fs::path{ command.front() }.filename().string() + " failed (see its output above)", ErrorKind::Failed);
 		}
 		return {};
+	}
+
+	bool OwnsLock(const std::string_view text, const std::string_view provider)
+	{
+		const auto lock = nlohmann::json::parse(text, nullptr, false);
+		// A damaged file is still ours to report.
+		return lock.is_discarded() || (lock.is_object() && (lock.value("provider", std::string{}) == provider));
+	}
+
+	Result<std::vector<LockedPackage>> ReadLock(const PrepareRequest& request, const std::string_view provider)
+	{
+		const auto text = ReadFile(request.lockfile);
+		if (!text)
+		{
+			if (request.lockPolicy == LockPolicy::Locked)
+			{
+				return Fail("--locked needs " + request.lockfile.string() + "; create it with `anpcx lock`", ErrorKind::Usage);
+			}
+			return std::vector<LockedPackage>{};
+		}
+		const auto lock = nlohmann::json::parse(*text, nullptr, false);
+		if (!lock.is_object() || (lock.value("provider", std::string{}) != provider))
+		{
+			return Fail(request.lockfile.string() + " was not written for " + std::string{ provider } + "; `anpcx update` writes a new one");
+		}
+		std::vector<LockedPackage> pins;
+		for (const auto& item : lock.value("packages", nlohmann::json::array()))
+		{
+			pins.push_back(
+			    { .name = item.value("name", std::string{}),
+			      .version = item.value("version", std::string{}),
+			      .detail = item.value("detail", std::string{}) });
+		}
+		const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
+		if ((request.lockPolicy == LockPolicy::Locked) && (declared != nullptr))
+		{
+			for (const auto& requirement : declared->packages)
+			{
+				if (!std::ranges::contains(pins, requirement.name, &LockedPackage::name))
+				{
+					return Fail(requirement.name + " is not in " + request.lockfile.string() + "; run `anpcx lock`", ErrorKind::Usage);
+				}
+			}
+		}
+		return pins;
+	}
+
+	Result<> WriteLock(const fs::path& lockfile, const std::string_view provider, const std::span<const LockedPackage> packages)
+	{
+		auto list = nlohmann::json::array();
+		for (const auto& package : packages)
+		{
+			list.push_back({ { "name", package.name }, { "version", package.version }, { "detail", package.detail } });
+		}
+		const nlohmann::json lock{ { "provider", provider }, { "packages", list } };
+		return WriteFile(lockfile, lock.dump(2) + "\n");
+	}
+
+	namespace
+	{
+		std::vector<nlohmann::json> CondaRecords(const fs::path& prefix)
+		{
+			std::vector<nlohmann::json> records;
+			std::error_code error;
+			for (fs::directory_iterator it{ prefix / "conda-meta", error }, end; !error && (it != end); it.increment(error))
+			{
+				auto record = nlohmann::json::parse(ReadFile(it->path()).value_or(""), nullptr, false);
+				if (record.is_object() && record.contains("name"))
+				{
+					records.push_back(std::move(record));
+				}
+			}
+			std::ranges::sort(records, {}, [](const nlohmann::json& record) {
+				return record.at("name").get<std::string>();
+			});
+			return records;
+		}
+	}
+
+	std::vector<LockedPackage> CondaPackages(const fs::path& prefix)
+	{
+		std::vector<LockedPackage> packages;
+		for (const auto& record : CondaRecords(prefix))
+		{
+			packages.push_back(
+			    { .name = record.at("name").get<std::string>(),
+			      .version = record.value("version", std::string{}),
+			      .detail = record.value("build", std::string{}) });
+		}
+		return packages;
+	}
+
+	DependencyGraph CondaGraph(const fs::path& prefix, const std::span<const std::string> direct)
+	{
+		DependencyGraph graph{ .nodes = { DependencyNode{} } };
+		const auto records = CondaRecords(prefix);
+		std::map<std::string, std::size_t> indexes;
+		for (const auto& record : records)
+		{
+			indexes.emplace(record.at("name").get<std::string>(), graph.nodes.size());
+			graph.nodes.push_back(
+			    { .name = record.at("name").get<std::string>(),
+			      .version = record.value("version", std::string{}),
+			      .source = record.value("channel", std::string{}) });
+		}
+		const auto link = [&](DependencyNode& node, const std::string& name) {
+			if (const auto found = indexes.find(name); found != indexes.end())
+			{
+				node.dependencies.push_back(found->second);
+			}
+		};
+		for (const auto& record : records)
+		{
+			auto& node = graph.nodes[indexes.at(record.at("name").get<std::string>())];
+			for (const auto& depends : record.value("depends", std::vector<std::string>{}))
+			{
+				// "zlib >=1.3,<2.0a0": the name is the first word; "__glibc" is a property of the machine.
+				link(node, depends.substr(0, depends.find(' ')));
+			}
+			std::ranges::sort(node.dependencies);
+			node.dependencies.erase(std::ranges::unique(node.dependencies).begin(), node.dependencies.end());
+		}
+		for (const auto& name : direct) { link(graph.nodes.front(), name); }
+		return graph;
 	}
 }

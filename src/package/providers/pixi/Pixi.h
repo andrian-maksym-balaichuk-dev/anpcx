@@ -19,7 +19,7 @@ namespace anpcx
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "pixi" };
 			static constexpr std::array<std::string_view, 1> Markers{ "pixi.toml" };
-			static constexpr std::array<std::string_view, 0> Settings{};
+			static constexpr std::array<std::string_view, 1> Settings{ "channels" };
 			ProviderDescriptor descriptor;
 			descriptor.id = { "pixi" };
 			descriptor.name = "pixi";
@@ -28,8 +28,10 @@ namespace anpcx
 			descriptor.settings = Settings;
 			descriptor.markers = Markers;
 			descriptor.manifestName = "pixi.toml";
+			descriptor.note =
+			    "pixi installs what pixi.toml lists, or [dependencies] of anpcx.toml when there is no pixi.toml";
 			descriptor.produces = { IntegrationKind::Toolchain, IntegrationKind::CompilerFlags };
-			descriptor.traits = { ProviderTrait::Offline };
+			descriptor.traits = { ProviderTrait::Requirements, ProviderTrait::Offline };
 			return descriptor;
 		}
 		/**
@@ -40,6 +42,18 @@ namespace anpcx
 		 * @copydoc ProviderEntry::sync
 		 */
 		[[nodiscard]] static Result<std::optional<SyncResult>> Sync(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::lock
+		 */
+		[[nodiscard]] static Result<std::optional<LockResult>> Lock(const LockRequest& request);
+		/**
+		 * @copydoc ProviderEntry::graph
+		 */
+		[[nodiscard]] static Result<std::optional<DependencyGraph>> Graph(const SyncRequest& request);
+		/**
+		 * @copydoc ProviderEntry::ownsLockfile
+		 */
+		[[nodiscard]] static bool OwnsLockfile(std::string_view text);
 		/**
 		 * @copydoc ProviderEntry::tool
 		 */

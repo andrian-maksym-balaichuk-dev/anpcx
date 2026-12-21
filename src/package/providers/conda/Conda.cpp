@@ -41,7 +41,8 @@ namespace anpcx
 			return requirement.name + (hasOperator ? "" : "=") + version;
 		}
 
-		Result<std::size_t> Install(const PrepareRequest& request)
+		// What the lockfile pins stands in for the requirements: the same builds, with what they need.
+		Result<std::size_t> Install(const PrepareRequest& request, const std::vector<LockedPackage>& pins)
 		{
 			const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
 			if (declared == nullptr)
@@ -68,7 +69,14 @@ namespace anpcx
 			{
 				command.emplace_back("--offline");
 			}
-			for (const auto& requirement : declared->packages) { command.push_back(Spec(requirement)); }
+			if (pins.empty())
+			{
+				for (const auto& requirement : declared->packages) { command.push_back(Spec(requirement)); }
+			}
+			else
+			{
+				for (const auto& pin : pins) { command.push_back(pin.name + "=" + pin.version + "=" + pin.detail); }
+			}
 			// The same command over an environment that is there would only spend time.
 			std::string stamp;
 			for (const auto& word : command) { stamp += word + "\n"; }
@@ -84,6 +92,28 @@ namespace anpcx
 				ANPCX_CHECK(WriteFile(stampFile, stamp));
 			}
 			return declared->packages.size();
+		}
+
+		Result<std::size_t> Install(const PrepareRequest& request)
+		{
+			ANPCX_TRY(pins, ReadLock(request, Name));
+			return Install(request, pins);
+		}
+
+		bool HasNothingToInstall(const PrepareRequest& request)
+		{
+			const auto* const declared = std::get_if<DeclaredRequirements>(&request.source);
+			return (declared != nullptr) && declared->packages.empty();
+		}
+
+		std::vector<std::string> Direct(const PrepareRequest& request)
+		{
+			std::vector<std::string> names;
+			for (const auto& requirement : std::get<DeclaredRequirements>(request.source).packages)
+			{
+				names.push_back(requirement.name);
+			}
+			return names;
 		}
 
 		Result<PackageEnvironment> EnvironmentConda(const PrepareRequest& request)
@@ -104,11 +134,43 @@ namespace anpcx
 		}
 	}
 
-	// Nothing is locked here; this installs what the next build would.
 	Result<std::optional<SyncResult>> CondaProvider::Sync(const SyncRequest& request)
 	{
 		ANPCX_TRY(count, Install(request));
 		return SyncResult{ .dependencies = count, .status = EnvironmentStatus::Installed };
+	}
+
+	Result<std::optional<LockResult>> CondaProvider::Lock(const LockRequest& request)
+	{
+		const auto& prepare = request.prepare;
+		if (HasNothingToInstall(prepare))
+		{
+			return std::optional<LockResult>{};
+		}
+		std::vector<LockedPackage> pins;
+		if (request.pins == PinPolicy::Keep)
+		{
+			ANPCX_TRY(kept, ReadLock(prepare, Name));
+			pins = std::move(kept);
+		}
+		ANPCX_CHECK(Install(prepare, pins));
+		ANPCX_CHECK(WriteLock(prepare.lockfile, Name, CondaPackages(prepare.directory / "env")));
+		return std::optional{ LockResult{ .lockfile = prepare.lockfile } };
+	}
+
+	Result<std::optional<DependencyGraph>> CondaProvider::Graph(const SyncRequest& request)
+	{
+		if (HasNothingToInstall(request))
+		{
+			return std::optional<DependencyGraph>{};
+		}
+		ANPCX_CHECK(Install(request));
+		return std::optional{ CondaGraph(request.directory / "env", Direct(request)) };
+	}
+
+	bool CondaProvider::OwnsLockfile(const std::string_view text)
+	{
+		return OwnsLock(text, Name);
 	}
 
 	Result<PackageEnvironment> CondaProvider::Prepare(const PrepareRequest& request)
