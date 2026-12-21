@@ -33,7 +33,7 @@ def test_a_bazel_project_builds_runs_and_tests(ok, project):
     # Given a module with a program and a test
     # When it is run and tested
     ok("build", cwd=project)
-    ran = ok("run", cwd=project)
+    ran = ok("run", "--target", "app", cwd=project)
     tested = ok("test", cwd=project)
 
     # Then bazel did the work without leaving links in the sources
