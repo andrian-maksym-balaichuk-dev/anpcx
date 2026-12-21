@@ -70,6 +70,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
 | clang-format | delegated | delegated | delegated | - | - |
+| clang-tidy | delegated | delegated | delegated | - | - |
 <!-- end of the generated part -->
 
 ## Limits
