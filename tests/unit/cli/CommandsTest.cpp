@@ -639,7 +639,7 @@ TEST_F(Commands, GivenACMakeProjectWhenInitializedThenItIsAdoptedWithoutReconfig
 TEST_F(Commands, GivenADetectedOnlyProjectWhenInitializedThenItIsRefused)
 {
 	// Given
-	File("old/BUILD.gn", "");
+	File("old/app.vcxproj", "");
 
 	// When
 	Fails({ "init", "old" }, anpcx::ErrorKind::NotImplemented);

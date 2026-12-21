@@ -32,6 +32,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | SCons | partial | partial | unsupported | test, run | - |
 | Premake | partial | partial | unsupported | test, run | - |
 | Bazel | partial | partial | unsupported | test, run | - |
+| GN | partial | partial | unsupported | test, run | - |
 | Make | partial | partial | partial | test, run | - |
 | Ninja build file | partial | partial | partial | test, run | ninja |
 | qmake | partial | partial | unsupported | test, run | - |

@@ -32,6 +32,17 @@ namespace
 			  { { "premake5.lua", "workspace \"app\"\n  configurations { \"Debug\", \"Release\" }\nproject \"app\"\n  kind \"ConsoleApp\"\n  language \"C++\"\n  files { \"main.cpp\" }\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "bazel", { { "MODULE.bazel", "" }, { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "gn",
+			  { { ".gn", "buildconfig = \"//BUILDCONFIG.gn\"\n" },
+			    { "BUILDCONFIG.gn", "set_default_toolchain(\"//:host\")\n" },
+			    { "BUILD.gn",
+			      "toolchain(\"host\") {\n  tool(\"cxx\") {\n    depfile = \"{{output}}.d\"\n    depsformat = "
+			      "\"gcc\"\n    command = \"c++ -MMD -MF $depfile {{defines}} -c {{source}} -o {{output}}\"\n    "
+			      "outputs = [ \"{{source_out_dir}}/{{source_name_part}}.o\" ]\n  }\n  tool(\"link\") {\n    command = "
+			      "\"c++ {{inputs}} -o {{output}}\"\n    outputs = [ \"{{root_out_dir}}/{{target_output_name}}\" ]\n  "
+			      "}\n  tool(\"stamp\") {\n    command = \"touch {{output}}\"\n  }\n}\nexecutable(\"app\") {\n  "
+			      "sources = [ \"main.cpp\" ]\n}\n" },
+			    { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "xmake",
 			  { { "xmake.lua", "target(\"app\")\n  set_kind(\"binary\")\n  add_files(\"main.cpp\")\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
@@ -87,8 +98,8 @@ namespace
 			return std::ranges::any_of(programs, isFound) ? "" : std::string{ programs.front() };
 		}
 		// Not named by the descriptor, because `anpcx <id>` does not run them.
-		for (const auto& [id, program] :
-		     { std::pair{ "autotools", "autoreconf" }, std::pair{ "qmake", "make" }, std::pair{ "premake", "make" } })
+		for (const auto& [id, program] : { std::pair{ "autotools", "autoreconf" }, std::pair{ "qmake", "make" },
+		                                   std::pair{ "premake", "make" }, std::pair{ "gn", "ninja" } })
 		{
 			if (system.id.value == id)
 			{
