@@ -40,6 +40,7 @@ namespace anpcx
 	struct BuildResult
 	{
 		std::filesystem::path buildDirectory;
+		std::filesystem::path sourceDirectory;          /**< only where `test` needs it */
 		std::filesystem::path executable;               /**< single files only */
 		CompileStatus compile{ CompileStatus::Reused }; /**< single files only */
 		ConfigureStatus configure{ ConfigureStatus::Skipped };

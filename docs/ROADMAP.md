@@ -535,6 +535,8 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **ECO-03** (P1) — Xmake, MSBuild and Xcode.
   - Work: Native project, configuration/platform and artifact discovery; import evaluated settings/Lua/project properties; differentiate native systems from CMake generators.
   - Accept: Real toolchain fixtures, test/install and safe partial conversion evidence.
+  - Evidence (Xmake only): tests/end_to_end/test_xmake.py and its pairs in test_matrix.py with xmake 3.1.3; macOS arm64.
+  - Open: MSBuild needs Windows; Xcode needs a full Xcode install; no import of Xmake settings.
 
 - [ ] **ECO-04** (P1) — Additional dependency sources.
   - Work: Xrepo, git/local source, FetchContent, CPM and Meson WrapDB with pins, checksums and native metadata.

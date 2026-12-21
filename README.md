@@ -36,7 +36,7 @@ against 230 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs
 
 ## Requirements
 
-- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`, qmake and make for a `*.pro`, make (and autoconf for a checkout) for a `configure.ac`
+- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`, qmake and make for a `*.pro`, make (and autoconf for a checkout) for a `configure.ac`, Xmake for an `xmake.lua`
 - Windows 10 1903 or later for names and arguments outside the system's code page
 - Optional: vcpkg, found through `VCPKG_ROOT` or `PATH`
 - Optional: Ninja (faster builds, step timings), ccache or sccache, Conan 2 for dependencies; without a default
@@ -255,11 +255,12 @@ change the one list of dependencies that all environments share.
 | `anpcx.toml` projects | yes: executables and libraries, tests of executables |
 | Single files, and programs of several sources (`anpcx run main.cpp a.c`) | yes |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; a `conanfile.py` is run on every build |
-| pkg-config (`--provider pkg-config`, modules under `[dependencies]`) | installed libraries for Make, Ninja build files, qmake, Autotools and single files; installs nothing, looked up on every build |
+| pkg-config (`--provider pkg-config`, modules under `[dependencies]`) | installed libraries for Make, Ninja build files, qmake, Autotools, Xmake and single files; installs nothing, looked up on every build |
 | vcpkg (`vcpkg.json`, `anpcx.toml`) | `vcpkg.json` with CMake; `anpcx.toml` dependencies also with Meson and single files |
 | Meson (`meson.build`, or `anpcx.toml` with `--system meson`) | with Conan, vcpkg or no dependencies; build, run, test, install |
 | Make (`Makefile`, `GNUmakefile`) | build, `run --target <file>`, `test` (the `check` or `test` target), with Conan or vcpkg flags in `CPPFLAGS` and `LDLIBS`; no build type, no `--build-dir` |
 | Ninja (a hand-written `build.ninja`, `--system ninja-build`) | like Make, with Ninja's step timings; `test` runs the `check` or `test` target; no `-D` |
+| Xmake (`xmake.lua`) | build, `run`, `test` (`add_tests`), Debug and Release, `-D` as project options, `--build-dir`, with provider flags; configuration is kept apart from your own `.xmake`; Linux and macOS |
 | Autotools (`configure.ac`) | `autoreconf -i` when there is no `configure` (writes into the sources), then configure and make outside them; `run`, `test` (`make check`), Debug and Release, `-D` as configure arguments, `--build-dir`, with provider flags; Linux and macOS |
 | qmake (`*.pro`) | build, `run`, `test` (`make check` of a `testcase` project), Debug and Release, `-D` as qmake assignments, `--build-dir`, with provider flags; built outside the sources; Linux and macOS |
 | Bazel, Xmake, Autotools, GN | detected only |
@@ -282,7 +283,7 @@ change the one list of dependencies that all environments share.
   outside a developer prompt. Batch files are never run as tools.
 - **Compiler and Conan:** without `profile-host`, a compiler of another family than the one Conan's default profile
   names is an error, because the packages would have another ABI. Another major version is only noted.
-- **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build`, then `configure.ac`, a
+- **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build`, then `xmake.lua`, `configure.ac`, a
   Makefile, `build.ninja` and a `.pro` file, and a conanfile over `vcpkg.json`. An Autotools tree you configured
   in place is built there. A vcpkg toolchain you pass yourself, by `-D`, environment or preset, is left as it is.
   A manifest that cannot be used (vcpkg missing, or `vcpkg.json` with Meson) is an error; `--provider none`
