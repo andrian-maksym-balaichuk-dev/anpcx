@@ -76,6 +76,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Doxygen | delegated | delegated | delegated | - | - |
 | GDB | delegated | delegated | delegated | - | - |
 | LLDB | delegated | delegated | delegated | - | - |
+| CDB | unsupported | unsupported | delegated | - | - |
 <!-- end of the generated part -->
 
 ## Limits
