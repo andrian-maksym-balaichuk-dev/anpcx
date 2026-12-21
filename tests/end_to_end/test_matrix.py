@@ -15,9 +15,9 @@ AVAILABLE = {
     "none": True,
 }
 # What the registry is expected to say; the first test fails when the two part.
-PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "autotools", "xmake", "direct")]
+PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "direct")]
 # pkg-config gives compiler flags only, to the systems that run plain commands.
-PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "direct")]
+PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "direct")]
 CONFIGURATIONS = {"debug": ["--debug"], "release": ["--release"], "multi": ["--generator", "Ninja Multi-Config", "--release"]}
 # A compiled library and one of headers only, by provider: the dependency names, the source and what it prints.
 CXX = {
@@ -74,6 +74,9 @@ def write(root, provider, system, language):
     (root / "anpcx.toml").write_text(manifest)
     if system == "scons":
         (root / "SConstruct").write_text(f"Program('app', 'src/{main}')\n")
+    if system == "premake":
+        kind = "C++" if language == "cxx" else "C"
+        (root / "premake5.lua").write_text(f'workspace "app"\n  configurations {{ "Debug", "Release" }}\nproject "app"\n  kind "ConsoleApp"\n  language "{kind}"\n  files {{ "src/{main}" }}\n')
     if system == "xmake":
         (root / "xmake.lua").write_text(f'add_rules("mode.debug", "mode.release")\ntarget("app")\n  set_kind("binary")\n  add_files("src/{main}")\n')
     if system == "autotools":
@@ -91,7 +94,7 @@ def write(root, provider, system, language):
 
 @pytest.mark.network
 @pytest.mark.parametrize("language", ["cxx", "c"])
-@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "ninja-build"), ("none", "qmake"), ("none", "autotools"), ("none", "xmake"), ("none", "scons"), ("none", "direct")])
+@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "ninja-build"), ("none", "qmake"), ("none", "autotools"), ("none", "xmake"), ("none", "premake"), ("none", "scons"), ("none", "direct")])
 def test_a_pair_builds_and_runs_debug_and_release(ok, tmp_path, provider, system, language):
     if not AVAILABLE[provider]:
         pytest.skip(f"{provider} is not set up")

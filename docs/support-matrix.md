@@ -16,9 +16,9 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, make, ninja-build, qmake |
-| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, make, ninja-build, qmake |
-| pkg-config | partial | partial | partial | sync, requirements, offline | direct, xmake, autotools, make, ninja-build, qmake |
+| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, premake, make, ninja-build, qmake |
+| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, premake, make, ninja-build, qmake |
+| pkg-config | partial | partial | partial | sync, requirements, offline | direct, xmake, autotools, premake, make, ninja-build, qmake |
 
 ## Build systems
 
@@ -30,6 +30,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Xmake | partial | partial | unsupported | test, run | - |
 | Autotools | partial | partial | unsupported | test, run | - |
 | SCons | partial | partial | unsupported | test, run | - |
+| Premake | partial | partial | unsupported | test, run | - |
 | Make | partial | partial | partial | test, run | - |
 | Ninja build file | partial | partial | partial | test, run | ninja |
 | qmake | partial | partial | unsupported | test, run | - |

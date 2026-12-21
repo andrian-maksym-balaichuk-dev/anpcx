@@ -36,7 +36,7 @@ against 230 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs
 
 ## Requirements
 
-- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`, qmake and make for a `*.pro`, make (and autoconf for a checkout) for a `configure.ac`, Xmake for an `xmake.lua`, scons for an `SConstruct`
+- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`, qmake and make for a `*.pro`, make (and autoconf for a checkout) for a `configure.ac`, Xmake for an `xmake.lua`, premake5 and make for a `premake5.lua`, scons for an `SConstruct`
 - Windows 10 1903 or later for names and arguments outside the system's code page
 - Optional: vcpkg, found through `VCPKG_ROOT` or `PATH`
 - Optional: Ninja (faster builds, step timings), ccache or sccache, Conan 2 for dependencies; without a default
@@ -261,6 +261,7 @@ change the one list of dependencies that all environments share.
 | Make (`Makefile`, `GNUmakefile`) | build, `run --target <file>`, `test` (the `check` or `test` target), with Conan or vcpkg flags in `CPPFLAGS` and `LDLIBS`; no build type, no `--build-dir` |
 | Ninja (a hand-written `build.ninja`, `--system ninja-build`) | like Make, with Ninja's step timings; `test` runs the `check` or `test` target; no `-D` |
 | SCons (`SConstruct`) | build, `run`, `test` (a `check` or `test` alias), `-D` as ARGUMENTS; no provider flags, build type or `--build-dir`; Linux and macOS |
+| Premake (`premake5.lua`) | `premake5 gmake` then make, where the script says (in the sources by default); `run`, Debug and Release, `-D` as script options, with provider flags; no `test`; Linux and macOS |
 | Xmake (`xmake.lua`) | build, `run`, `test` (`add_tests`), Debug and Release, `-D` as project options, `--build-dir`, with provider flags; configuration is kept apart from your own `.xmake`; Linux and macOS |
 | Autotools (`configure.ac`) | `autoreconf -i` when there is no `configure` (writes into the sources), then configure and make outside them; `run`, `test` (`make check`), Debug and Release, `-D` as configure arguments, `--build-dir`, with provider flags; Linux and macOS |
 | qmake (`*.pro`) | build, `run`, `test` (`make check` of a `testcase` project), Debug and Release, `-D` as qmake assignments, `--build-dir`, with provider flags; built outside the sources; Linux and macOS |
