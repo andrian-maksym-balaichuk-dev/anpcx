@@ -61,7 +61,7 @@ TEST_F(Commands, GivenNoProjectWhenAskingForInformationThenItIsPrinted)
 
 	// Then
 	EXPECT_TRUE(help.contains("usage: anpcx"));
-	EXPECT_TRUE(help.contains("<name> is one of: conan vcpkg pkg-config cmake meson")) << help;
+	EXPECT_TRUE(help.contains("<name> is one of: conan vcpkg pkg-config nix spack xrepo pixi conda cmake meson")) << help;
 	EXPECT_TRUE(Succeeds({ "--help" }).contains("usage: anpcx"));
 	EXPECT_TRUE(version.starts_with("anpcx "));
 	EXPECT_TRUE(environment.contains("ANPCX_CACHE_DIR="));

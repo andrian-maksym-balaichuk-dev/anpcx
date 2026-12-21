@@ -96,10 +96,7 @@ TEST_F(Planner, GivenAProviderThatCannotServeASingleFileWhenPlannedThenRefuses)
 	// Given
 	const auto file = File("main.cpp", "int main() {}\n");
 	std::vector<anpcx::ProviderEntry> providers{ All().providers.begin(), All().providers.end() };
-	for (auto& provider : providers)
-	{
-		provider.descriptor.produces = { anpcx::IntegrationKind::Toolchain };
-	}
+	for (auto& provider : providers) { provider.descriptor.produces = { anpcx::IntegrationKind::Toolchain }; }
 	auto components = All();
 	components.providers = providers;
 
@@ -442,14 +439,14 @@ TEST_F(Planner, GivenSelectionsInTheManifestWhenPlannedThenTheCommandLineWins)
 TEST_F(Planner, GivenATableForAnUnknownProviderWhenPlannedThenIsAnError)
 {
 	// Given
-	File("anpcx.toml", "[project]\nname = \"demo\"\n[providers.nix]\nflake = \"x\"\n");
+	File("anpcx.toml", "[project]\nname = \"demo\"\n[providers.nosuch]\nflake = \"x\"\n");
 
 	// When
 	const auto plan = anpcx::MakePlan(All(), Here(), {});
 
 	// Then
 	ASSERT_FALSE(plan.has_value());
-	EXPECT_TRUE(plan.error().message.contains("nix"));
+	EXPECT_TRUE(plan.error().message.contains("nosuch"));
 }
 
 TEST_F(Planner, GivenTwoProvidersWhenPreparingThenTheyDoNotShareADirectory)

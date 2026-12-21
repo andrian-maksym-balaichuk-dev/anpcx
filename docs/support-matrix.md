@@ -19,6 +19,11 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, premake, make, ninja-build, qmake |
 | vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, premake, make, ninja-build, qmake |
 | pkg-config | partial | partial | partial | sync, requirements, offline | direct, xmake, autotools, premake, make, ninja-build, qmake |
+| Nix | partial | partial | unsupported | sync, requirements, offline | cmake, direct, xmake, autotools, premake, make, ninja-build, qmake |
+| Spack | partial | partial | unsupported | sync, requirements | cmake, direct, xmake, autotools, premake, make, ninja-build, qmake |
+| xrepo | partial | partial | unsupported | sync, requirements | direct, xmake, autotools, premake, make, ninja-build, qmake |
+| pixi | partial | partial | unsupported | sync, offline | cmake, direct, xmake, autotools, premake, make, ninja-build, qmake |
+| conda | partial | partial | unsupported | sync, requirements, offline | cmake, direct, xmake, autotools, premake, make, ninja-build, qmake |
 
 ## Build systems
 

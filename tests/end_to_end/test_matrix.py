@@ -12,12 +12,22 @@ AVAILABLE = {
     "conan": bool(shutil.which("conan")),
     "vcpkg": pathlib.Path(VCPKG).is_dir() and bool(shutil.which("pkg-config")),
     "pkg-config": bool(shutil.which("pkg-config") or shutil.which("pkgconf")),
+    "conda": any(shutil.which(name) for name in ("micromamba", "mamba", "conda")),
+    "pixi": bool(shutil.which("pixi")),
+    "xrepo": bool(shutil.which("xrepo")),
+    "spack": bool(shutil.which("spack")),
+    "nix": bool(shutil.which("nix")),
     "none": True,
 }
 # What the registry is expected to say; the first test fails when the two part.
 PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "direct")]
 # pkg-config gives compiler flags only, to the systems that run plain commands.
 PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "direct")]
+# Installed prefixes reach CMake by a toolchain file and the rest by pkg-config; xrepo prints flags only.
+PAIRS += [(provider, system) for provider in ("conda", "pixi", "spack", "nix")
+          for system in ("cmake", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "direct")]
+PAIRS += [("xrepo", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "direct")]
+ZLIB = ("conda", "pixi", "xrepo", "spack", "nix")
 CONFIGURATIONS = {"debug": ["--debug"], "release": ["--release"], "multi": ["--generator", "Ninja Multi-Config", "--release"]}
 # A compiled library and one of headers only, by provider: the dependency names, the source and what it prints.
 CXX = {
@@ -26,10 +36,12 @@ CXX = {
     "vcpkg": (["fmt", "stb"], '#include <fmt/core.h>\n#include <stb_image.h>\n'
               'int main() { fmt::print("ran {}\\n", STBI_VERSION > 0); }\n', "ran true"),
     "pkg-config": (["zlib"], '#include <cstdio>\n#include <zlib.h>\nint main() { std::printf("ran %d\\n", zlibVersion() != nullptr); }\n', "ran 1"),
+    **{name: (["zlib"], '#include <cstdio>\n#include <zlib.h>\nint main() { std::printf("ran %d\\n", zlibVersion() != nullptr); }\n',
+              "ran 1") for name in ZLIB},
     "none": ([], '#include <cstdio>\nint main() { std::puts("ran true"); }\n', "ran true"),
 }
 C = {name: (["zlib"], '#include <stdio.h>\n#include <zlib.h>\nint main(void) { printf("ran %d\\n", zlibVersion() != 0); return 0; }\n',
-            "ran 1") for name in ("conan", "vcpkg", "pkg-config")}
+            "ran 1") for name in ("conan", "vcpkg", "pkg-config", *ZLIB)}
 C["none"] = ([], '#include <stdio.h>\nint main(void) { puts("ran 1"); return 0; }\n', "ran 1")
 CMAKE_PACKAGES = {"fmt": ("fmt", "fmt::fmt"), "zlib": ("ZLIB", "ZLIB::ZLIB")}
 
@@ -59,6 +71,8 @@ def write(root, provider, system, language):
     dependencies, source, _ = (CXX if language == "cxx" else C)[provider]
     main = "main.cpp" if language == "cxx" else "main.c"
     table = "".join(f'{name} = "*"\n' for name in dependencies)
+    if system == "direct" and provider == "pixi":
+        pytest.skip("a single file has no pixi.toml")
     if system == "direct":
         metadata = "".join(f"// {line}\n" for line in ("[dependencies]\n" + table).splitlines()) if dependencies else ""
         (root / main).write_text(f"// /// script\n{metadata}// ///\n{source}")
@@ -71,6 +85,17 @@ def write(root, provider, system, language):
     manifest = f'[project]\nname = "app"\n[package]\nprovider = "{provider}"\ndependencies = "anpcx"\n[dependencies]\n{table}'
     if provider == "none":
         manifest = '[project]\nname = "app"\n'
+    if provider == "pixi":
+        # pixi has its own manifest, so anpcx.toml declares nothing.
+        manifest = '[project]\nname = "app"\n'
+        if system == "cmake":
+            # anpcx.toml declares nothing to link, so the project says it itself.
+            name = "CXX" if language == "cxx" else "C"
+            (root / "CMakeLists.txt").write_text(
+                f"cmake_minimum_required(VERSION 3.25)\nproject(app {name})\nfind_package(ZLIB REQUIRED)\n"
+                f"add_executable(app src/{main})\ntarget_link_libraries(app ZLIB::ZLIB)\n")
+        (root / "pixi.toml").write_text('[workspace]\nname = "app"\nchannels = ["conda-forge"]\nplatforms = ["osx-arm64", "linux-64"]\n'
+                                        '[dependencies]\nzlib = "*"\n')
     (root / "anpcx.toml").write_text(manifest)
     if system == "scons":
         (root / "SConstruct").write_text(f"Program('app', 'src/{main}')\n")
