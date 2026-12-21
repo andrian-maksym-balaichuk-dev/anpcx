@@ -262,7 +262,7 @@ change the one list of dependencies that all environments share.
 | Ninja (a hand-written `build.ninja`, `--system ninja-build`) | like Make, with Ninja's step timings; `test` runs the `check` or `test` target; no `-D` |
 | SCons (`SConstruct`) | build, `run`, `test` (a `check` or `test` alias), `-D` as ARGUMENTS; no provider flags, build type or `--build-dir`; Linux and macOS |
 | Premake (`premake5.lua`) | `premake5 gmake` then make, where the script says (in the sources by default); `run`, Debug and Release, `-D` as script options, with provider flags; no `test`; Linux and macOS |
-| Bazel (`MODULE.bazel`, `WORKSPACE`) | `bazel build //...` or `--target`, `run`, `test`, Debug and Release, `-D` as `--define`, with provider flags as `--copt`/`--linkopt`; `--offline` is `--nofetch`; Linux and macOS |
+| Bazel (`MODULE.bazel`, `WORKSPACE`) | `bazel build //...` or `--target`, `run`, `test`, Debug and Release, `-D` as `--define`, no provider flags (Bazel refuses include paths outside its own tree); `--offline` is `--nofetch`; Linux and macOS |
 | Xmake (`xmake.lua`) | build, `run`, `test` (`add_tests`), Debug and Release, `-D` as project options, `--build-dir`, with provider flags; configuration is kept apart from your own `.xmake`; Linux and macOS |
 | Autotools (`configure.ac`) | `autoreconf -i` when there is no `configure` (writes into the sources), then configure and make outside them; `run`, `test` (`make check`), Debug and Release, `-D` as configure arguments, `--build-dir`, with provider flags; Linux and macOS |
 | qmake (`*.pro`) | build, `run`, `test` (`make check` of a `testcase` project), Debug and Release, `-D` as qmake assignments, `--build-dir`, with provider flags; built outside the sources; Linux and macOS |

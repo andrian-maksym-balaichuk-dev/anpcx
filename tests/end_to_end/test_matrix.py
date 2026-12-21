@@ -15,9 +15,9 @@ AVAILABLE = {
     "none": True,
 }
 # What the registry is expected to say; the first test fails when the two part.
-PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "bazel", "direct")]
+PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "direct")]
 # pkg-config gives compiler flags only, to the systems that run plain commands.
-PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "bazel", "direct")]
+PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "direct")]
 CONFIGURATIONS = {"debug": ["--debug"], "release": ["--release"], "multi": ["--generator", "Ninja Multi-Config", "--release"]}
 # A compiled library and one of headers only, by provider: the dependency names, the source and what it prints.
 CXX = {

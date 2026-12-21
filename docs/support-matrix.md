@@ -16,9 +16,9 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, premake, bazel, make, ninja-build, qmake |
-| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, premake, bazel, make, ninja-build, qmake |
-| pkg-config | partial | partial | partial | sync, requirements, offline | direct, xmake, autotools, premake, bazel, make, ninja-build, qmake |
+| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, premake, make, ninja-build, qmake |
+| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, xmake, autotools, premake, make, ninja-build, qmake |
+| pkg-config | partial | partial | partial | sync, requirements, offline | direct, xmake, autotools, premake, make, ninja-build, qmake |
 
 ## Build systems
 

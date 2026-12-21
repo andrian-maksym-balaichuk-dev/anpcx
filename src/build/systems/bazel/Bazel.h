@@ -27,7 +27,7 @@ namespace anpcx
 			descriptor.executables = Executables;
 			descriptor.settings = Settings;
 			descriptor.markers = Markers;
-			descriptor.consumes = IntegrationKind::CompilerFlags;
+			descriptor.consumes = IntegrationKind::None;
 			descriptor.traits = { SystemTrait::AnyExecutable };
 			return descriptor;
 		}

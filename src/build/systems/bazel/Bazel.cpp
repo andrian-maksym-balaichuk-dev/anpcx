@@ -23,7 +23,7 @@ namespace anpcx
 		}
 
 		// What decides the output directory, so that `build`, `test` and `info` mean the same one.
-		std::vector<std::string> SharedOptions(const PackageEnvironment& dependencies, const BuildOptions& options)
+		std::vector<std::string> SharedOptions(const BuildOptions& options)
 		{
 			// No bazel-* links in the sources.
 			std::vector<std::string> arguments{ "--symlink_prefix=/" };
@@ -31,11 +31,6 @@ namespace anpcx
 			if (type != BuildType::Default)
 			{
 				arguments.emplace_back((type == BuildType::Debug) ? "--compilation_mode=dbg" : "--compilation_mode=opt");
-			}
-			if (const auto* const flags = std::get_if<CompilerFlags>(&dependencies.integration))
-			{
-				for (const auto& flag : flags->compile) { arguments.push_back("--copt=" + flag); }
-				for (const auto& flag : flags->link) { arguments.push_back("--linkopt=" + flag); }
 			}
 			for (const auto& definition : options.definitions) { arguments.push_back("--define=" + definition); }
 			arguments.insert(arguments.end(), options.systemArguments.begin(), options.systemArguments.end());
@@ -107,13 +102,12 @@ namespace anpcx
 		}
 		// The output directory is Bazel's, not anpcx's to wipe.
 		BuildResult report{ .buildDirectory = project->root, .sourceDirectory = project->root, .isUserConfigured = true };
-		ANPCX_TRY(dependencies, request.packages(DescribePackages(*project, options)));
 		if (options.isExplainOnly)
 		{
 			report.reasons.emplace_back("build: bazel decides what to rebuild from its own action cache");
 			return report;
 		}
-		report.testArguments = SharedOptions(dependencies, options);
+		report.testArguments = SharedOptions(options);
 		auto command = BazelCommand(*bazel, "build", report.testArguments);
 		command.push_back("--jobs=" + std::to_string(JobCount(options.configuration.jobs)));
 		command.push_back(options.target.empty() ? "//..." : options.target);
