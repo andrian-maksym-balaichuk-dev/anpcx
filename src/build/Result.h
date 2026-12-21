@@ -41,6 +41,7 @@ namespace anpcx
 	{
 		std::filesystem::path buildDirectory;
 		std::filesystem::path sourceDirectory;          /**< only where `test` needs it */
+		std::vector<std::string> testArguments;         /**< what `test` has to repeat of the build */
 		std::filesystem::path executable;               /**< single files only */
 		CompileStatus compile{ CompileStatus::Reused }; /**< single files only */
 		ConfigureStatus configure{ ConfigureStatus::Skipped };

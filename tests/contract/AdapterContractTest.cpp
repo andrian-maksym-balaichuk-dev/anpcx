@@ -31,6 +31,7 @@ namespace
 			{ "premake",
 			  { { "premake5.lua", "workspace \"app\"\n  configurations { \"Debug\", \"Release\" }\nproject \"app\"\n  kind \"ConsoleApp\"\n  language \"C++\"\n  files { \"main.cpp\" }\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "bazel", { { "MODULE.bazel", "" }, { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "xmake",
 			  { { "xmake.lua", "target(\"app\")\n  set_kind(\"binary\")\n  add_files(\"main.cpp\")\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
@@ -75,6 +76,10 @@ namespace
 	// The first program a system's fixture cannot do without and that is not installed.
 	std::string MissingTool(const anpcx::SystemDescriptor& system)
 	{
+		if (system.id.value == "bazel")
+		{
+			return "the network; test_bazel.py covers it";
+		}
 		std::vector<std::string_view> programs{ system.executables.begin(), system.executables.end() };
 		if (system.traits.Has(anpcx::SystemTrait::AnyExecutable))
 		{
