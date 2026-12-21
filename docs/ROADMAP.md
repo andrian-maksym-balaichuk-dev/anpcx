@@ -536,7 +536,8 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Work: Native project, configuration/platform and artifact discovery; import evaluated settings/Lua/project properties; differentiate native systems from CMake generators.
   - Accept: Real toolchain fixtures, test/install and safe partial conversion evidence.
   - Evidence (Xmake only): tests/end_to_end/test_xmake.py and its pairs in test_matrix.py with xmake 3.1.3; macOS arm64.
-  - Open: MSBuild needs Windows; Xcode needs a full Xcode install; no import of Xmake settings.
+  - Evidence (MSBuild, Xcode): tests/end_to_end/test_msbuild.py and test_xcode.py with scripts standing in for msbuild and xcodebuild (what they were asked, the flags, a rebuild when flags change); fixtures in tests/contract/AdapterContractTest.cpp that run only where msbuild or a working xcodebuild is installed.
+  - Open: neither was run against the real tool (needs Windows and a full Xcode); no import of Xmake settings; no `test` for MSBuild and Xcode.
 
 - [ ] **ECO-04** (P1) — Additional dependency sources.
   - Work: Xrepo, git/local source, FetchContent, CPM and Meson WrapDB with pins, checksums and native metadata.

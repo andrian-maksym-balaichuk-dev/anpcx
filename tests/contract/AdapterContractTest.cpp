@@ -43,6 +43,51 @@ namespace
 			      "}\n  tool(\"stamp\") {\n    command = \"touch {{output}}\"\n  }\n}\nexecutable(\"app\") {\n  "
 			      "sources = [ \"main.cpp\" ]\n}\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "msbuild",
+			  { { "app.vcxproj",
+			      "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Project DefaultTargets=\"Build\" "
+			      "xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n  <ItemGroup "
+			      "Label=\"ProjectConfigurations\">\n    <ProjectConfiguration "
+			      "Include=\"Debug|x64\"><Configuration>Debug</Configuration><Platform>x64</Platform></"
+			      "ProjectConfiguration>\n    <ProjectConfiguration "
+			      "Include=\"Release|x64\"><Configuration>Release</Configuration><Platform>x64</Platform></"
+			      "ProjectConfiguration>\n  </ItemGroup>\n  <PropertyGroup Label=\"Globals\">\n    "
+			      "<ProjectGuid>{5C2A52A4-0B6F-4A63-8E0B-6C1D8B0F6A11}</ProjectGuid>\n    <Platform "
+			      "Condition=\"'$(Platform)' == ''\">x64</Platform>\n  </PropertyGroup>\n  <Import "
+			      "Project=\"$(VCTargetsPath)\\Microsoft.Cpp.Default.props\" />\n  <PropertyGroup "
+			      "Label=\"Configuration\">\n    <ConfigurationType>Application</ConfigurationType>\n    "
+			      "<PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>\n  </PropertyGroup>\n  <Import "
+			      "Project=\"$(VCTargetsPath)\\Microsoft.Cpp.props\" />\n  <ItemGroup><ClCompile Include=\"main.cpp\" "
+			      "/></ItemGroup>\n  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.targets\" />\n</Project>\n" },
+			    { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "xcode",
+			  { { "app.xcodeproj/project.pbxproj",
+			      "// !$*UTF8*$!\n{\n	archiveVersion = 1;\n	classes = {\n	};\n	objectVersion = 56;\n	"
+			      "objects = {\n		A1000001 /* main.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1000002 "
+			      "/* main.cpp */; };\n		A1000002 /* main.cpp */ = {isa = PBXFileReference; lastKnownFileType = "
+			      "sourcecode.cpp.cpp; path = main.cpp; sourceTree = \"<group>\"; };\n		A1000003 /* app */ = {isa "
+			      "= PBXFileReference; explicitFileType = \"compiled.mach-o.executable\"; includeInIndex = 0; path = "
+			      "app; sourceTree = BUILT_PRODUCTS_DIR; };\n		A1000004 = {isa = PBXGroup; children = (A1000002, "
+			      "A1000005); sourceTree = \"<group>\"; };\n		A1000005 /* Products */ = {isa = PBXGroup; "
+			      "children = (A1000003); name = Products; sourceTree = \"<group>\"; };\n		A1000006 /* app */ = "
+			      "{isa = PBXNativeTarget; buildConfigurationList = A1000010; buildPhases = (A1000007); buildRules = "
+			      "(); dependencies = (); name = app; productName = app; productReference = A1000003; productType = "
+			      "\"com.apple.product-type.tool\"; };\n		A1000007 /* Sources */ = {isa = PBXSourcesBuildPhase; "
+			      "buildActionMask = 2147483647; files = (A1000001); runOnlyForDeploymentPostprocessing = 0; };\n	"
+			      "	A1000008 /* Project object */ = {isa = PBXProject; attributes = {}; buildConfigurationList = "
+			      "A1000009; compatibilityVersion = \"Xcode 14.0\"; developmentRegion = en; hasScannedForEncodings = "
+			      "0; knownRegions = (en); mainGroup = A1000004; productRefGroup = A1000005; projectDirPath = \"\"; "
+			      "projectRoot = \"\"; targets = (A1000006); };\n		A1000009 = {isa = XCConfigurationList; "
+			      "buildConfigurations = (A100000A, A100000B); defaultConfigurationIsVisible = 0; "
+			      "defaultConfigurationName = Release; };\n		A100000A /* Debug */ = {isa = XCBuildConfiguration; "
+			      "buildSettings = {ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; }; name = Debug; };\n		A100000B /* "
+			      "Release */ = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; }; name = Release; "
+			      "};\n		A1000010 = {isa = XCConfigurationList; buildConfigurations = (A1000011, A1000012); "
+			      "defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };\n		A1000011 /* Debug "
+			      "*/ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = app; }; name = Debug; };\n		"
+			      "A1000012 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = app; }; name "
+			      "= Release; };\n	};\n	rootObject = A1000008;\n}\n" },
+			    { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "xmake",
 			  { { "xmake.lua", "target(\"app\")\n  set_kind(\"binary\")\n  add_files(\"main.cpp\")\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
@@ -87,6 +132,12 @@ namespace
 	// The first program a system's fixture cannot do without and that is not installed.
 	std::string MissingTool(const anpcx::SystemDescriptor& system)
 	{
+		// The program that is found on a machine with only the command line tools stops at once.
+		if ((system.id.value == "xcode") &&
+		    anpcx::Run({ .arguments = { "xcodebuild", "-version" }, .output = anpcx::OutputRouting::Stderr }).value_or(1) != 0)
+		{
+			return "a working xcodebuild";
+		}
 		if (system.id.value == "bazel")
 		{
 			return "the network; test_bazel.py covers it";

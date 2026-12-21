@@ -15,7 +15,7 @@
 namespace anpcx
 {
 	/** @brief Files of build systems anpcx detects but cannot drive. */
-	inline constexpr std::array<std::string_view, 1> UnsupportedBuildFiles{ "*.vcxproj" };
+	inline constexpr std::array<std::string_view, 1> UnsupportedBuildFiles{ "BUCK" };
 
 	/**
 	 * @brief What exists around the working directory; it runs nothing.
