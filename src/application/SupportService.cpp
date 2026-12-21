@@ -14,11 +14,11 @@ namespace anpcx
 			return isFound ? Availability::Available : Availability::Missing;
 		}
 
-		template <class Descriptor> ComponentSupport Component(const Descriptor& descriptor)
+		template <class Descriptor> ComponentSupport Component(const Descriptor& descriptor, const bool isAnyEnough = false)
 		{
-			const auto isInstalled = std::ranges::all_of(descriptor.executables, [](const std::string_view program) {
-				return Which(program).has_value();
-			});
+			const auto found = [](const std::string_view program) { return Which(program).has_value(); };
+			const auto isInstalled = isAnyEnough ? std::ranges::any_of(descriptor.executables, found) :
+			                                       std::ranges::all_of(descriptor.executables, found);
 			return { .id = descriptor.id.value,
 				     .name = descriptor.name,
 				     .availability = ToAvailability(isInstalled),
@@ -52,7 +52,7 @@ namespace anpcx
 
 		ComponentSupport DescribeSystem(const SystemEntry& entry)
 		{
-			auto support = Component(entry.descriptor);
+			auto support = Component(entry.descriptor, entry.descriptor.traits.Has(SystemTrait::AnyExecutable));
 			const auto& traits = entry.descriptor.traits;
 			AddIf(support.features, entry.test != nullptr, "test");
 			AddIf(support.features, entry.findExecutable != nullptr, "run");

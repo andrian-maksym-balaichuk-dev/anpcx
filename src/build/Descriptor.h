@@ -13,7 +13,8 @@ namespace anpcx
 		Presets,
 		AnyGenerator,     /**< passes on a generator anpcx has not registered */
 		GeneratedProject, /**< builds an anpcx.toml project without a build file */
-		SingleFile
+		SingleFile,
+		AnyExecutable /**< its executables are names of one program */
 	};
 
 	/**

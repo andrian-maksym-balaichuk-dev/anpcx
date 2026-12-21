@@ -151,3 +151,15 @@ TEST_F(FileSystem, GivenAMarkedFileWhenItGrowsOrIsRewrittenThenOnlyAppendedBytes
 	EXPECT_EQ(anpcx::ReadAppended(Root() / "none", absent), "");
 	EXPECT_FALSE(anpcx::ReadAppended(Root() / "none", mark).has_value());
 }
+
+TEST_F(FileSystem, GivenAMarkerWithAStarWhenLookedForThenAnyFileOfThatExtensionMatches)
+{
+	// Given
+	File("app.pro", "");
+
+	// When / Then
+	EXPECT_TRUE(anpcx::HasFile(Root(), "*.pro"));
+	EXPECT_TRUE(anpcx::HasFile(Root(), "app.pro"));
+	EXPECT_FALSE(anpcx::HasFile(Root(), "*.sln"));
+	EXPECT_FALSE(anpcx::HasFile(Root() / "absent", "*.pro"));
+}

@@ -17,7 +17,7 @@ namespace anpcx
 		 */
 		[[nodiscard]] static consteval SystemDescriptor Descriptor()
 		{
-			static constexpr std::array<std::string_view, 1> Executables{ "qmake" };
+			static constexpr std::array<std::string_view, 2> Executables{ "qmake", "qmake6" };
 			static constexpr std::array<std::string_view, 1> Markers{ "*.pro" };
 			static constexpr std::array<std::string_view, 1> Settings{ "args" }; // for qmake
 			SystemDescriptor descriptor;
@@ -25,6 +25,7 @@ namespace anpcx
 			descriptor.name = "qmake";
 			descriptor.support = { .linuxHost = SupportLevel::Partial, .macOS = SupportLevel::Partial, .windows = SupportLevel::Unsupported };
 			descriptor.executables = Executables;
+			descriptor.traits = { SystemTrait::AnyExecutable };
 			descriptor.settings = Settings;
 			descriptor.markers = Markers;
 			descriptor.consumes = IntegrationKind::CompilerFlags;

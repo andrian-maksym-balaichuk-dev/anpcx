@@ -2,6 +2,7 @@
 
 #include <application/Components.h>
 #include <config/Manifest.h>
+#include <platform/Process.h>
 
 #include <optional>
 #include <string_view>
@@ -39,6 +40,21 @@ namespace anpcx
 		};
 		add(components.providers, "providers");
 		add(components.systems, ToolCategories[0]);
+		// Of several names for one program, the one that is installed.
+		for (const auto& entry : components.systems)
+		{
+			if (!entry.descriptor.traits.Has(SystemTrait::AnyExecutable))
+			{
+				continue;
+			}
+			const auto found = std::ranges::find_if(entry.descriptor.executables, [](const std::string_view program) {
+				return Which(program).has_value();
+			});
+			if (found != entry.descriptor.executables.end())
+			{
+				std::ranges::find(tools, entry.descriptor.id.value, &ComponentTool::id)->executable = *found;
+			}
+		}
 		add(components.generators, ToolCategories[1]);
 		add(components.caches, ToolCategories[2]);
 		add(components.compilers, ToolCategories[3]);

@@ -282,8 +282,9 @@ change the one list of dependencies that all environments share.
   outside a developer prompt. Batch files are never run as tools.
 - **Compiler and Conan:** without `profile-host`, a compiler of another family than the one Conan's default profile
   names is an error, because the packages would have another ABI. Another major version is only noted.
-- **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build` and a conanfile over
-  `vcpkg.json`. A vcpkg toolchain you pass yourself, by `-D`, environment or preset, is left as it is.
+- **Choosing tools:** without flags, `CMakeLists.txt` wins over `meson.build`, then `configure.ac`, a
+  Makefile, `build.ninja` and a `.pro` file, and a conanfile over `vcpkg.json`. An Autotools tree you configured
+  in place is built there. A vcpkg toolchain you pass yourself, by `-D`, environment or preset, is left as it is.
   A manifest that cannot be used (vcpkg missing, or `vcpkg.json` with Meson) is an error; `--provider none`
   leaves dependencies to the build, and then `--offline`, `--locked` and `--refresh` are refused, as they
   are for a `--build-dir` anpcx did not configure.

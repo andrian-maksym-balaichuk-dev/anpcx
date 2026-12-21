@@ -67,14 +67,40 @@ def test_a_failing_compile_fails_the_build(ok, project):
     assert "build failed" in output
 
 
-def test_a_makefile_of_the_users_is_not_overwritten(ok, project):
+def test_a_directory_configured_by_hand_is_only_built(ok, project):
     # Given a build directory with a hand-written Makefile
     (project / "out").mkdir()
-    (project / "out" / "Makefile").write_text("all:\n")
+    (project / "out" / "Makefile").write_text("all:\n\t@echo hand made\n")
 
-    # When qmake is pointed at it
-    refused = ok("build", "--build-dir", "out", code=2, cwd=project)
+    # When anpcx builds there
+    output = ok("build", "--build-dir", "out", cwd=project)
 
-    # Then the file stays
-    assert "did not write" in refused
-    assert (project / "out" / "Makefile").read_text() == "all:\n"
+    # Then make ran it and qmake wrote nothing over it
+    assert "hand made" in output
+    assert (project / "out" / "Makefile").read_text() == "all:\n\t@echo hand made\n"
+
+
+def test_a_stray_pro_file_does_not_take_over_a_makefile_project(ok, tmp_path):
+    # Given a Makefile and a ProGuard file
+    (tmp_path / "Makefile").write_text("all:\n\t@echo from make\n")
+    (tmp_path / "proguard-rules.pro").write_text("-keep class A\n")
+
+    # When built
+    output = ok("build", cwd=tmp_path)
+
+    # Then make builds it
+    assert "from make" in output
+
+
+def test_a_system_with_only_the_qmake6_name_still_builds(ok, project, tmp_path_factory):
+    # Given a PATH without the name qmake
+    real = shutil.which("qmake6")
+    if not real:
+        pytest.skip("needs qmake6")
+    bin_directory = tmp_path_factory.mktemp("bin")
+    (bin_directory / "qmake6").symlink_to(real)
+    # When built
+    ok("build", cwd=project, PATH=f"{bin_directory}:/usr/bin:/bin")
+
+    # Then qmake6 was enough
+    assert (project / ".anpcx" / "build" / "qmake-default" / "app").exists()

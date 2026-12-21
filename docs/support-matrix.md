@@ -16,9 +16,9 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 
 | Component | Linux | macOS | Windows | Features | Works with |
 |---|---|---|---|---|---|
-| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, autotools, qmake, make, ninja-build |
-| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, autotools, qmake, make, ninja-build |
-| pkg-config | partial | partial | partial | sync, requirements, offline | direct, autotools, qmake, make, ninja-build |
+| Conan | full | full | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, autotools, make, ninja-build, qmake |
+| vcpkg | partial | partial | partial | sync, lock, tree, requirements, offline | cmake, meson, direct, autotools, make, ninja-build, qmake |
+| pkg-config | partial | partial | partial | sync, requirements, offline | direct, autotools, make, ninja-build, qmake |
 
 ## Build systems
 
@@ -28,9 +28,9 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | Meson | partial | partial | partial | test, run, generated-project | ninja |
 | direct compilation | full | full | partial | single-file | - |
 | Autotools | partial | partial | unsupported | test, run | - |
-| qmake | partial | partial | unsupported | test, run | - |
 | Make | partial | partial | partial | test, run | - |
 | Ninja build file | partial | partial | partial | test, run | ninja |
+| qmake | partial | partial | unsupported | test, run | - |
 
 ## Generators
 

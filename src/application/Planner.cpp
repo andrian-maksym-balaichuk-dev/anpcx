@@ -339,9 +339,12 @@ namespace anpcx
 		Result<> CheckTools(const Components& components, const SystemEntry& system)
 		{
 			const auto& descriptor = system.descriptor;
+			const auto isAnyEnough = descriptor.traits.Has(SystemTrait::AnyExecutable) &&
+			    std::ranges::any_of(descriptor.executables,
+			                        [](const std::string_view program) { return Which(program).has_value(); });
 			for (const auto program : descriptor.executables)
 			{
-				if (!Which(program))
+				if (!isAnyEnough && !Which(program))
 				{
 					return Fail({ .message = std::string{ program } + " not found on PATH", .code = "tool-not-found" });
 				}
@@ -1058,9 +1061,8 @@ namespace anpcx
 	namespace
 	{
 		// Who installs what a single file asks for: the one named, else the first that serves it, or nobody.
-		Result<const ProviderEntry*> SelectFileProvider(
-		    const Components& components, const SystemEntry& system, const SingleFile& source, const Manifest& metadata,
-		    const BuildOptions& options)
+		Result<const ProviderEntry*>
+		SelectFileProvider(const Components& components, const SystemEntry& system, const SingleFile& source, const Manifest& metadata, const BuildOptions& options)
 		{
 			const auto isUsable = [&](const ProviderEntry& entry) {
 				return entry.descriptor.traits.Has(ProviderTrait::Requirements) &&
@@ -1084,7 +1086,8 @@ namespace anpcx
 			{
 				ANPCX_CHECK(CheckDelegatedPolicies(options.policies));
 			}
-			else if (const auto first = std::ranges::find_if(components.providers, isUsable); first != components.providers.end())
+			else if (const auto first = std::ranges::find_if(components.providers, isUsable);
+			         first != components.providers.end())
 			{
 				provider = &*first;
 			}
