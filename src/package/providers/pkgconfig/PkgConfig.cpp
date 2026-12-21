@@ -40,9 +40,7 @@ namespace anpcx
 			if (text.empty() || text.find_first_of("*<>=~^ ,|") != std::string::npos ||
 			    (!operation.empty() && !std::ranges::contains(Operations, operation)))
 			{
-				return Fail(
-				    "pkg-config takes a version like 1.2, >=1.2 or *, not " + version + " (for " + requirement.name + ")",
-				    ErrorKind::Usage);
+				return Fail("pkg-config takes a version like 1.2, >=1.2 or *, not " + version + " (for " + requirement.name + ")", ErrorKind::Usage);
 			}
 			words.push_back(operation.empty() ? ">=" : operation);
 			words.push_back(std::move(text));
@@ -95,8 +93,7 @@ namespace anpcx
 			return setup;
 		}
 
-		Result<std::vector<std::string>>
-		Ask(const Setup& setup, const std::string_view what, const std::vector<std::string>& modules)
+		Result<std::vector<std::string>> Ask(const Setup& setup, const std::string_view what, const std::vector<std::string>& modules)
 		{
 			std::vector<std::string> command{ setup.program.string(), "--print-errors", std::string{ what } };
 			if (setup.isStatic)
@@ -110,8 +107,9 @@ namespace anpcx
 			{
 				return Fail(
 				    "pkg-config cannot resolve the dependencies: " + output +
-				    "install the library with your system's package manager, or name the directory of its .pc file in "
-				    "[providers.pkg-config] path",
+				        "install the library with your system's package manager, or name the directory of its .pc file "
+				        "in "
+				        "[providers.pkg-config] path",
 				    ErrorKind::Failed);
 			}
 			return SplitPkgConfigOutput(output);

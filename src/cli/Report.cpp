@@ -172,12 +172,14 @@ namespace anpcx
 
 	std::string ToJson(const SupportReport& report)
 	{
-		return Document(Json{
-			{ "providers", ToJson(report.providers) },   { "systems", ToJson(report.systems) },
-			{ "generators", ToJson(report.generators) }, { "compilerCaches", ToJson(report.caches) },
-			{ "compilers", ToJson(report.compilers) },   { "tools", ToJson(report.tools) },
-			{ "host", HostName() }
-		});
+		return Document(
+		    Json{ { "providers", ToJson(report.providers) },
+		          { "systems", ToJson(report.systems) },
+		          { "generators", ToJson(report.generators) },
+		          { "compilerCaches", ToJson(report.caches) },
+		          { "compilers", ToJson(report.compilers) },
+		          { "tools", ToJson(report.tools) },
+		          { "host", HostName() } });
 	}
 
 	void PrintSupport(const SupportReport& report)

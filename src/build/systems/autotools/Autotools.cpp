@@ -137,6 +137,18 @@ namespace anpcx
 			}
 			return {};
 		}
+
+		// The configure script when there is none, then configure itself.
+		Result<int> PrepareBuild(const fs::path& root, const PackageEnvironment& dependencies, const BuildOptions& options, BuildResult& report)
+		{
+			const auto start = Clock::now();
+			ANPCX_CHECK(MakeConfigureScript(root, options, report));
+			const auto command = ConfigureCommand(root, report.buildDirectory, dependencies, options);
+			ANPCX_TRY(code, Configure(root / "configure", command, report.buildDirectory, options));
+			report.configureTime = Clock::now() - start;
+			report.configure = ConfigureStatus::Performed;
+			return code;
+		}
 	}
 
 	PackageNeeds AutotoolsSystem::DescribePackages(const Project& project, const BuildOptions& options)
@@ -185,17 +197,9 @@ namespace anpcx
 			return report;
 		}
 		const auto failed = Error{ .message = "build failed", .kind = ErrorKind::Failed, .code = "build-failed" };
-		auto start = Clock::now();
 		if (!report.isUserConfigured)
 		{
-			ANPCX_CHECK(MakeConfigureScript(project->root, options, report));
-			ANPCX_TRY(
-			    configured,
-			    Configure(
-			        project->root / "configure", ConfigureCommand(project->root, report.buildDirectory, dependencies, options),
-			        report.buildDirectory, options));
-			report.configureTime = Clock::now() - start;
-			report.configure = ConfigureStatus::Performed;
+			ANPCX_TRY(configured, PrepareBuild(project->root, dependencies, options, report));
 			if (configured != 0)
 			{
 				return Fail(failed);
@@ -206,7 +210,7 @@ namespace anpcx
 		{
 			arguments.push_back(options.target);
 		}
-		start = Clock::now();
+		const auto start = Clock::now();
 		ANPCX_TRY(code, Make(report.buildDirectory, arguments, options));
 		report.buildTime = Clock::now() - start;
 		if (code != 0)
