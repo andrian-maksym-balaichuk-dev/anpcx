@@ -978,6 +978,29 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return plan.system->findExecutable(report, plan.options.target);
 		}
 
+		// The program, what the user passed, and what a tool needs to find the project's build.
+		Result<std::vector<std::string>>
+		ToolCommand(const Components& components, const std::string_view name, const fs::path& program, const Project* const project, const Options& options)
+		{
+			std::vector<std::string> command{ program.string() };
+			const auto* const entry = FindById(components.tools, name);
+			if ((entry != nullptr) && !entry->database.empty() && (project != nullptr))
+			{
+				if (const auto database = DatabaseArgument(*entry, *project, options.passthrough))
+				{
+					command.push_back(*database);
+				}
+			}
+			command.insert(command.end(), options.passthrough.begin(), options.passthrough.end());
+			if ((entry != nullptr) && !entry->program.empty() && (project != nullptr) && !NamesProgram(options.passthrough))
+			{
+				ANPCX_TRY(debugged, ProgramToDebug(components, *project, options));
+				command.emplace_back(entry->program);
+				command.push_back(debugged.string());
+			}
+			return command;
+		}
+
 		// `anpcx <component> ...` is that tool's own command, with what anpcx.toml says about running it.
 		Result<int> RunTool(const std::string_view name, const Options& options)
 		{
@@ -1014,23 +1037,9 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Fail({ .message = std::string{ tool->executable } + " is not found on PATH", .code = "tool-not-found" });
 			}
-			std::vector<std::string> command{ program->string() };
-			if (const auto* const analyser = FindById(components.tools, name);
-			    (analyser != nullptr) && !analyser->database.empty() && project)
-			{
-				if (const auto database = DatabaseArgument(*analyser, *project, options.passthrough))
-				{
-					command.push_back(*database);
-				}
-			}
-			command.insert(command.end(), options.passthrough.begin(), options.passthrough.end());
+			const auto* const found = project ? &*project : nullptr;
+			ANPCX_TRY(command, ToolCommand(components, name, *program, found, options));
 			const auto* const entry = FindById(components.tools, name);
-			if ((entry != nullptr) && !entry->program.empty() && project && !NamesProgram(options.passthrough))
-			{
-				ANPCX_TRY(debugged, ProgramToDebug(components, *project, options));
-				command.emplace_back(entry->program);
-				command.push_back(debugged.string());
-			}
 			// A first argument that is no option is the file the user chose.
 			const auto isInRoot = (entry != nullptr) && entry->isRunInRoot && project &&
 			    std::ranges::all_of(options.passthrough, [](const std::string& argument) {
