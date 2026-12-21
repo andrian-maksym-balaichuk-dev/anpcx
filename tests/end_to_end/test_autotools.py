@@ -1,5 +1,6 @@
 """Autotools projects: configured and built in a directory of anpcx."""
 import shutil
+import subprocess
 
 import pytest
 
@@ -71,3 +72,28 @@ def test_a_directory_configured_by_hand_is_only_built(ok, project):
     # Then make ran it and nothing configured over it
     assert "hand made" in output
     assert not (project / "configure").exists()
+
+
+def test_a_tree_configured_in_place_is_still_built_by_make(ok, project):
+    # Given a tree the user configured beside its sources
+    subprocess.run(["autoreconf", "-i"], cwd=project, check=True, capture_output=True)
+    subprocess.run(["./configure"], cwd=project, check=True, capture_output=True)
+
+    # When built and run
+    ran = ok("run", cwd=project)
+
+    # Then it is built where it was configured
+    assert "from autotools 1" in ran
+    assert (project / "app").exists()
+
+
+def test_a_variable_the_project_declares_configures_again(ok, project):
+    # Given a project with a precious variable of its own
+    (project / "configure.ac").write_text(CONFIGURE.replace("AC_PROG_CXX\n", "AC_PROG_CXX\nAC_ARG_VAR([MYVAR], [mine])\n"))
+    ok("build", cwd=project)
+
+    # When it changes
+    output = ok("build", cwd=project, MYVAR="changed")
+
+    # Then configure ran again
+    assert "checking for" in output

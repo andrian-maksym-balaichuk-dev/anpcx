@@ -2,12 +2,14 @@
 
 #include <build/Definition.h>
 #include <build/Programs.h>
+#include <core/Hash.h>
 #include <platform/Environment.h>
 #include <platform/FileSystem.h>
 #include <platform/Process.h>
 
 #include <chrono>
 #include <cstdio>
+#include <sstream>
 
 namespace anpcx
 {
@@ -57,15 +59,25 @@ namespace anpcx
 			return command;
 		}
 
-		// The variables autoconf calls precious, and what decides which tools it finds.
-		std::string Fingerprint(const std::vector<std::string>& command)
+		// configure lists the variables that change its result, those the project declares among them.
+		std::vector<std::string> PreciousVariables(const std::string& script)
 		{
-			auto text = Joined({}, command);
-			for (const auto* const name : { "PATH", "CC", "CXX", "CPP", "CXXCPP", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS",
-			                                "LIBS", "CONFIG_SITE", "PKG_CONFIG", "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR" })
+			std::vector<std::string> names{ "PATH", "CONFIG_SITE" };
+			constexpr std::string_view Start = "ac_precious_vars='";
+			auto at = script.find(Start);
+			if (at == std::string::npos)
 			{
-				text += "\n" + std::string{ name } + "=" + GetEnvironment(name);
+				return names;
 			}
+			std::istringstream list{ script.substr(at + Start.size(), script.find('\'', at + Start.size()) - at - Start.size()) };
+			for (std::string name; list >> name;) { names.push_back(name); }
+			return names;
+		}
+
+		std::string Fingerprint(const std::vector<std::string>& command, const std::string& script)
+		{
+			auto text = Joined({}, command) + "\n" + Sha256(script);
+			for (const auto& name : PreciousVariables(script)) { text += "\n" + name + "=" + GetEnvironment(name); }
 			return text;
 		}
 
@@ -76,9 +88,10 @@ namespace anpcx
 			return Run({ .arguments = command, .output = options.toolOutput });
 		}
 
-		Result<int> Configure(const std::vector<std::string>& command, const fs::path& directory, const BuildOptions& options)
+		Result<int>
+		Configure(const fs::path& script, const std::vector<std::string>& command, const fs::path& directory, const BuildOptions& options)
 		{
-			const auto fingerprint = Fingerprint(command);
+			const auto fingerprint = Fingerprint(command, ReadFile(script).value_or(""));
 			const auto before = ReadFile(directory / Stamp);
 			const auto isConfigured = fs::exists(directory / "Makefile");
 			if (isConfigured && (before == fingerprint))
@@ -151,9 +164,17 @@ namespace anpcx
 		BuildResult report{ .buildDirectory = options.buildDirectory.empty() ? project->state / "build" /
 			                        ("autotools-" + (type.empty() ? std::string{ "default" } : type) + options.environment) :
 			                                                                   fs::absolute(options.buildDirectory) };
-		// Configured by hand: built as it is, never configured again or cleaned.
-		report.isUserConfigured = fs::exists(report.buildDirectory / "Makefile") && !fs::exists(report.buildDirectory / Stamp);
-		if (options.buildDirectory.empty() && !options.isExplainOnly)
+		// Configured by hand, beside the sources or in --build-dir: built as it is, never configured again or cleaned.
+		if (options.buildDirectory.empty() && fs::exists(project->root / "config.status") && fs::exists(project->root / "Makefile"))
+		{
+			report.buildDirectory = project->root;
+			report.isUserConfigured = true;
+		}
+		else if (!options.buildDirectory.empty())
+		{
+			report.isUserConfigured = fs::exists(report.buildDirectory / "Makefile") && !fs::exists(report.buildDirectory / Stamp);
+		}
+		if (options.buildDirectory.empty() && !report.isUserConfigured && !options.isExplainOnly)
 		{
 			ANPCX_CHECK(WriteFile(report.buildDirectory / EnvironmentRecord, options.identity));
 		}
@@ -170,7 +191,9 @@ namespace anpcx
 			ANPCX_CHECK(MakeConfigureScript(project->root, options, report));
 			ANPCX_TRY(
 			    configured,
-			    Configure(ConfigureCommand(project->root, report.buildDirectory, dependencies, options), report.buildDirectory, options));
+			    Configure(
+			        project->root / "configure", ConfigureCommand(project->root, report.buildDirectory, dependencies, options),
+			        report.buildDirectory, options));
 			report.configureTime = Clock::now() - start;
 			report.configure = ConfigureStatus::Performed;
 			if (configured != 0)
