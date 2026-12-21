@@ -29,6 +29,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | direct compilation | full | full | partial | single-file | - |
 | Xmake | partial | partial | unsupported | test, run | - |
 | Autotools | partial | partial | unsupported | test, run | - |
+| SCons | partial | partial | unsupported | test, run | - |
 | Make | partial | partial | partial | test, run | - |
 | Ninja build file | partial | partial | partial | test, run | ninja |
 | qmake | partial | partial | unsupported | test, run | - |

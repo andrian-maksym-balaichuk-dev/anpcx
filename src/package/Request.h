@@ -86,7 +86,8 @@ namespace anpcx
 		{
 		case IntegrationKind::MachineFile: return MachineFileRequest{};
 		case IntegrationKind::CompilerFlags: return CompilerFlagsRequest{};
-		case IntegrationKind::Toolchain: break;
+		case IntegrationKind::Toolchain:
+		case IntegrationKind::None: break;
 		}
 		return ToolchainRequest{};
 	}

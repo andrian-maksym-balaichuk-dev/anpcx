@@ -552,6 +552,7 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
   - Work: build2, QMake, Premake, SCons and custom commands; native evaluated model when available.
   - Accept: Real sample projects; no fabricated equivalence.
   - Evidence (qmake only): tests/end_to_end/test_qmake.py with real qmake 6.11 and its pairs in test_matrix.py; macOS arm64.
+  - Evidence (SCons): tests/end_to_end/test_scons.py with real scons 4.11; macOS arm64. An SConstruct takes no provider flags.
 
 - [ ] **ECO-07** (P2) — Additional providers.
   - Work: Conda/Pixi, Spack, build2 packages, NuGet native, Homebrew, MSYS2, APT/DNF/Pacman and Nix where applicable. Distinguish discovery from management.

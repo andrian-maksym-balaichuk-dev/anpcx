@@ -9,8 +9,9 @@ namespace anpcx
 	 */
 	enum class IntegrationKind : std::uint8_t
 	{
-		Toolchain,    /**< ToolchainFile */
-		MachineFile,  /**< MachineFile */
-		CompilerFlags /**< CompilerFlags */
+		Toolchain,     /**< ToolchainFile */
+		MachineFile,   /**< MachineFile */
+		CompilerFlags, /**< CompilerFlags */
+		None           /**< the build takes nothing from a provider */
 	};
 }

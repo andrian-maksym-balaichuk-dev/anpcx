@@ -16,10 +16,10 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <chrono>
-#include <charconv>
-#include <cctype>
 #include <array>
+#include <cctype>
+#include <charconv>
+#include <chrono>
 #include <optional>
 #include <print>
 #include <set>
@@ -389,7 +389,7 @@ namespace anpcx
 			{
 				return Fail("MSVC runtime differs from Conan's default profile; name a matching profile-host in [providers.conan]", ErrorKind::Failed);
 			}
-		
+
 			return {};
 		}
 
@@ -1234,6 +1234,8 @@ namespace anpcx
 				environment.integration = std::move(flags);
 				break;
 			}
+			// No build system that takes nothing is given a provider.
+			case IntegrationKind::None: break;
 			}
 			return environment;
 		}

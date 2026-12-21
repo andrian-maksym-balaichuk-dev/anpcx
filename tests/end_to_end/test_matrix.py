@@ -72,6 +72,8 @@ def write(root, provider, system, language):
     if provider == "none":
         manifest = '[project]\nname = "app"\n'
     (root / "anpcx.toml").write_text(manifest)
+    if system == "scons":
+        (root / "SConstruct").write_text(f"Program('app', 'src/{main}')\n")
     if system == "xmake":
         (root / "xmake.lua").write_text(f'add_rules("mode.debug", "mode.release")\ntarget("app")\n  set_kind("binary")\n  add_files("src/{main}")\n')
     if system == "autotools":
@@ -89,7 +91,7 @@ def write(root, provider, system, language):
 
 @pytest.mark.network
 @pytest.mark.parametrize("language", ["cxx", "c"])
-@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "ninja-build"), ("none", "qmake"), ("none", "autotools"), ("none", "xmake"), ("none", "direct")])
+@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "ninja-build"), ("none", "qmake"), ("none", "autotools"), ("none", "xmake"), ("none", "scons"), ("none", "direct")])
 def test_a_pair_builds_and_runs_debug_and_release(ok, tmp_path, provider, system, language):
     if not AVAILABLE[provider]:
         pytest.skip(f"{provider} is not set up")

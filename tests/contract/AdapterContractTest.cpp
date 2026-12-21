@@ -27,6 +27,7 @@ namespace
 			{ "ninja-build",
 			  { { "build.ninja", "rule cxx\n  command = $${CXX:-c++} $$CPPFLAGS -o $out $in $$LDLIBS\nbuild app: cxx main.cpp\ndefault app\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "scons", { { "SConstruct", "Program('app', 'main.cpp')\n" }, { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "xmake",
 			  { { "xmake.lua", "target(\"app\")\n  set_kind(\"binary\")\n  add_files(\"main.cpp\")\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
