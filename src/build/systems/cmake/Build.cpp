@@ -285,6 +285,11 @@ namespace anpcx
 					environment[name] = cache.program.string();
 				}
 			}
+			// Where clang-tidy, clangd and cppcheck learn how each file is compiled.
+			if (GetEnvironment("CMAKE_EXPORT_COMPILE_COMMANDS").empty())
+			{
+				environment["CMAKE_EXPORT_COMPILE_COMMANDS"] = "ON";
+			}
 			return environment;
 		}
 
@@ -739,7 +744,8 @@ namespace anpcx
 		{
 			return Fail({ .message = "cmake not found on PATH", .code = "tool-not-found" });
 		}
-		std::vector<std::string> command{ cmake->string(), "--install", report.buildDirectory.string(), "--prefix", fs::absolute(prefix).string() };
+		std::vector<std::string> command{ cmake->string(), "--install", report.buildDirectory.string(), "--prefix",
+			                              fs::absolute(prefix).string() };
 		if (!report.configuration.empty())
 		{
 			command.insert(command.end(), { "--config", report.configuration });

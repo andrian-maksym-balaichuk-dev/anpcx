@@ -174,6 +174,8 @@ Component tables use `[providers.<name>]`, `[systems.<name>]`, `[generators.<nam
 An `env` entry accepts a string, a single-line file such as `VALUE = { file = "setting.txt" }` relative to the
 manifest, or a reference such as `VALUE = { from-env = "INPUT" }`. An unset variable gives an empty string.
 Providers and build systems that declare `args` accept native arguments. Use `anpcx <name> ...` to run a tool directly.
+`clang-tidy`, `clangd` and `cppcheck` are given the compile database of the last CMake or Meson build, unless
+you name one (or, for `cppcheck`, files).
 
 If a newly created header can hide one later in the include path, enable `strict-headers` in the selected Ninja
 table. On managed CMake and Meson builds this clears Ninja’s dependency log before building, so requested

@@ -920,6 +920,40 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			return 0;
 		}
 
+		// The database of the build made last, which is in a directory the tool would not look into.
+		fs::path CompileDatabase(const Project& project)
+		{
+			fs::path newest;
+			std::error_code error;
+			for (fs::directory_iterator it{ project.state / "build", error }, end; !error && (it != end); it.increment(error))
+			{
+				const auto file = it->path() / "compile_commands.json";
+				std::error_code missing;
+				if (fs::exists(file, missing) && (newest.empty() || (fs::last_write_time(file) > fs::last_write_time(newest))))
+				{
+					newest = file;
+				}
+			}
+			return newest;
+		}
+
+		// What the user says about the database, or about the files of a tool that reads them from it, stands.
+		std::optional<std::string>
+		DatabaseArgument(const ToolEntry& tool, const Project& project, const std::vector<std::string>& given)
+		{
+			const auto isProject = tool.database == "--project=";
+			const auto isDecided = std::ranges::any_of(given, [&](const std::string& argument) {
+				return argument.starts_with("-p") || argument.starts_with("--compile-commands-dir") ||
+				    argument.starts_with("--project") || (isProject && !argument.starts_with('-'));
+			});
+			const auto file = CompileDatabase(project);
+			if (isDecided || file.empty())
+			{
+				return std::nullopt;
+			}
+			return std::string{ tool.database } + (isProject ? file : file.parent_path()).string();
+		}
+
 		// `anpcx <component> ...` is that tool's own command, with what anpcx.toml says about running it.
 		Result<int> RunTool(const std::string_view name, const Options& options)
 		{
@@ -957,6 +991,13 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 				return Fail({ .message = std::string{ tool->executable } + " is not found on PATH", .code = "tool-not-found" });
 			}
 			std::vector<std::string> command{ program->string() };
+			if (const auto* const entry = FindById(components.tools, name); (entry != nullptr) && !entry->database.empty() && project)
+			{
+				if (const auto database = DatabaseArgument(*entry, *project, options.passthrough))
+				{
+					command.push_back(*database);
+				}
+			}
 			command.insert(command.end(), options.passthrough.begin(), options.passthrough.end());
 			const auto variables =
 			    table(manifest.tools, std::string{ tool->category } + "." + std::string{ name }).value("env", ProviderSettings::object());

@@ -17,7 +17,9 @@ namespace anpcx
 		[[nodiscard]] static consteval ToolEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "clangd" };
-			return DescribeTool("clangd", "clangd", Executables, AnyHost);
+			auto entry = DescribeTool("clangd", "clangd", Executables, AnyHost);
+			entry.database = "--compile-commands-dir=";
+			return entry;
 		}
 	};
 }

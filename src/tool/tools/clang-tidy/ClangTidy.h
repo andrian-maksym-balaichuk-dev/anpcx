@@ -17,7 +17,9 @@ namespace anpcx
 		[[nodiscard]] static consteval ToolEntry Entry()
 		{
 			static constexpr std::array<std::string_view, 1> Executables{ "clang-tidy" };
-			return DescribeTool("clang-tidy", "clang-tidy", Executables, AnyHost);
+			auto entry = DescribeTool("clang-tidy", "clang-tidy", Executables, AnyHost);
+			entry.database = "-p=";
+			return entry;
 		}
 	};
 }

@@ -14,6 +14,7 @@ namespace anpcx
 	struct ToolEntry
 	{
 		Descriptor<ToolId> descriptor;
+		std::string_view database; /**< the argument that names the last build's compile database; empty when it takes none */
 	};
 
 	/**
