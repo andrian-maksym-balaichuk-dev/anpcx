@@ -121,6 +121,18 @@ namespace anpcx
 		{
 			posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, command.input.c_str(), O_RDONLY, 0);
 		}
+		if (!command.directory.empty())
+		{
+// Deprecated by macOS 26 for a name that older systems lack.
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
+			posix_spawn_file_actions_addchdir_np(&actions, command.directory.c_str());
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
+		}
 		pid_t process{ 0 };
 		const auto status = posix_spawnp(
 		    &process, argumentPointers.front(), &actions, nullptr, argumentPointers.data(),

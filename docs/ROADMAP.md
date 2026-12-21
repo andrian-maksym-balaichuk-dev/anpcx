@@ -543,6 +543,8 @@ The order is a dependency graph, not a prohibition on parallel work. Start M00 f
 - [ ] **ECO-05** (P2) — Bazel, Autotools, GN.
   - Work: Native delegated build and diagnostics; import configured graph/actions where meaningful; retain custom logic.
   - Accept: Real builds, target selection and explicit unsupported migration report.
+  - Evidence (Autotools only): tests/end_to_end/test_autotools.py and its pairs in test_matrix.py with autoconf 2.73 and automake 1.20; macOS arm64.
+  - Open: Bazel and GN; no libtool program wrappers in `run`; no cross builds.
 
 - [ ] **ECO-06** (P2) — Additional project adapters.
   - Work: build2, QMake, Premake, SCons and custom commands; native evaluated model when available.

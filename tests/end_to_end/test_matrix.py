@@ -15,9 +15,9 @@ AVAILABLE = {
     "none": True,
 }
 # What the registry is expected to say; the first test fails when the two part.
-PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "direct")]
+PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "autotools", "direct")]
 # pkg-config gives compiler flags only, to the systems that run plain commands.
-PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "direct")]
+PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "autotools", "direct")]
 CONFIGURATIONS = {"debug": ["--debug"], "release": ["--release"], "multi": ["--generator", "Ninja Multi-Config", "--release"]}
 # A compiled library and one of headers only, by provider: the dependency names, the source and what it prints.
 CXX = {
@@ -72,6 +72,10 @@ def write(root, provider, system, language):
     if provider == "none":
         manifest = '[project]\nname = "app"\n'
     (root / "anpcx.toml").write_text(manifest)
+    if system == "autotools":
+        macro = "AC_PROG_CXX" if language == "cxx" else "AC_PROG_CC"
+        (root / "configure.ac").write_text(f"AC_INIT([app], [1])\nAM_INIT_AUTOMAKE([foreign subdir-objects])\n{macro}\nAC_CONFIG_FILES([Makefile])\nAC_OUTPUT\n")
+        (root / "Makefile.am").write_text(f"bin_PROGRAMS = app\napp_SOURCES = src/{main}\n")
     if system == "qmake":
         (root / "app.pro").write_text(f"CONFIG += console\nCONFIG -= app_bundle qt\nTARGET = app\nSOURCES += src/{main}\n")
     if system == "ninja-build":
@@ -83,7 +87,7 @@ def write(root, provider, system, language):
 
 @pytest.mark.network
 @pytest.mark.parametrize("language", ["cxx", "c"])
-@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "ninja-build"), ("none", "qmake"), ("none", "direct")])
+@pytest.mark.parametrize("provider, system", PAIRS + [("none", "cmake"), ("none", "meson"), ("none", "make"), ("none", "ninja-build"), ("none", "qmake"), ("none", "autotools"), ("none", "direct")])
 def test_a_pair_builds_and_runs_debug_and_release(ok, tmp_path, provider, system, language):
     if not AVAILABLE[provider]:
         pytest.skip(f"{provider} is not set up")

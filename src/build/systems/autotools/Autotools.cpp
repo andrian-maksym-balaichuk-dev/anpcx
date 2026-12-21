@@ -1,0 +1,209 @@
+#include <build/systems/autotools/Autotools.h>
+
+#include <build/Definition.h>
+#include <build/Programs.h>
+#include <platform/Environment.h>
+#include <platform/FileSystem.h>
+#include <platform/Process.h>
+
+#include <chrono>
+#include <cstdio>
+
+namespace anpcx
+{
+	namespace
+	{
+		namespace fs = std::filesystem;
+		using Clock = std::chrono::steady_clock;
+
+		constexpr std::string_view Stamp = "anpcx-configure.stamp";
+
+		std::string Joined(std::string before, const std::vector<std::string>& words)
+		{
+			for (const auto& word : words) { before += (before.empty() ? "" : " ") + word; }
+			return before;
+		}
+
+		// Variables are passed as arguments, which configure records and passes on to make.
+		std::vector<std::string>
+		ConfigureCommand(const fs::path& root, const fs::path& directory, const PackageEnvironment& dependencies, const BuildOptions& options)
+		{
+			// Relative, because autoconf refuses a source directory with a space in its path.
+			std::vector<std::string> command{ (root / "configure").lexically_proximate(directory).string() };
+			const auto type = options.configuration.buildType;
+			if (type != BuildType::Default)
+			{
+				const auto* const flags = (type == BuildType::Debug) ? "-g -O0" : "-O2 -DNDEBUG";
+				for (const auto* const name : { "CFLAGS", "CXXFLAGS" })
+				{
+					command.push_back(std::string{ name } + "=" + Joined(GetEnvironment(name), { flags }));
+				}
+			}
+			if (const auto* const flags = std::get_if<CompilerFlags>(&dependencies.integration))
+			{
+				command.push_back("CPPFLAGS=" + Joined(GetEnvironment("CPPFLAGS"), flags->compile));
+				command.push_back("LIBS=" + Joined(GetEnvironment("LIBS"), flags->link));
+			}
+			if (!options.components.cache.empty())
+			{
+				for (const auto& [name, fallback] : { std::pair{ "CC", "cc" }, std::pair{ "CXX", "c++" } })
+				{
+					const auto compiler = GetEnvironment(name);
+					command.push_back(std::string{ name } + "=" + options.components.cache + " " + (compiler.empty() ? fallback : compiler));
+				}
+			}
+			command.insert(command.end(), options.systemArguments.begin(), options.systemArguments.end());
+			command.insert(command.end(), options.definitions.begin(), options.definitions.end());
+			return command;
+		}
+
+		// The variables autoconf calls precious, and what decides which tools it finds.
+		std::string Fingerprint(const std::vector<std::string>& command)
+		{
+			auto text = Joined({}, command);
+			for (const auto* const name : { "PATH", "CC", "CXX", "CPP", "CXXCPP", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS",
+			                                "LIBS", "CONFIG_SITE", "PKG_CONFIG", "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR" })
+			{
+				text += "\n" + std::string{ name } + "=" + GetEnvironment(name);
+			}
+			return text;
+		}
+
+		Result<int> Make(const fs::path& directory, const std::vector<std::string>& arguments, const BuildOptions& options)
+		{
+			std::vector<std::string> command{ "make", "-C", directory.string() };
+			command.insert(command.end(), arguments.begin(), arguments.end());
+			return Run({ .arguments = command, .output = options.toolOutput });
+		}
+
+		Result<int> Configure(const std::vector<std::string>& command, const fs::path& directory, const BuildOptions& options)
+		{
+			const auto fingerprint = Fingerprint(command);
+			const auto before = ReadFile(directory / Stamp);
+			const auto isConfigured = fs::exists(directory / "Makefile");
+			if (isConfigured && (before == fingerprint))
+			{
+				return 0;
+			}
+			// make does not notice changed flags, so what the old ones built is removed.
+			if (isConfigured)
+			{
+				ANPCX_TRY(cleaned, Make(directory, { "distclean" }, options));
+				if (cleaned != 0)
+				{
+					return cleaned;
+				}
+			}
+			std::error_code error;
+			fs::create_directories(directory, error);
+			const auto code = Run({ .arguments = command, .output = options.toolOutput, .directory = directory });
+			if (code && (*code == 0))
+			{
+				ANPCX_CHECK(WriteFile(directory / Stamp, fingerprint));
+			}
+			return code;
+		}
+
+		// A release archive ships `configure`; a checkout has to have it made, which writes into the sources.
+		Result<> MakeConfigureScript(const fs::path& root, const BuildOptions& options, BuildResult& report)
+		{
+			if (fs::exists(root / "configure"))
+			{
+				return {};
+			}
+			const auto autoreconf = Which("autoreconf");
+			if (!autoreconf)
+			{
+				return Fail("there is no configure script, and making one needs autoreconf on PATH");
+			}
+			report.notes.emplace_back("autoreconf -i wrote the configure script into the sources");
+			ANPCX_TRY(code, Run({ .arguments = { autoreconf->string(), "-i", root.string() }, .output = options.toolOutput }));
+			if (code != 0)
+			{
+				return Fail({ .message = "autoreconf failed", .kind = ErrorKind::Failed, .code = "build-failed" });
+			}
+			return {};
+		}
+	}
+
+	PackageNeeds AutotoolsSystem::DescribePackages(const Project& project, const BuildOptions& options)
+	{
+		return FlagNeeds(project, options);
+	}
+
+	Result<BuildResult> AutotoolsSystem::Build(const BuildRequest& request)
+	{
+		const auto* const project = ProjectOf(request.source);
+		if (project == nullptr)
+		{
+			return Fail("Autotools does not build single files", ErrorKind::NotImplemented);
+		}
+		const auto& options = request.options;
+		if (!options.preset.empty())
+		{
+			return Fail("Autotools has no presets; --preset does not apply to it", ErrorKind::Usage);
+		}
+		if (project->IsGenerated())
+		{
+			return Fail("anpcx does not write a configure.ac for an anpcx.toml project", ErrorKind::NotImplemented);
+		}
+		const std::string type{ ToString(options.configuration.buildType) };
+		BuildResult report{ .buildDirectory = options.buildDirectory.empty() ? project->state / "build" /
+			                        ("autotools-" + (type.empty() ? std::string{ "default" } : type) + options.environment) :
+			                                                                   fs::absolute(options.buildDirectory) };
+		// Configured by hand: built as it is, never configured again or cleaned.
+		report.isUserConfigured = fs::exists(report.buildDirectory / "Makefile") && !fs::exists(report.buildDirectory / Stamp);
+		if (options.buildDirectory.empty() && !options.isExplainOnly)
+		{
+			ANPCX_CHECK(WriteFile(report.buildDirectory / EnvironmentRecord, options.identity));
+		}
+		ANPCX_TRY(dependencies, request.packages(DescribePackages(*project, options)));
+		if (options.isExplainOnly)
+		{
+			report.reasons.emplace_back("build: configure runs when its arguments change; make decides what to rebuild");
+			return report;
+		}
+		const auto failed = Error{ .message = "build failed", .kind = ErrorKind::Failed, .code = "build-failed" };
+		auto start = Clock::now();
+		if (!report.isUserConfigured)
+		{
+			ANPCX_CHECK(MakeConfigureScript(project->root, options, report));
+			ANPCX_TRY(
+			    configured,
+			    Configure(ConfigureCommand(project->root, report.buildDirectory, dependencies, options), report.buildDirectory, options));
+			report.configureTime = Clock::now() - start;
+			report.configure = ConfigureStatus::Performed;
+			if (configured != 0)
+			{
+				return Fail(failed);
+			}
+		}
+		std::vector<std::string> arguments{ "-j", std::to_string(JobCount(options.configuration.jobs)) };
+		if (!options.target.empty())
+		{
+			arguments.push_back(options.target);
+		}
+		start = Clock::now();
+		ANPCX_TRY(code, Make(report.buildDirectory, arguments, options));
+		report.buildTime = Clock::now() - start;
+		if (code != 0)
+		{
+			return Fail(failed);
+		}
+		return report;
+	}
+
+	Result<int> AutotoolsSystem::Test(const BuildResult& report, const BuildOptions& /*options*/, const std::span<const std::string> passthrough)
+	{
+		std::vector<std::string> command{ "make", "-C", report.buildDirectory.string(), "check" };
+		command.insert(command.end(), passthrough.begin(), passthrough.end());
+		std::fflush(stdout); // NOLINT(cert-err33-c): nothing to do if stdout is gone
+		ANPCX_TRY(code, Run({ .arguments = command }));
+		return (code == 0) ? 0 : static_cast<int>(ErrorKind::Failed);
+	}
+
+	Result<fs::path> AutotoolsSystem::FindExecutable(const BuildResult& report, const std::string& target)
+	{
+		return FindProgram(report.buildDirectory, target, "Autotools does not list its programs; name the built file with --target, or leave only one");
+	}
+}

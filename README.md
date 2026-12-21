@@ -36,7 +36,7 @@ against 230 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs
 
 ## Requirements
 
-- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`, qmake and make for a `*.pro`
+- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`, qmake and make for a `*.pro`, make (and autoconf for a checkout) for a `configure.ac`
 - Windows 10 1903 or later for names and arguments outside the system's code page
 - Optional: vcpkg, found through `VCPKG_ROOT` or `PATH`
 - Optional: Ninja (faster builds, step timings), ccache or sccache, Conan 2 for dependencies; without a default
@@ -255,11 +255,12 @@ change the one list of dependencies that all environments share.
 | `anpcx.toml` projects | yes: executables and libraries, tests of executables |
 | Single files, and programs of several sources (`anpcx run main.cpp a.c`) | yes |
 | Conan 2 (`conanfile.txt`, `conanfile.py`, `anpcx.toml`) | yes; a `conanfile.py` is run on every build |
-| pkg-config (`--provider pkg-config`, modules under `[dependencies]`) | installed libraries for Make, Ninja build files, qmake and single files; installs nothing, looked up on every build |
+| pkg-config (`--provider pkg-config`, modules under `[dependencies]`) | installed libraries for Make, Ninja build files, qmake, Autotools and single files; installs nothing, looked up on every build |
 | vcpkg (`vcpkg.json`, `anpcx.toml`) | `vcpkg.json` with CMake; `anpcx.toml` dependencies also with Meson and single files |
 | Meson (`meson.build`, or `anpcx.toml` with `--system meson`) | with Conan, vcpkg or no dependencies; build, run, test, install |
 | Make (`Makefile`, `GNUmakefile`) | build, `run --target <file>`, `test` (the `check` or `test` target), with Conan or vcpkg flags in `CPPFLAGS` and `LDLIBS`; no build type, no `--build-dir` |
 | Ninja (a hand-written `build.ninja`, `--system ninja-build`) | like Make, with Ninja's step timings; `test` runs the `check` or `test` target; no `-D` |
+| Autotools (`configure.ac`) | `autoreconf -i` when there is no `configure` (writes into the sources), then configure and make outside them; `run`, `test` (`make check`), Debug and Release, `-D` as configure arguments, `--build-dir`, with provider flags; Linux and macOS |
 | qmake (`*.pro`) | build, `run`, `test` (`make check` of a `testcase` project), Debug and Release, `-D` as qmake assignments, `--build-dir`, with provider flags; built outside the sources; Linux and macOS |
 | Bazel, Xmake, Autotools, GN | detected only |
 | macOS, Linux, Windows | yes, on arm64 and x86-64; Windows with fewer guarantees |

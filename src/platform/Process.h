@@ -31,7 +31,8 @@ namespace anpcx
 		std::string* capture{ nullptr }; /**< receives stdout; must outlive Run */
 		bool areErrorsCaptured{ false }; /**< stderr goes to `capture` as well */
 		OutputRouting output{ OutputRouting::Inherit };
-		std::filesystem::path input; /**< read as the child's stdin; empty to inherit */
+		std::filesystem::path input;     /**< read as the child's stdin; empty to inherit */
+		std::filesystem::path directory; /**< the child's working directory; empty to inherit */
 	};
 
 	/**

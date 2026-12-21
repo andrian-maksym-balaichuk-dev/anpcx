@@ -76,14 +76,11 @@ namespace anpcx
 			{
 				return Launch{ .application = program, .line = WindowsCommandLine(arguments) };
 			}
-			const auto line =
-			    BatchCommandLine(Narrow(program.wstring()), std::span{ arguments }.subspan(1));
+			const auto line = BatchCommandLine(Narrow(program.wstring()), std::span{ arguments }.subspan(1));
 			std::array<wchar_t, MAX_PATH> system{};
 			if (!line || (GetSystemDirectoryW(system.data(), MAX_PATH) == 0))
 			{
-				return Fail(
-				    "cannot run '" + arguments.front() +
-				    "': cmd.exe cannot be given these arguments to a batch file unchanged; use an .exe instead");
+				return Fail("cannot run '" + arguments.front() + "': cmd.exe cannot be given these arguments to a batch file unchanged; use an .exe instead");
 			}
 			return Launch{ .application = std::filesystem::path{ system.data() } / "cmd.exe", .line = *line };
 		}
@@ -197,8 +194,9 @@ namespace anpcx
 		PROCESS_INFORMATION started{};
 		// Suspended until it is in the job, so that nothing it starts can be outside.
 		if (CreateProcessW(
-		        launch.application.c_str(), line.data(), nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
-		        block.empty() ? nullptr : block.data(), nullptr, &startup, &started) == 0)
+		        launch.application.c_str(), line.data(), nullptr, nullptr, TRUE,
+		        CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED, block.empty() ? nullptr : block.data(),
+		        command.directory.empty() ? nullptr : command.directory.c_str(), &startup, &started) == 0)
 		{
 			return Fail("cannot run '" + name + "': " + Message(GetLastError()));
 		}
