@@ -72,6 +72,34 @@ namespace
 		}
 	};
 
+	// The first program a system's fixture cannot do without and that is not installed.
+	std::string MissingTool(const anpcx::SystemDescriptor& system)
+	{
+		std::vector<std::string_view> programs{ system.executables.begin(), system.executables.end() };
+		if (system.traits.Has(anpcx::SystemTrait::AnyExecutable))
+		{
+			const auto isFound = [](const std::string_view program) { return anpcx::Which(program).has_value(); };
+			return std::ranges::any_of(programs, isFound) ? "" : std::string{ programs.front() };
+		}
+		// Not named by the descriptor, because `anpcx <id>` does not run them.
+		for (const auto& [id, program] :
+		     { std::pair{ "autotools", "autoreconf" }, std::pair{ "qmake", "make" }, std::pair{ "premake", "make" } })
+		{
+			if (system.id.value == id)
+			{
+				programs.emplace_back(program);
+			}
+		}
+		for (const auto program : programs)
+		{
+			if (!anpcx::Which(program))
+			{
+				return std::string{ program };
+			}
+		}
+		return {};
+	}
+
 	class SystemContract : public Contract, public ::testing::WithParamInterface<std::size_t>
 	{
 	protected:
@@ -242,6 +270,10 @@ TEST_P(SystemContract, GivenItsProjectWhenBuiltThenTheProgramRuns)
 {
 	ASSERT_TRUE(Projects().contains(System().descriptor.id.value))
 	    << "add a fixture project for " << System().descriptor.id.value;
+	if (const auto missing = MissingTool(System().descriptor); !missing.empty())
+	{
+		GTEST_SKIP() << "needs " << missing;
+	}
 
 	// Given
 	const auto& files = Projects().at(System().descriptor.id.value);
