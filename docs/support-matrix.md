@@ -73,6 +73,7 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | clang-tidy | delegated | delegated | delegated | - | - |
 | clangd | delegated | delegated | delegated | - | - |
 | Cppcheck | delegated | delegated | delegated | - | - |
+| Doxygen | delegated | delegated | delegated | - | - |
 <!-- end of the generated part -->
 
 ## Limits
