@@ -1,7 +1,8 @@
 # Agent notes
 
 C++23 CLI that drives CMake, Ninja, ccache and Conan. CMake 3.25+, GoogleTest, nlohmann/json.
-Style: [.clang-format](.clang-format), [.clang-tidy](.clang-tidy), [.editorconfig](.editorconfig) and the [cpp-code skill](.claude/skills/cpp-code/SKILL.md).
+Style: [.clang-format](.clang-format), [.clang-tidy](.clang-tidy) and [.editorconfig](.editorconfig).
+Shared skills come from the [cpp-skills](https://github.com/andrian-maksym-balaichuk-dev/cpp-skills) plugin, enabled in `.claude/settings.json`.
 
 ## Layout
 
@@ -34,6 +35,9 @@ On macOS use `CXX=/usr/bin/clang++` with `CXXFLAGS` and `LDFLAGS` unset for `asa
 ## Code rules
 
 - Namespace `anpcx`. Style is in the `cpp-code` skill and `.clang-format`.
+- Every type and function in a header has a Doxygen block; `/**< */` for unclear fields, `@copydoc` for contract implementations, `@throws` only for real throws.
+- Tests are named `GivenXWhenYThenZ`, with `// Given`, `// When`, `// Then` sections; `TEST_P` for tables. Line and function coverage stay at 100% (`coverage` preset).
+- Before done: `debug`, `asan` and `tidy` presets and `clang-format --dry-run --Werror` on sources.
 - Warnings are errors in every preset. A `NOLINT` needs the check name and a reason.
 - Never build a shell command from strings; use `anpcx::Run` with an argument vector.
 - Never skip work unless every input that can change its result is in the fingerprint.
