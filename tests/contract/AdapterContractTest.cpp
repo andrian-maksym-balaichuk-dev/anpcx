@@ -88,6 +88,7 @@ namespace
 			      "A1000012 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = app; }; name "
 			      "= Release; };\n	};\n	rootObject = A1000008;\n}\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
+			{ "buck2", { { ".buckconfig", "" }, { "main.cpp", "int main() { return 7; }\n" } } },
 			{ "xmake",
 			  { { "xmake.lua", "target(\"app\")\n  set_kind(\"binary\")\n  add_files(\"main.cpp\")\n" },
 			    { "main.cpp", "int main() { return 7; }\n" } } },
@@ -137,6 +138,10 @@ namespace
 		    anpcx::Run({ .arguments = { "xcodebuild", "-version" }, .output = anpcx::OutputRouting::Stderr }).value_or(1) != 0)
 		{
 			return "a working xcodebuild";
+		}
+		if (system.id.value == "buck2")
+		{
+			return "a prelude and toolchains; test_buck2.py stands in for buck2";
 		}
 		if (system.id.value == "bazel")
 		{

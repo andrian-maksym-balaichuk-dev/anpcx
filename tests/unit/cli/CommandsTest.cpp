@@ -636,18 +636,6 @@ TEST_F(Commands, GivenACMakeProjectWhenInitializedThenItIsAdoptedWithoutReconfig
 	EXPECT_TRUE(rebuilt.contains("configure skipped")) << rebuilt;
 }
 
-TEST_F(Commands, GivenADetectedOnlyProjectWhenInitializedThenItIsRefused)
-{
-	// Given
-	File("old/BUCK", "");
-
-	// When
-	Fails({ "init", "old" }, anpcx::ErrorKind::NotImplemented);
-
-	// Then
-	EXPECT_FALSE(fs::exists("old/anpcx.toml"));
-}
-
 TEST_F(Commands, GivenSeveralTargetsWhenBuiltThenUsageRequirementsReachOnlyWhoTheyShould)
 {
 	// Given

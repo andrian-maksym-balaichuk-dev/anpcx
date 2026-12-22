@@ -74,7 +74,6 @@ namespace anpcx
 			}
 		}
 		out["packageManifests"] = ExistingFiles(root, manifests);
-		out["unsupportedBuildSystems"] = ExistingFiles(root, UnsupportedBuildFiles);
 		out["presets"] = facts.presets;
 		out["buildDirectories"] = facts.buildDirectories;
 		out["gitSubmodules"] = fs::exists(root / ".gitmodules");

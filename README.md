@@ -36,7 +36,7 @@ against 230 ms for `conan install` with fmt on one Mac. See [BENCHMARKS.md](docs
 
 ## Requirements
 
-- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`, qmake and make for a `*.pro`, make (and autoconf for a checkout) for a `configure.ac`, Xmake for an `xmake.lua`, msbuild for a `.sln` or `.vcxproj`, xcodebuild for an `.xcodeproj`, gn and Ninja for a `.gn`, bazel or bazelisk for a `MODULE.bazel`, premake5 and make for a `premake5.lua`, scons for an `SConstruct`
+- CMake 3.25+ and a C++ compiler; Meson and Ninja for `meson.build` projects; make for a `Makefile`, Ninja for a `build.ninja`, qmake and make for a `*.pro`, make (and autoconf for a checkout) for a `configure.ac`, Xmake for an `xmake.lua`, msbuild for a `.sln` or `.vcxproj`, xcodebuild for an `.xcodeproj`, buck2 for a `.buckconfig`, gn and Ninja for a `.gn`, bazel or bazelisk for a `MODULE.bazel`, premake5 and make for a `premake5.lua`, scons for an `SConstruct`
 - Windows 10 1903 or later for names and arguments outside the system's code page
 - Optional: vcpkg, found through `VCPKG_ROOT` or `PATH`
 - Optional: Ninja (faster builds, step timings), ccache or sccache, Conan 2 for dependencies; without a default
@@ -276,6 +276,7 @@ change the one list of dependencies that all environments share.
 | GN (`.gn`) | `gn gen` and ninja outside the sources, `run`, `-D` as GN arguments, `--build-dir`; no provider flags, build type or `test`; Linux and macOS |
 | MSBuild (`*.sln`, `*.vcxproj`) | `msbuild` into a directory of anpcx, `run`, `-D` as properties, `-t` for `--target`, Debug and Release, with provider flags through `CL` and `_LINK_`; no `test`, compiler cache or `--preset`; written for Windows, not yet run there |
 | Xcode (`*.xcworkspace`, `*.xcodeproj`) | `xcodebuild` into a directory of anpcx, `run`, `-D` as build settings, `--target` as target or scheme, Debug and Release, with provider flags as `OTHER_*FLAGS`; no `test`, compiler cache or `--preset`; macOS, needs Xcode |
+| Buck2 (`.buckconfig`, `BUCK`) | `buck2 build` of one target into a directory of anpcx, `run`, `test`, `-D` as `-c` overrides, with provider flags as `cxx.cppflags` and `cxx.ldflags`; needs a project that brings its prelude and toolchains; not yet run against the real buck2 |
 | Xmake (`xmake.lua`) | build, `run`, `test` (`add_tests`), Debug and Release, `-D` as project options, `--build-dir`, with provider flags; configuration is kept apart from your own `.xmake`; Linux and macOS |
 | Autotools (`configure.ac`) | `autoreconf -i` when there is no `configure` (writes into the sources), then configure and make outside them; `run`, `test` (`make check`), Debug and Release, `-D` as configure arguments, `--build-dir`, with provider flags; Linux and macOS |
 | qmake (`*.pro`) | build, `run`, `test` (`make check` of a `testcase` project), Debug and Release, `-D` as qmake assignments, `--build-dir`, with provider flags; built outside the sources; Linux and macOS |

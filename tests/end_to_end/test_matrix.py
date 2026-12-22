@@ -20,13 +20,13 @@ AVAILABLE = {
     "none": True,
 }
 # What the registry is expected to say; the first test fails when the two part.
-PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "msbuild", "xcode", "direct")]
+PAIRS = [(provider, system) for provider in ("conan", "vcpkg") for system in ("cmake", "meson", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "msbuild", "xcode", "buck2", "direct")]
 # pkg-config gives compiler flags only, to the systems that run plain commands.
-PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "msbuild", "xcode", "direct")]
+PAIRS += [("pkg-config", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "msbuild", "xcode", "buck2", "direct")]
 # Installed prefixes reach CMake by a toolchain file and the rest by pkg-config; xrepo prints flags only.
 PAIRS += [(provider, system) for provider in ("conda", "pixi", "spack", "nix")
-          for system in ("cmake", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "msbuild", "xcode", "direct")]
-PAIRS += [("xrepo", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "msbuild", "xcode", "direct")]
+          for system in ("cmake", "make", "ninja-build", "qmake", "autotools", "xmake", "premake", "msbuild", "xcode", "buck2", "direct")]
+PAIRS += [("xrepo", system) for system in ("make", "ninja-build", "qmake", "autotools", "xmake", "premake", "msbuild", "xcode", "buck2", "direct")]
 ZLIB = ("conda", "pixi", "xrepo", "spack", "nix")
 CONFIGURATIONS = {"debug": ["--debug"], "release": ["--release"], "multi": ["--generator", "Ninja Multi-Config", "--release"]}
 # A compiled library and one of headers only, by provider: the dependency names, the source and what it prints.
@@ -128,7 +128,7 @@ def write(root, provider, system, language):
 def test_a_pair_builds_and_runs_debug_and_release(ok, tmp_path, provider, system, language):
     if not AVAILABLE[provider]:
         pytest.skip(f"{provider} is not set up")
-    if system in ("msbuild", "xcode"):
+    if system in ("msbuild", "xcode", "buck2"):
         pytest.skip(f"{system} needs a project file of its own: test_{system}.py covers the flags")
     command = write(tmp_path, provider, system, language)
     expected = (CXX if language == "cxx" else C)[provider][2]

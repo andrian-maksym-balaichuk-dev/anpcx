@@ -236,11 +236,6 @@ exit codes: 0 ok, 1 build or test failed, 2 usage, 3 project/environment, 4 not 
 			{
 				return Adopt(directory, name, package);
 			}
-			if (const auto* const found = std::ranges::find_if(UnsupportedBuildFiles, isHere);
-			    found != UnsupportedBuildFiles.end())
-			{
-				return Fail(std::string{ *found } + " builds this project, and anpcx cannot drive it yet", ErrorKind::NotImplemented);
-			}
 			SourceLayout layout;
 			if (fs::is_directory(directory))
 			{
