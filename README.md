@@ -1,9 +1,12 @@
-# anpcx
+![anpcx — build tooling](cover.svg)
 
-Less configuring. Less compiling. More C++.
+**One command to build a C++ project with the tools it already uses.** anpcx drives CMake or Meson, picks up Ninja and ccache, and handles dependencies through Conan or vcpkg.
 
-anpcx is a small driver on top of the tools you already use: CMake, Meson, Ninja, ccache, Conan and vcpkg.
-It does not replace your build system and needs no changes to an existing repository.
+[Install](#install-from-source) · [Commands](#commands) · [Supported configurations](#support) · [Benchmarks](docs/performance/BENCHMARKS.md)
+
+### What happens on the second build?
+
+If the recorded inputs match, anpcx can skip configuration and call Ninja directly. In [200 interleaved runs on an Apple M4](docs/performance/BENCHMARKS.md), that change reduced no-op time for an `anpcx.toml` project from **13.36 ms to 5.53 ms**. Plain CMake moved from 5.18 ms to 5.47 ms, a small regression.
 
 > Status: early, unreleased. Developed on macOS arm64 and tested in Linux containers; Windows support is new.
 > [STATUS.md](docs/STATUS.md) lists what was tested where.
@@ -12,10 +15,10 @@ It does not replace your build system and needs no changes to an existing reposi
 ## What it does for you
 
 ```bash
-git clone <repo> && cd <repo>
+# Inside an existing C++ project
 anpcx build            # picks Ninja and ccache when present, runs Conan if there is a conanfile
 anpcx build            # nothing changed: no configure, no Conan, just Ninja
-anpcx run / anpcx test
+anpcx run\nanpcx test
 ```
 
 ```bash
