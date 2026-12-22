@@ -19,7 +19,7 @@ namespace anpcx
 		// A workspace over a project, because it is what holds the dependencies of the project.
 		Result<fs::path> ProjectFile(const fs::path& root)
 		{
-			for (const auto extension : { ".xcworkspace", ".xcodeproj" })
+			for (const auto* const extension : { ".xcworkspace", ".xcodeproj" })
 			{
 				std::vector<fs::path> found;
 				std::error_code error;

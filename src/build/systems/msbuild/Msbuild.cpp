@@ -21,7 +21,7 @@ namespace anpcx
 		// A solution, else a project; one only, because `msbuild` in a folder of several refuses to choose.
 		Result<fs::path> ProjectFile(const fs::path& root)
 		{
-			for (const auto extension : { ".sln", ".slnx", ".vcxproj" })
+			for (const auto* const extension : { ".sln", ".slnx", ".vcxproj" })
 			{
 				std::vector<fs::path> found;
 				std::error_code error;
@@ -67,7 +67,7 @@ namespace anpcx
 			{
 				return environment;
 			}
-			const auto join = [](std::string text, const std::string& word) {
+			const auto join = [](const std::string& text, const std::string& word) {
 				return text + (text.empty() ? "" : " ") + word;
 			};
 			auto compile = GetEnvironment("CL");
@@ -144,7 +144,7 @@ namespace anpcx
 		// The environment's CL is not something msbuild's tracking sees change, so what it built is built again.
 		const auto environment = CompilerEnvironment(dependencies);
 		std::string flags;
-		for (const auto& [name, value] : environment) { flags += name + "=" + value + "\n"; }
+		for (const auto& [name, value] : environment) { flags.append(name).append("=").append(value).append("\n"); }
 		const auto isStale = ReadFile(report.buildDirectory / Stamp).value_or(flags) != flags;
 		std::string out = report.buildDirectory.generic_string();
 		out += '/';
