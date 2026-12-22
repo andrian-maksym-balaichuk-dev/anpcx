@@ -331,3 +331,7 @@ change the one list of dependencies that all environments share.
 
 [AGENTS.md](AGENTS.md) · [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [ROADMAP.md](docs/ROADMAP.md) ·
 [STATUS.md](docs/STATUS.md) · [CONTRIBUTING.md](docs/CONTRIBUTING.md) · [SECURITY.md](docs/SECURITY.md) · MIT
+
+## Agent skills
+
+This repository uses [cpp-skills](https://github.com/andrian-maksym-balaichuk-dev/cpp-skills). Coding agents follow the rule in [AGENTS.md](AGENTS.md).
