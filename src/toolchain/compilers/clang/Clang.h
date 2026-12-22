@@ -17,7 +17,10 @@ namespace anpcx
 		 */
 		[[nodiscard]] static bool Identifies(const std::string_view macros)
 		{
-			return macros.contains("#define __clang__ ") && !macros.contains("#define __apple_build_version__ ");
+			// The compilers that are a Clang with another name are registered before this one.
+			return macros.contains("#define __clang__ ") && !macros.contains("#define __apple_build_version__ ") &&
+			    !macros.contains("#define __EMSCRIPTEN__ ") && !macros.contains("#define __INTEL_LLVM_COMPILER ") &&
+			    !macros.contains("#define __ANDROID__ ");
 		}
 
 		/**

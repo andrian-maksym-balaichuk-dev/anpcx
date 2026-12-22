@@ -61,12 +61,23 @@ namespace anpcx
 	{
 		// cl warns about every GNU option, so a name that says what it is saves the question.
 		const auto stem = compiler.stem();
+		std::string discarded;
 		if ((stem == "cl") || (stem == "clang-cl"))
 		{
 			if (auto macros = AskCl(compiler, language); !macros.empty())
 			{
 				return CompilerAnswer{ .driver = CompilerDriver::Cl, .macros = std::move(macros) };
 			}
+		}
+		// nvcc does not list macros: its version is what says it works, and it is the one thing anpcx needs to know.
+		if (stem == "nvcc")
+		{
+			ANPCX_TRY(code, Run({ .arguments = { compiler.string(), "--version" }, .capture = &discarded }));
+			if (code != 0)
+			{
+				return Fail(compiler.string() + " does not run");
+			}
+			return CompilerAnswer{ .macros = "#define __NVCC__ 1\n" };
 		}
 		CompilerAnswer answer;
 		const auto* const name = (language == Language::C) ? "c" : "c++";

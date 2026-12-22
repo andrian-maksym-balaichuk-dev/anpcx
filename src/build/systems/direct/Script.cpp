@@ -122,7 +122,23 @@ namespace anpcx
 			{
 				fs::rename(staging / database.filename(), database, error);
 			}
-			error = MoveOver(staging / binary.filename(), binary);
+			// Emscripten's program loads its WebAssembly from a file beside it, named after it.
+			auto module = binary.filename();
+			module += ".wasm";
+			if (fs::exists(staging / module))
+			{
+				if (const auto moved = MoveOver(staging / module, binary.parent_path() / module))
+				{
+					return Fail("cannot write " + (binary.parent_path() / module).string() + ": " + moved.message());
+				}
+			}
+			// MinGW's compilers add .exe to a name without one, on any host.
+			auto built = staging / binary.filename();
+			if (!fs::exists(built) && fs::exists(staging / (binary.filename().string() + ".exe")))
+			{
+				built = staging / (binary.filename().string() + ".exe");
+			}
+			error = MoveOver(built, binary);
 			if (error)
 			{
 				return Fail("cannot write " + binary.string() + ": " + error.message());
@@ -183,7 +199,8 @@ namespace anpcx
 			    (cache.entry != nullptr) && (compiler.driver == CompilerDriver::Cl) &&
 			    !CanCacheCl(cache, compiler, request.compileFlags))
 			{
-				constexpr std::string_view Note{ "using the compiler directly to preserve Windows debug and dependency information" };
+				constexpr std::string_view Note{ "using the compiler directly to preserve Windows debug and dependency "
+					                             "information" };
 				if (!std::ranges::contains(report.notes, Note))
 				{
 					report.notes.emplace_back(Note);
@@ -289,10 +306,10 @@ namespace anpcx
 		// A program of several sources: each has an object and a record of its own, so that only what changed compiles.
 		struct Program
 		{
-			const Source& source; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+			const Source& source;        // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 			const BuildRequest& request; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
-			const fs::path& directory; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
-			const fs::path& staging; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+			const fs::path& directory;   // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+			const fs::path& staging;     // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 		};
 
 		Result<fs::path> CompileObject(const Program& program, const fs::path& file, const std::size_t index, BuildResult& report)
@@ -452,9 +469,7 @@ namespace anpcx
 		{
 			return Fail("direct compilation builds single files", ErrorKind::NotImplemented);
 		}
-		Source source{ .file = *single,
-			           .dependencies = single->dependencies,
-			           .language = Language::C };
+		Source source{ .file = *single, .dependencies = single->dependencies, .language = Language::C };
 		auto files = single->others;
 		files.push_back(single->file);
 		if (std::ranges::any_of(files, [](const fs::path& file) { return file.extension() != ".c"; }))
@@ -470,7 +485,8 @@ namespace anpcx
 		{
 			return Fail("no compiler was chosen for " + single->file.string());
 		}
-		if (const auto id = request.compiler.entry->descriptor.id.value; !request.options.triple.empty() && (id != "clang") && (id != "appleclang"))
+		if (const auto id = request.compiler.entry->descriptor.id.value;
+		    !request.options.triple.empty() && (id != "clang") && (id != "appleclang"))
 		{
 			return Fail(
 			    "--target-triple is Clang's; with " + std::string{ request.compiler.entry->descriptor.name } +

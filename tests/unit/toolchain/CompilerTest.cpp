@@ -68,6 +68,11 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(
         Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 4\n#define __clang__ 1\n#define __apple_build_version__ 1700\n", "appleclang" },
         Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 4\n#define __clang__ 1\n", "clang" },
+        Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 4\n#define __clang__ 1\n#define __EMSCRIPTEN__ 1\n", "emscripten" },
+        Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 4\n#define __clang__ 1\n#define __INTEL_LLVM_COMPILER 20250000\n", "icpx" },
+        Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 4\n#define __clang__ 1\n#define __ANDROID__ 1\n", "androidndk" },
+        Identity{ anpcx::CompilerDriver::Gnu, "#define __NVCC__ 1\n", "nvcc" },
+        Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 14\n#define __MINGW32__ 1\n", "gcc" },
         Identity{ anpcx::CompilerDriver::Gnu, "#define __GNUC__ 14\n", "gcc" },
         Identity{ anpcx::CompilerDriver::Gnu, "#define _MSC_VER 1940\n", "" },
         Identity{ anpcx::CompilerDriver::Cl, "#define _MSC_VER 1940\n", "msvc" },
@@ -134,10 +139,18 @@ TEST_F(Compilers, GivenWhatTheCompilerNamesAreWhenDescribedThenSupportSaysSo)
 {
 	// Given
 	const auto& all = anpcx::DefaultComponents();
-	Hide({ "g++", "c++", "clang++", "cl", "clang-cl" });
+	const std::vector<const char*> names{ "g++",  "c++",      "clang++",
+		                                  "cl",   "clang-cl", "em++",
+		                                  "icpx", "nvcc",     "aarch64-linux-android21-clang++" };
+	Hide({ names.begin(), names.end() });
 	const auto absent = anpcx::DescribeSupport(all);
-	for (const auto* const name : { "g++", "c++", "clang++", "cl", "clang-cl" })
+	for (const auto* const name : names)
 	{
+		// nvcc is known by its version, not by macros: a script that prints macros is no nvcc, so there is none.
+		if (std::string_view{ name } == "nvcc")
+		{
+			continue;
+		}
 		Tool(name, "echo '#define __GNUC__ 14'\n");
 	}
 
@@ -149,7 +162,10 @@ TEST_F(Compilers, GivenWhatTheCompilerNamesAreWhenDescribedThenSupportSaysSo)
 	{
 		const auto isGcc = all.compilers[i].descriptor.id.value == "gcc";
 		EXPECT_EQ(absent.compilers[i].availability, anpcx::Availability::Missing);
-		EXPECT_EQ(present.compilers[i].availability, isGcc ? anpcx::Availability::Available : anpcx::Availability::Incompatible);
+		const auto isNvcc = all.compilers[i].descriptor.id.value == "nvcc";
+		EXPECT_EQ(
+		    present.compilers[i].availability,
+		    isGcc ? anpcx::Availability::Available : (isNvcc ? anpcx::Availability::Missing : anpcx::Availability::Incompatible));
 	}
 }
 
@@ -171,7 +187,9 @@ TEST_F(Compilers, GivenNoDefaultNameWhenPlannedThenARegisteredCompilerIsFound)
 	// Given
 	SetEnvironment("CC", std::nullopt);
 	SetEnvironment("CXX", std::nullopt);
-	Hide({ "cc", "c++", "gcc", "g++", "clang", "clang++", "cl", "clang-cl" });
+	Hide(
+	    { "cc", "c++", "gcc", "g++", "clang", "clang++", "cl", "clang-cl", "em++", "emcc", "icpx", "icx", "nvcc",
+	      "aarch64-linux-android21-clang++", "aarch64-linux-android21-clang" });
 	const auto none = Plan();
 	const auto file = File("main.c", "");
 	const auto isWindows = anpcx::CurrentHost() == anpcx::HostOS::Windows;
@@ -240,4 +258,16 @@ TEST(ClDriver, GivenPrintedIncludesWhenReadThenListsTheHeadersOnly)
 
 	// Then
 	EXPECT_EQ(files, (std::vector<std::string>{ "C:/my inc/a.h", "b.h" }));
+}
+
+TEST(NvccDriver, GivenALinkWithATraceWhenMadeThenTheLinkerOptionGoesThroughXlinker)
+{
+	// When
+	const auto command = anpcx::NvccLink({ .compiler = "nvcc", .source = "a.o", .output = "a", .dependencyFile = "a.d" });
+
+	// Then
+	std::string text;
+	for (const auto& argument : command) { text += argument + " "; }
+	EXPECT_TRUE(text.contains("-Xlinker -t")) << text;
+	EXPECT_FALSE(text.contains("-Wl,")) << text;
 }

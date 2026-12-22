@@ -1,5 +1,6 @@
 #include <toolchain/drivers/gnu/GnuDriver.h>
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 
@@ -67,6 +68,24 @@ namespace anpcx
 		if (!request.dependencyFile.empty())
 		{
 			command.emplace_back("-Wl,-t"); // GNU ld, gold, lld, mold and Apple's ld all know it
+		}
+		return command;
+	}
+
+	std::vector<std::string> NvccCompile(const CompileRequest& request)
+	{
+		return GnuCompile(request);
+	}
+
+	std::vector<std::string> NvccLink(const CompileRequest& request)
+	{
+		auto command = GnuLink(request);
+		// nvcc does not read -Wl,.
+		const auto trace = std::ranges::find(command, "-Wl,-t");
+		if (trace != command.end())
+		{
+			*trace = "-Xlinker";
+			command.insert(trace + 1, "-t");
 		}
 		return command;
 	}

@@ -18,3 +18,8 @@ add_subdirectory(compilers/msvc)
 add_subdirectory(compilers/clangcl)
 add_subdirectory(compilers/clang)
 add_subdirectory(compilers/gcc)
+# After the compilers a project is usually built with: found only when none of those is.
+add_subdirectory(compilers/emscripten)
+add_subdirectory(compilers/icpx)
+add_subdirectory(compilers/androidndk)
+add_subdirectory(compilers/nvcc)

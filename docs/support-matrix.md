@@ -76,6 +76,10 @@ default or tested: [STATUS.md](STATUS.md) says what was tested where.
 | clang-cl | unsupported | unsupported | partial | single-file | - |
 | Clang | full | partial | unsupported | single-file | - |
 | GCC | full | partial | unsupported | single-file | - |
+| Emscripten | partial | partial | unsupported | single-file | - |
+| Intel icpx | partial | unsupported | unsupported | single-file | - |
+| Android NDK | partial | partial | unsupported | single-file | - |
+| NVCC | partial | unsupported | unsupported | single-file | - |
 
 ## Tools
 
